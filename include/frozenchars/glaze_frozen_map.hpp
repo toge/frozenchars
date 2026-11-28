@@ -53,33 +53,41 @@ template <std::size_t Capacity>
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
   };
-  std::size_t length = 0;
-  auto const emit = [&out, &length](char c) -> bool {
-    if (length >= Capacity) return false;
+  auto length = std::size_t{0};
+  auto buffer_too_small = false;
+  auto const emit = [&out, &length, &buffer_too_small](char c) -> void {
+    if (length >= Capacity) {
+      buffer_too_small = true;
+      return;
+    }
     out[length++] = c;
-    return true;
   };
-  auto const emit_codepoint = [&emit](unsigned int cp) -> bool {
-    if (cp < 0x80) return emit(static_cast<char>(cp));
+  auto const emit_codepoint = [&emit](unsigned int cp) -> void {
+    if (cp < 0x80) {
+      emit(static_cast<char>(cp));
+      return;
+    }
     if (cp < 0x800) {
-      return emit(static_cast<char>(0xC0 | (cp >> 6))) && emit(static_cast<char>(0x80 | (cp & 0x3F)));
+      emit(static_cast<char>(0xC0 | (cp >> 6)));
+      emit(static_cast<char>(0x80 | (cp & 0x3F)));
+      return;
     }
     if (cp < 0x10000) {
-      return emit(static_cast<char>(0xE0 | (cp >> 12))) &&
-             emit(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))) &&
-             emit(static_cast<char>(0x80 | (cp & 0x3F)));
+      emit(static_cast<char>(0xE0 | (cp >> 12)));
+      emit(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+      emit(static_cast<char>(0x80 | (cp & 0x3F)));
+      return;
     }
-    return emit(static_cast<char>(0xF0 | (cp >> 18))) &&
-           emit(static_cast<char>(0x80 | ((cp >> 12) & 0x3F))) &&
-           emit(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))) &&
-           emit(static_cast<char>(0x80 | (cp & 0x3F)));
+    emit(static_cast<char>(0xF0 | (cp >> 18)));
+    emit(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+    emit(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    emit(static_cast<char>(0x80 | (cp & 0x3F)));
   };
 
   for (std::size_t i = 0; i < raw.size(); ++i) {
     auto const c = raw[i];
     if (c != '\\') {
-      if (!emit(c))
-        return {unescape_json_key_status::buffer_too_small, {}};
+      emit(c);
       continue;
     }
     if (++i >= raw.size())
@@ -88,28 +96,22 @@ template <std::size_t Capacity>
     case '"':
     case '\\':
     case '/':
-      if (!emit(raw[i]))
-        return {unescape_json_key_status::buffer_too_small, {}};
+      emit(raw[i]);
       break;
     case 'b':
-      if (!emit('\b'))
-        return {unescape_json_key_status::buffer_too_small, {}};
+      emit('\b');
       break;
     case 'f':
-      if (!emit('\f'))
-        return {unescape_json_key_status::buffer_too_small, {}};
+      emit('\f');
       break;
     case 'n':
-      if (!emit('\n'))
-        return {unescape_json_key_status::buffer_too_small, {}};
+      emit('\n');
       break;
     case 'r':
-      if (!emit('\r'))
-        return {unescape_json_key_status::buffer_too_small, {}};
+      emit('\r');
       break;
     case 't':
-      if (!emit('\t'))
-        return {unescape_json_key_status::buffer_too_small, {}};
+      emit('\t');
       break;
     case 'u': {
       auto const read_unit = [&]() -> int {
@@ -140,14 +142,15 @@ template <std::size_t Capacity>
       } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
         return {unescape_json_key_status::invalid_escape, {}};
       }
-      if (!emit_codepoint(static_cast<unsigned int>(unit))) {
-        return {unescape_json_key_status::buffer_too_small, {}};
-      }
+      emit_codepoint(static_cast<unsigned int>(unit));
       break;
     }
     default:
       return {unescape_json_key_status::invalid_escape, {}};
     }
+  }
+  if (buffer_too_small) {
+    return {unescape_json_key_status::buffer_too_small, {}};
   }
   return {unescape_json_key_status::ok, std::string_view{out.data(), length}};
 }
@@ -266,8 +269,13 @@ template <typename T, frozenchars::FrozenString... Keys>
 struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
   template <auto Opts>
   static auto op(frozenchars::frozen_map<T, Keys...> const& value, is_context auto&& ctx, auto&& b, auto& ix) -> void {
-    dump('{', b, ix);
-    if constexpr (Opts.prettify) {
+    if constexpr (!check_opening_handled(Opts)) {
+      if (!ensure_space(ctx, b, ix + 1)) [[unlikely]] {
+        return;
+      }
+      dump('{', b, ix);
+    }
+    if constexpr (Opts.prettify && !check_opening_handled(Opts)) {
       ctx.depth += check_indentation_width(Opts);
       if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
         return;
@@ -282,9 +290,15 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
         continue;
       if (!first) {
         if constexpr (Opts.prettify) {
+          if (!ensure_space(ctx, b, ix + 2 + ctx.depth)) [[unlikely]] {
+            return;
+          }
           dump(",\n", b, ix);
           dumpn(check_indentation_char(Opts), ctx.depth, b, ix);
         } else {
+          if (!ensure_space(ctx, b, ix + 1)) [[unlikely]] {
+            return;
+          }
           dump(',', b, ix);
         }
       }
@@ -295,16 +309,22 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
         return;
       }
       if constexpr (Opts.prettify) {
+        if (!ensure_space(ctx, b, ix + 2)) [[unlikely]] {
+          return;
+        }
         dump(": ", b, ix);
       } else {
+        if (!ensure_space(ctx, b, ix + 1)) [[unlikely]] {
+          return;
+        }
         dump(':', b, ix);
       }
-      serialize<JSON>::op<Opts>(mapped, ctx, b, ix);
+      serialize<JSON>::op<opening_and_closing_handled_off<Opts>()>(mapped, ctx, b, ix);
       if (bool(ctx.error)) [[unlikely]] {
         return;
       }
     }
-    if constexpr (Opts.prettify) {
+    if constexpr (Opts.prettify && !check_closing_handled(Opts)) {
       ctx.depth -= check_indentation_width(Opts);
       if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
         return;
@@ -312,7 +332,12 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
       dump('\n', b, ix);
       dumpn(check_indentation_char(Opts), ctx.depth, b, ix);
     }
-    dump('}', b, ix);
+    if constexpr (!check_closing_handled(Opts)) {
+      if (!ensure_space(ctx, b, ix + 1)) [[unlikely]] {
+        return;
+      }
+      dump('}', b, ix);
+    }
   }
 };
 

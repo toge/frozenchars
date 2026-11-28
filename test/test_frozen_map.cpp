@@ -97,6 +97,16 @@ TEST_CASE("frozen_map glaze read_json rejects invalid escaped key", "[frozen_map
   REQUIRE(ec);
 }
 
+TEST_CASE("frozen_map glaze read_json rejects invalid escapes after buffer exhaustion", "[frozen_map][glaze]") {
+  auto map = make_frozen_map<int, "a"_fs>(std::pair{"a", 1});
+  auto json = std::string{"{\""};
+  json.append(513, 'a');
+  json += R"(\x":10})";
+
+  auto const ec = glz::read_json(map, json);
+  REQUIRE(ec.ec == glz::error_code::syntax_error);
+}
+
 TEST_CASE("frozen_map glaze write_json supports move-only values", "[frozen_map][glaze]") {
   auto values = std::array<std::unique_ptr<int>, 2>{std::make_unique<int>(10), std::make_unique<int>(20)};
   auto map = frozen_map<std::unique_ptr<int>, "first"_fs, "second"_fs>{std::move(values)};
@@ -124,6 +134,30 @@ TEST_CASE("frozen_map glaze write_json prettifies", "[frozen_map][glaze]") {
   auto const ec = glz::write<glz::opts{.prettify = true}>(map, json);
   REQUIRE(!ec);
   REQUIRE(json == "{\n   \"a\": 1,\n   \"b\": 2\n}");
+}
+
+TEST_CASE("frozen_map glaze write_json reports fixed-buffer overflow", "[frozen_map][glaze]") {
+  auto map = make_frozen_map<std::optional<int>, "a"_fs>(std::pair{"a", std::optional<int>{}});
+
+  auto empty = std::array<char, 0>{};
+  auto const opening_ec = glz::write_json(map, empty);
+  REQUIRE(opening_ec.ec == glz::error_code::buffer_overflow);
+  REQUIRE(opening_ec.count == 0);
+
+  auto one_byte = std::array<char, 1>{};
+  auto const closing_ec = glz::write_json(map, one_byte);
+  REQUIRE(closing_ec.ec == glz::error_code::buffer_overflow);
+  REQUIRE(closing_ec.count == 1);
+}
+
+TEST_CASE("frozen_map glaze write_json honors handled delimiters", "[frozen_map][glaze]") {
+  auto map = make_frozen_map<std::map<std::string, int>, "outer"_fs>(std::pair{"outer", std::map<std::string, int>{{"inner", 1}}});
+  auto json = std::string{};
+  constexpr auto HANDLED = glz::opening_and_closing_handled<glz::opts{}>();
+
+  auto const ec = glz::write<HANDLED>(map, json);
+  REQUIRE(!ec);
+  REQUIRE(json == R"("outer":{"inner":1})");
 }
 
 TEST_CASE("frozen_map glaze write_json honors skip_null_members", "[frozen_map][glaze]") {

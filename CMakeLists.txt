@@ -95,7 +95,7 @@ if(TARGET frozenchars_glaze)
     )
 endif()
 
-if(BUILD_TEST)
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TEST)
     enable_testing()
     add_subdirectory(test)
 endif()

@@ -35,6 +35,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT EMSCRIPTEN)
             "-DCMAKE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
             "-DCMAKE_BUILD_TYPE=$<CONFIG>"
             "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DSUBPROJECT_CONSUMER_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/subproject_consumer"
             "-DGLAZE_AVAILABLE=${glaze_FOUND}"
             "-DGLAZE_DIR=${glaze_DIR}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/package_consumer/run.cmake
