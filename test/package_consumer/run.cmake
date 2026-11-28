@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-foreach(_required SOURCE_DIR BINARY_DIR CONSUMER_SOURCE_DIR CMAKE_GENERATOR CMAKE_CXX_COMPILER)
+foreach(_required SOURCE_DIR BINARY_DIR CONSUMER_SOURCE_DIR SUBPROJECT_CONSUMER_SOURCE_DIR CMAKE_GENERATOR CMAKE_CXX_COMPILER)
   if(NOT DEFINED ${_required} OR "${${_required}}" STREQUAL "")
     message(FATAL_ERROR "${_required} is required")
   endif()
@@ -76,6 +76,14 @@ function(configure_and_build_consumer _kind _prefix _with_glaze_path)
   )
   run_build("build ${_kind} consumer" "${BINARY_DIR}/consumer-${_kind}")
 endfunction()
+
+configure_project(
+  "configure embedded consumer"
+  "${SUBPROJECT_CONSUMER_SOURCE_DIR}"
+  "${BINARY_DIR}/consumer-subproject"
+  "-DFROZENCHARS_SOURCE_DIR=${SOURCE_DIR}"
+  "-DCMAKE_DISABLE_FIND_PACKAGE_glaze=TRUE"
+)
 
 set(_no_glaze_build "${BINARY_DIR}/library-no-glaze")
 set(_no_glaze_prefix "${BINARY_DIR}/install-no-glaze")
