@@ -15115,6 +15115,48 @@ struct wildcard_to_regex_helper {
         // 先頭/末尾の '-' はネイティブ経路と frozen_regex で解釈が異なる
         if (PAT.data()[i + 1] == '-' || PAT.data()[close - 1] == '-')
           return false;
+        // クラス内のエスケープとレンジを frozen_regex が解釈できるか検証する
+        auto j = i + 1;
+        while (j < close) {
+          auto const read_class_char = [&](int& out) -> bool {
+            if (PAT.data()[j] == '\\') {
+              if (j + 1 >= close)
+                return false;
+              auto const esc = PAT.data()[j + 1];
+              switch (esc) {
+              case '\\':
+              case '.':
+              case '[':
+              case ']':
+              case '(':
+              case ')':
+              case '|':
+              case '-':
+              case '^':
+                break;
+              default:
+                return false;
+              }
+              out = static_cast<unsigned char>(esc);
+              j += 2;
+              return true;
+            }
+            out = static_cast<unsigned char>(PAT.data()[j]);
+            ++j;
+            return true;
+          };
+          int c1 = 0;
+          if (!read_class_char(c1))
+            return false;
+          if (j < close && PAT.data()[j] == '-') {
+            ++j;
+            if (j >= close)
+              return false;
+            int c2 = 0;
+            if (!read_class_char(c2) || c1 > c2)
+              return false;
+          }
+        }
         i = close;
         continue;
       }

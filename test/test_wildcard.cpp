@@ -618,6 +618,13 @@ TEST_CASE("wildcard_find_all: alternatives") {
   REQUIRE(i == 2);
 }
 
+TEST_CASE("wildcard: character class escapes and ranges match across paths") {
+  static_assert(wildcard_match<"[\\q]*">("q"));
+  static_assert(wildcard_match<"[\\q]">("q"));
+  static_assert(wildcard_match<"[z-aa]*">("a"));
+  static_assert(wildcard_match<"[z-aa]">("a"));
+}
+
 TEST_CASE("wildcard: [!...] negation matches punctuation (no regex delegation)") {
   using frozenchars::wildcard_match;
   static_assert(wildcard_match<"[!a-z]">("-"));
