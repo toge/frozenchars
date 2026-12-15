@@ -7046,6 +7046,8 @@ auto constexpr remove_regex_comment(FrozenString<N> const& pattern) noexcept {
   auto offset = 0uz;
   auto escaped = false;
   auto in_char_class = false;
+  auto class_start = false;
+  auto class_can_negate = false;
   auto in_comment = false;
 
   for (auto i = has_extended_mode_prefix ? 4uz : 0uz; i < pattern.length; ++i) {
@@ -7061,12 +7063,20 @@ auto constexpr remove_regex_comment(FrozenString<N> const& pattern) noexcept {
     if (escaped) {
       result.buffer[offset++] = c;
       escaped = false;
+      if (in_char_class) {
+        class_start = false;
+        class_can_negate = false;
+      }
       continue;
     }
 
     if (c == '\\') {
       result.buffer[offset++] = c;
       escaped = true;
+      if (in_char_class) {
+        class_start = false;
+        class_can_negate = false;
+      }
       continue;
     }
 
@@ -7079,10 +7089,55 @@ auto constexpr remove_regex_comment(FrozenString<N> const& pattern) noexcept {
       continue;
     }
 
-    if (c == '[') {
+    if (!in_char_class && c == '[') {
       in_char_class = true;
-    } else if (in_char_class && c == ']') {
-      in_char_class = false;
+      class_start = true;
+      class_can_negate = true;
+      result.buffer[offset++] = c;
+      continue;
+    }
+
+    if (in_char_class) {
+      if (c == '[' && i + 1 < pattern.length) {
+        auto const kind = pattern.buffer[i + 1];
+        if (kind == ':' || kind == '.' || kind == '=') {
+          auto close_end = 0uz;
+          for (auto k = i + 2; k < pattern.length; ++k) {
+            if (k > i + 2 && pattern.buffer[k] == kind && k + 1 < pattern.length && pattern.buffer[k + 1] == ']') {
+              close_end = k + 2;
+              break;
+            }
+            if (pattern.buffer[k] == ']') {
+              if (kind != ':' && k == i + 2 && k + 2 < pattern.length && pattern.buffer[k + 1] == kind && pattern.buffer[k + 2] == ']') {
+                close_end = k + 3;
+              }
+              break;
+            }
+          }
+          if (close_end != 0uz) {
+            for (auto j = i; j < close_end; ++j) {
+              result.buffer[offset++] = pattern.buffer[j];
+            }
+            i = close_end - 1;
+            class_start = false;
+            class_can_negate = false;
+            continue;
+          }
+        }
+      }
+      if (c == ']' && !class_start) {
+        in_char_class = false;
+        result.buffer[offset++] = c;
+        continue;
+      }
+      if (class_start) {
+        if (class_can_negate && c == '^') {
+          class_can_negate = false;
+        } else {
+          class_start = false;
+          class_can_negate = false;
+        }
+      }
     }
 
     result.buffer[offset++] = c;
