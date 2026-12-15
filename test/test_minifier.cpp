@@ -1186,6 +1186,24 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(literal_pipe.sv() == "key: \"a |\n  b\"");
   auto constexpr escaped_line_break = minify_yaml("key: \"a\\\n  b\""_fs);
   REQUIRE(escaped_line_break.sv() == "key: \"ab\"");
+  auto constexpr escaped_blank = minify_yaml("key: \"a\\\n\n  b\""_fs);
+  REQUIRE(escaped_blank.sv() == "key: \"a\\\n\n  b\"");
+  auto constexpr escaped_two_blanks = minify_yaml("key: \"a\\\n\n\n  b\""_fs);
+  REQUIRE(escaped_two_blanks.sv() == "key: \"a\\\n\n\n  b\"");
+  auto constexpr eof_backslash = minify_yaml("key: \"a\\"_fs);
+  REQUIRE(eof_backslash.sv() == "key: \"a\\");
+  auto constexpr crlf_escaped = minify_yaml("key: \"a\\\r\n  b\""_fs);
+  REQUIRE(crlf_escaped.sv() == "key: \"ab\"");
+  auto constexpr closing_comment = minify_yaml("key: \"a\n  b\" # comment\n# full\n\nnext: 1 # inline\n"_fs);
+  REQUIRE(closing_comment.sv() == "key: \"a\n  b\"\nnext: 1\n");
+  auto constexpr plain_apostrophe = minify_yaml("msg: don't worry\n# full comment\n\nnext: 1 # inline\n"_fs);
+  REQUIRE(plain_apostrophe.sv() == "msg: don't worry\nnext: 1\n");
+  auto constexpr plain_double_quote = minify_yaml("size: 10\" screen\n# full comment\nnext: 1 # inline\n"_fs);
+  REQUIRE(plain_double_quote.sv() == "size: 10\" screen\nnext: 1\n");
+  auto constexpr escaped_quote_multiline = minify_yaml("key: \"a\\\"\n  b\""_fs);
+  REQUIRE(escaped_quote_multiline.sv() == "key: \"a\\\"\n  b\"");
+  auto constexpr doubled_single = minify_yaml("key: 'a''\n  b'"_fs);
+  REQUIRE(doubled_single.sv() == "key: 'a''\n  b'");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {

@@ -8381,12 +8381,13 @@ template <size_t N>
       ++le;
     }
     auto const has_newline = le < str.length;
+    auto const content_end = (le > ls && str.buffer[le - 1] == '\r') ? le - 1 : le;
     auto indent = 0uz;
-    while (ls + indent < le && str.buffer[ls + indent] == ' ') {
+    while (ls + indent < content_end && str.buffer[ls + indent] == ' ') {
       ++indent;
     }
     auto blank_line = true;
-    for (auto j = ls; j < le; ++j) {
+    for (auto j = ls; j < content_end; ++j) {
       if (!is_blank(str.buffer[j])) {
         blank_line = false;
         break;
@@ -8395,7 +8396,7 @@ template <size_t N>
 
     // ブロックスカラー本文（空行または親より深いインデントの行）は内容なのでそのまま保持する
     if (in_block && (blank_line || indent > block_parent_indent)) {
-      for (auto j = ls; j < le; ++j) {
+      for (auto j = ls; j < content_end; ++j) {
         res.buffer[offset++] = str.buffer[j];
       }
       if (has_newline) {
@@ -8408,16 +8409,28 @@ template <size_t N>
 
     auto content_start = ls;
     if (skip_leading_spaces) {
-      while (content_start < le && (str.buffer[content_start] == ' ' || str.buffer[content_start] == '\t')) {
+      while (content_start < content_end && (str.buffer[content_start] == ' ' || str.buffer[content_start] == '\t')) {
         ++content_start;
       }
       skip_leading_spaces = false;
     }
 
+    auto const starts_quoted_scalar = [&](size_t j) noexcept {
+      auto k = j;
+      while (k > content_start && (str.buffer[k - 1] == ' ' || str.buffer[k - 1] == '\t')) {
+        --k;
+      }
+      if (k == content_start) {
+        return true;
+      }
+      auto const prev = str.buffer[k - 1];
+      return prev == ':' || prev == '-' || prev == '[' || prev == '{' || prev == ',' || prev == '?';
+    };
+
     // 通常行: 引用符外のコメントを除去し、行末空白を落とす
     auto const line_start = offset;
     auto last_non_space = std::string_view::npos;
-    for (auto j = content_start; j < le; ++j) {
+    for (auto j = content_start; j < content_end; ++j) {
       auto const c = str.buffer[j];
       // YAML のコメントは行頭か空白の直後の '#' から始まる
       if (!in_single && !in_double && c == '#' && (j == content_start || is_blank(str.buffer[j - 1]))) {
@@ -8436,9 +8449,9 @@ template <size_t N>
         if (c == '\'') {
           in_single = false;
         }
-      } else if (c == '"') {
+      } else if (c == '"' && starts_quoted_scalar(j)) {
         in_double = true;
-      } else if (c == '\'') {
+      } else if (c == '\'' && starts_quoted_scalar(j)) {
         in_single = true;
       }
       if (!is_blank(c)) {
@@ -8448,18 +8461,36 @@ template <size_t N>
 
     // 引用符が閉じていない行は、引用符スカラー内の内容として空行・空白・行末を保持する
     if (in_single || in_double) {
+      auto collapse_escaped_break = false;
       if (in_double && escaped) {
-        // ダブルクォート内の行末 '\' は改行をエスケープするため、'\' と改行を除去し次行の先頭空白も無視する
-        if (offset > line_start && res.buffer[offset - 1] == '\\') {
-          --offset;
+        if (has_newline) {
+          auto next_start = le + 1;
+          auto next_end = next_start;
+          while (next_end < str.length && str.buffer[next_end] != '\n') {
+            ++next_end;
+          }
+          auto next_blank = true;
+          for (auto p = next_start; p < next_end; ++p) {
+            if (str.buffer[p] != ' ' && str.buffer[p] != '\t' && str.buffer[p] != '\r') {
+              next_blank = false;
+              break;
+            }
+          }
+          collapse_escaped_break = !next_blank;
+        }
+        if (collapse_escaped_break) {
+          // 次行が非空のときだけ行末 '\' と改行を除去し、次行先頭の空白も無視する
+          if (offset > line_start && res.buffer[offset - 1] == '\\') {
+            --offset;
+          }
+          skip_leading_spaces = true;
         }
         escaped = false;
-        skip_leading_spaces = true;
       } else {
         escaped = false;
-        if (has_newline) {
-          res.buffer[offset++] = '\n';
-        }
+      }
+      if (!collapse_escaped_break && has_newline) {
+        res.buffer[offset++] = '\n';
       }
       ls = le + 1;
       continue;
