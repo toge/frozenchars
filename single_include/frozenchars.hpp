@@ -7565,11 +7565,10 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
       pos = peek;
       continue;
     }
-    // 自己閉じ '/' は空白を挟んで出力
+    // 自己閉じ '/' は直前の空白を落として出力（空白を足して出力を膨張させない）
     if (buf[pos] == '/') {
-      if (offset > 0 && out[offset - 1] != ' ' && out[offset - 1] != '<') {
-        out[offset++] = ' ';
-      }
+      if (offset > 0 && out[offset - 1] == ' ')
+        --offset;
       out[offset++] = '/';
       ++pos;
       continue;
