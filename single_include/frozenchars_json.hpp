@@ -8375,6 +8375,10 @@ template <size_t N>
   auto skip_leading_spaces = false;
   auto flow_depth = 0;
   auto json_like_end = false;
+  auto after_json_like_colon = false;
+  auto in_property = false;
+  auto plain_scalar_open = false;
+  auto plain_parent_indent = 0uz;
 
   // 1 行ずつ処理する: [ls, le) が改行を除いた行の範囲
   for (auto ls = 0uz; ls < str.length;) {
@@ -8417,6 +8421,9 @@ template <size_t N>
       skip_leading_spaces = false;
     }
 
+    auto const plain_continuation = plain_scalar_open && !in_single && !in_double && (flow_depth > 0 || indent > plain_parent_indent);
+    in_property = false;
+
     auto const block_indicators_only = [&](size_t end) noexcept {
       auto p = content_start;
       while (p < end) {
@@ -8439,18 +8446,6 @@ template <size_t N>
       return true;
     };
 
-    auto const is_json_like_key_end = [&](size_t colon_pos) noexcept {
-      auto k = colon_pos;
-      while (k > content_start && (str.buffer[k - 1] == ' ' || str.buffer[k - 1] == '\t')) {
-        --k;
-      }
-      if (k == content_start) {
-        return false;
-      }
-      auto const ch = str.buffer[k - 1];
-      return ch == '"' || ch == '\'' || ch == ']' || ch == '}';
-    };
-
     auto const at_node_start = [&](size_t j) noexcept {
       auto pos = j;
       auto token_j = j;
@@ -8459,7 +8454,7 @@ template <size_t N>
           --pos;
         }
         if (pos == content_start) {
-          return true;
+          return !plain_continuation;
         }
         auto const has_space = pos < token_j;
         auto const prev = str.buffer[pos - 1];
@@ -8467,7 +8462,7 @@ template <size_t N>
           return true;
         }
         if (prev == ':') {
-          if (has_space || (flow_depth > 0 && json_like_end)) {
+          if (has_space || (flow_depth > 0 && after_json_like_colon)) {
             return true;
           }
         }
@@ -8516,7 +8511,8 @@ template <size_t N>
         if (!found_verbatim && !invalid_verbatim) {
           while (token_start > content_start) {
             auto const ch = str.buffer[token_start - 1];
-            if (ch == ' ' || ch == '\t' || (flow_depth > 0 && (ch == '[' || ch == '{' || ch == ',' || (ch == ':' && is_json_like_key_end(token_start - 1))))) {
+            if (ch == ' ' || ch == '\t' ||
+                (flow_depth > 0 && (ch == '[' || ch == '{' || ch == ',' || (ch == ':' && after_json_like_colon && (str.buffer[token_start] == '!' || str.buffer[token_start] == '&'))))) {
               break;
             }
             --token_start;
@@ -8535,6 +8531,7 @@ template <size_t N>
     // 通常行: 引用符外のコメントを除去し、行末空白を落とす
     auto const line_start = offset;
     auto last_non_space = std::string_view::npos;
+    auto line_plain_value = false;
     for (auto j = content_start; j < content_end; ++j) {
       auto const c = str.buffer[j];
       // YAML のコメントは行頭か空白の直後の '#' から始まる
@@ -8550,6 +8547,8 @@ template <size_t N>
         } else if (c == '"') {
           in_double = false;
           json_like_end = true;
+          after_json_like_colon = false;
+          line_plain_value = false;
         }
       } else if (in_single) {
         if (c == '\'') {
@@ -8558,24 +8557,50 @@ template <size_t N>
           } else {
             in_single = false;
             json_like_end = true;
+            after_json_like_colon = false;
+            line_plain_value = false;
           }
         }
+      } else if (in_property) {
+        if (is_blank(c)) {
+          in_property = false;
+        }
+        json_like_end = false;
+        line_plain_value = false;
+      } else if (is_blank(c)) {
+        // 空白は直前のノード状態を維持する
       } else if ((c == '[' || c == '{') && (flow_depth > 0 || at_node_start(j))) {
         ++flow_depth;
         json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = false;
       } else if ((c == ']' || c == '}') && flow_depth > 0) {
         --flow_depth;
         json_like_end = true;
+        after_json_like_colon = false;
+        line_plain_value = false;
       } else if (c == '"' && at_node_start(j)) {
         in_double = true;
         json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = false;
       } else if (c == '\'' && at_node_start(j)) {
         in_single = true;
         json_like_end = false;
-      } else if (c == ':' || is_blank(c)) {
-        // 空白と ':' は直前の完了ノード状態を維持する
+        after_json_like_colon = false;
+        line_plain_value = false;
+      } else if ((c == '!' || c == '&') && at_node_start(j)) {
+        in_property = true;
+        json_like_end = false;
+        line_plain_value = false;
+      } else if (c == ':') {
+        after_json_like_colon = flow_depth > 0 && json_like_end;
+        json_like_end = false;
+        line_plain_value = false;
       } else {
         json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = true;
       }
       if (!is_blank(c)) {
         last_non_space = offset - 1;
@@ -8615,6 +8640,7 @@ template <size_t N>
       if (!collapse_escaped_break && has_newline) {
         res.buffer[offset++] = '\n';
       }
+      plain_scalar_open = false;
       ls = le + 1;
       continue;
     }
@@ -8633,9 +8659,15 @@ template <size_t N>
     while (k > line_start && (res.buffer[k - 1] == '+' || res.buffer[k - 1] == '-' || (res.buffer[k - 1] >= '0' && res.buffer[k - 1] <= '9'))) {
       --k;
     }
-    if (k > line_start && (res.buffer[k - 1] == '|' || res.buffer[k - 1] == '>') && (k - 1 == line_start || is_blank(res.buffer[k - 2]))) {
+    if (flow_depth == 0 && k > line_start && (res.buffer[k - 1] == '|' || res.buffer[k - 1] == '>') && (k - 1 == line_start || is_blank(res.buffer[k - 2]))) {
       in_block = true;
       block_parent_indent = indent;
+      plain_scalar_open = false;
+    } else {
+      plain_scalar_open = line_plain_value;
+      if (plain_scalar_open) {
+        plain_parent_indent = indent;
+      }
     }
 
     if (has_newline) {

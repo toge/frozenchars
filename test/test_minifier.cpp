@@ -1264,6 +1264,20 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(flow_multiline_json_key.sv() == "{\n  \"key\"\n  :\"val # not comment\"\n}\n");
   auto constexpr flow_plain_dash = minify_yaml("k: [foo\n - \"bar]\n# comment\nnext: 1\n"_fs);
   REQUIRE(flow_plain_dash.sv() == "k: [foo\n - \"bar]\nnext: 1\n");
+  auto constexpr flow_json_key_tag = minify_yaml("{\"k\":!!str \"v # not\"}"_fs);
+  REQUIRE(flow_json_key_tag.sv() == "{\"k\":!!str \"v # not\"}");
+  auto constexpr flow_json_key_anchor = minify_yaml("{\"k\":&a \"v # not\"}"_fs);
+  REQUIRE(flow_json_key_anchor.sv() == "{\"k\":&a \"v # not\"}");
+  auto constexpr flow_json_key_verbatim = minify_yaml("{\"k\":!<tag:yaml.org,2002:str> \"v # not\"}"_fs);
+  REQUIRE(flow_json_key_verbatim.sv() == "{\"k\":!<tag:yaml.org,2002:str> \"v # not\"}");
+  auto constexpr flow_multiline_json_key_tag = minify_yaml("{\n  \"k\"\n  :!!str \"v # not\"\n}\n"_fs);
+  REQUIRE(flow_multiline_json_key_tag.sv() == "{\n  \"k\"\n  :!!str \"v # not\"\n}\n");
+  auto constexpr block_plain_quote_continuation = minify_yaml("msg: hello\n  \"world\n# comment\nnext: 1\n"_fs);
+  REQUIRE(block_plain_quote_continuation.sv() == "msg: hello\n  \"world\nnext: 1\n");
+  auto constexpr flow_plain_quote_continuation = minify_yaml("k: [foo\n  \"bar]\n# comment\nnext: 1\n"_fs);
+  REQUIRE(flow_plain_quote_continuation.sv() == "k: [foo\n  \"bar]\nnext: 1\n");
+  auto constexpr flow_block_indicator_literal = minify_yaml("[\n  a >\n    \"b\" # comment\n]\n"_fs);
+  REQUIRE(flow_block_indicator_literal.sv() == "[\n  a >\n    \"b\"\n]\n");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {
