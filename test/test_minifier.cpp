@@ -1200,10 +1200,26 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(plain_apostrophe.sv() == "msg: don't worry\nnext: 1\n");
   auto constexpr plain_double_quote = minify_yaml("size: 10\" screen\n# full comment\nnext: 1 # inline\n"_fs);
   REQUIRE(plain_double_quote.sv() == "size: 10\" screen\nnext: 1\n");
-  auto constexpr escaped_quote_multiline = minify_yaml("key: \"a\\\"\n  b\""_fs);
-  REQUIRE(escaped_quote_multiline.sv() == "key: \"a\\\"\n  b\"");
-  auto constexpr doubled_single = minify_yaml("key: 'a''\n  b'"_fs);
-  REQUIRE(doubled_single.sv() == "key: 'a''\n  b'");
+  auto constexpr escaped_quote_multiline = minify_yaml("key: \"a\\\"\n\n  b # not comment\""_fs);
+  REQUIRE(escaped_quote_multiline.sv() == "key: \"a\\\"\n\n  b # not comment\"");
+  auto constexpr doubled_single = minify_yaml("key: 'a''\n\n  b # not comment'"_fs);
+  REQUIRE(doubled_single.sv() == "key: 'a''\n\n  b # not comment'");
+  auto constexpr doubled_single_single_line = minify_yaml("key: 'it''s # not comment'"_fs);
+  REQUIRE(doubled_single_single_line.sv() == "key: 'it''s # not comment'");
+  auto constexpr tagged_double = minify_yaml("key: !!str \"a # not comment\""_fs);
+  REQUIRE(tagged_double.sv() == "key: !!str \"a # not comment\"");
+  auto constexpr anchored_multi = minify_yaml("key: &anchor \"line1\n\n  line2 # not comment\""_fs);
+  REQUIRE(anchored_multi.sv() == "key: &anchor \"line1\n\n  line2 # not comment\"");
+  auto constexpr tagged_single = minify_yaml("key: !custom 'a # not comment'"_fs);
+  REQUIRE(tagged_single.sv() == "key: !custom 'a # not comment'");
+  auto constexpr plain_comma_quote = minify_yaml("note: hello, \"world\n# comment\nnext: 1\n"_fs);
+  REQUIRE(plain_comma_quote.sv() == "note: hello, \"world\nnext: 1\n");
+  auto constexpr plain_dash_quote = minify_yaml("title: A - 'B\n# comment\nnext: 1\n"_fs);
+  REQUIRE(plain_dash_quote.sv() == "title: A - 'B\nnext: 1\n");
+  auto constexpr plain_question_quote = minify_yaml("q: really? \"yes\n# comment\nnext: 1\n"_fs);
+  REQUIRE(plain_question_quote.sv() == "q: really? \"yes\nnext: 1\n");
+  auto constexpr plain_colon_quote = minify_yaml("ratio: 1:\"2\n# comment\nnext: 1\n"_fs);
+  REQUIRE(plain_colon_quote.sv() == "ratio: 1:\"2\nnext: 1\n");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {

@@ -8373,6 +8373,7 @@ template <size_t N>
   auto in_double = false;
   auto escaped = false;
   auto skip_leading_spaces = false;
+  auto flow_depth = 0;
 
   // 1 行ずつ処理する: [ls, le) が改行を除いた行の範囲
   for (auto ls = 0uz; ls < str.length;) {
@@ -8416,15 +8417,50 @@ template <size_t N>
     }
 
     auto const starts_quoted_scalar = [&](size_t j) noexcept {
-      auto k = j;
-      while (k > content_start && (str.buffer[k - 1] == ' ' || str.buffer[k - 1] == '\t')) {
-        --k;
+      auto pos = j;
+      while (true) {
+        while (pos > content_start && (str.buffer[pos - 1] == ' ' || str.buffer[pos - 1] == '\t')) {
+          --pos;
+        }
+        if (pos == content_start) {
+          return true;
+        }
+        auto const has_space = pos < j;
+        auto const prev = str.buffer[pos - 1];
+        if (prev == '[' || prev == '{') {
+          return true;
+        }
+        if (prev == ':' && (has_space || flow_depth > 0)) {
+          return true;
+        }
+        if (prev == ',' && flow_depth > 0) {
+          return true;
+        }
+        if ((prev == '-' || prev == '?') && has_space) {
+          auto only_indent = true;
+          for (auto p = content_start; p < pos - 1; ++p) {
+            auto const ch = str.buffer[p];
+            if (ch != ' ' && ch != '\t' && !(prev == '-' && ch == '-')) {
+              only_indent = false;
+              break;
+            }
+          }
+          if (only_indent) {
+            return true;
+          }
+        }
+        auto token_start = pos;
+        while (token_start > content_start && str.buffer[token_start - 1] != ' ' && str.buffer[token_start - 1] != '\t') {
+          --token_start;
+        }
+        auto const first = str.buffer[token_start];
+        if (first == '!' || first == '&') {
+          j = token_start;
+          pos = token_start;
+          continue;
+        }
+        return false;
       }
-      if (k == content_start) {
-        return true;
-      }
-      auto const prev = str.buffer[k - 1];
-      return prev == ':' || prev == '-' || prev == '[' || prev == '{' || prev == ',' || prev == '?';
     };
 
     // 通常行: 引用符外のコメントを除去し、行末空白を落とす
@@ -8447,12 +8483,23 @@ template <size_t N>
         }
       } else if (in_single) {
         if (c == '\'') {
-          in_single = false;
+          if (j + 1 < content_end && str.buffer[j + 1] == '\'') {
+            res.buffer[offset++] = str.buffer[++j];
+          } else {
+            in_single = false;
+          }
         }
-      } else if (c == '"' && starts_quoted_scalar(j)) {
-        in_double = true;
-      } else if (c == '\'' && starts_quoted_scalar(j)) {
-        in_single = true;
+      } else {
+        if (c == '[' || c == '{') {
+          ++flow_depth;
+        } else if ((c == ']' || c == '}') && flow_depth > 0) {
+          --flow_depth;
+        }
+        if (c == '"' && starts_quoted_scalar(j)) {
+          in_double = true;
+        } else if (c == '\'' && starts_quoted_scalar(j)) {
+          in_single = true;
+        }
       }
       if (!is_blank(c)) {
         last_non_space = offset - 1;
