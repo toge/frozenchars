@@ -8372,6 +8372,7 @@ template <size_t N>
   auto in_single = false;
   auto in_double = false;
   auto escaped = false;
+  auto skip_leading_spaces = false;
 
   // 1 行ずつ処理する: [ls, le) が改行を除いた行の範囲
   for (auto ls = 0uz; ls < str.length;) {
@@ -8405,13 +8406,21 @@ template <size_t N>
     }
     in_block = false;
 
+    auto content_start = ls;
+    if (skip_leading_spaces) {
+      while (content_start < le && (str.buffer[content_start] == ' ' || str.buffer[content_start] == '\t')) {
+        ++content_start;
+      }
+      skip_leading_spaces = false;
+    }
+
     // 通常行: 引用符外のコメントを除去し、行末空白を落とす
     auto const line_start = offset;
     auto last_non_space = std::string_view::npos;
-    for (auto j = ls; j < le; ++j) {
+    for (auto j = content_start; j < le; ++j) {
       auto const c = str.buffer[j];
       // YAML のコメントは行頭か空白の直後の '#' から始まる
-      if (!in_single && !in_double && c == '#' && (j == ls || is_blank(str.buffer[j - 1]))) {
+      if (!in_single && !in_double && c == '#' && (j == content_start || is_blank(str.buffer[j - 1]))) {
         break;
       }
       res.buffer[offset++] = c;
@@ -8439,9 +8448,18 @@ template <size_t N>
 
     // 引用符が閉じていない行は、引用符スカラー内の内容として空行・空白・行末を保持する
     if (in_single || in_double) {
-      escaped = false;
-      if (has_newline) {
-        res.buffer[offset++] = '\n';
+      if (in_double && escaped) {
+        // ダブルクォート内の行末 '\' は改行をエスケープするため、'\' と改行を除去し次行の先頭空白も無視する
+        if (offset > line_start && res.buffer[offset - 1] == '\\') {
+          --offset;
+        }
+        escaped = false;
+        skip_leading_spaces = true;
+      } else {
+        escaped = false;
+        if (has_newline) {
+          res.buffer[offset++] = '\n';
+        }
       }
       ls = le + 1;
       continue;
