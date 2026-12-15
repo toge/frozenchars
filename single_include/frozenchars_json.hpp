@@ -16288,7 +16288,7 @@ constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec cons
     }
     auto sign_size = (sign_char != '\0') ? 1uz : 0uz;
 
-    if (spec.zero) {
+    if (spec.zero && spec.align == '\0') {
       if (sign_size > 0 && pos < max_pos) { buf[pos] = sign_char; }
       pos += sign_size;
       auto content = sign_size + raw_len;
@@ -16371,7 +16371,7 @@ constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec cons
     auto align = spec.align;
     if (align == '\0') align = '>';
 
-    if (spec.zero) {
+    if (spec.zero && spec.align == '\0') {
       if (sign_char != '\0' && pos < max_pos) { buf[pos] = sign_char; ++pos; }
       for (size_t p = 0; p < pad; ++p) { if (pos < max_pos) buf[pos] = '0'; ++pos; }
       for (auto j = content_start; j < raw_len; ++j) { if (pos < max_pos) buf[pos] = raw[j]; ++pos; }

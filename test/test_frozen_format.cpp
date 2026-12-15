@@ -249,6 +249,16 @@ TEST_CASE("frozen_format float rounding matches exact double value", "[frozen_fo
   REQUIRE(frozen_format<"{:.20f}"_fs>(0.1).sv() == "0.10000000000000000555");
 }
 
+TEST_CASE("frozen_format explicit alignment ignores zero padding", "[frozen_format]") {
+  REQUIRE(frozen_format<"{:<08}"_fs>(42).sv() == "42      ");
+  REQUIRE(frozen_format<"{:>08}"_fs>(42).sv() == "      42");
+  REQUIRE(frozen_format<"{:^08}"_fs>(42).sv() == "   42   ");
+  REQUIRE(frozen_format<"{:<08}"_fs>(-42).sv() == "-42     ");
+  REQUIRE(frozen_format<"{:<08.2f}"_fs>(1.5).sv() == "1.50    ");
+  REQUIRE(frozen_format<"{:>08.2f}"_fs>(1.5).sv() == "    1.50");
+  REQUIRE(frozen_format<"{:^08.2f}"_fs>(1.5).sv() == "  1.50  ");
+}
+
 TEST_CASE("frozen_format supports float precision beyond the legacy 128 byte work buffer", "[frozen_format]") {
   // 作業バッファは書式文字列の精度に追従する（旧実装は char[128] 固定で
   // {:.124}f を超える精度でバッファ外へ書き込んでいた）
