@@ -974,10 +974,18 @@ TEST_CASE("minify_xml - 属性値のクォートは削除しない", "[minifier]
 }
 
 TEST_CASE("minify_html - <style> 内 CSS 文字列リテラルを保持する", "[minifier]") {
-  static_assert(minify_html("<style>a{content:\"a  b\"}</style>"_fs).sv() == "<style>a{content:\"a  b\"}</style>");
-  static_assert(minify_html("<style>a{content:\"/*x*/\"}</style>"_fs).sv() == "<style>a{content:\"/*x*/\"}</style>");
-  static_assert(minify_html("<style>a{content:'a  b'}</style>"_fs).sv() == "<style>a{content:'a  b'}</style>");
-  static_assert(minify_html("<style>a{content:\"a\\\"  b\"}</style>"_fs).sv() == "<style>a{content:\"a\\\"  b\"}</style>");
+  auto constexpr double_quoted = minify_html("<style>a{content:\"a  b\"}</style>"_fs);
+  static_assert(double_quoted.sv() == "<style>a{content:\"a  b\"}</style>");
+  REQUIRE(double_quoted.sv() == "<style>a{content:\"a  b\"}</style>");
+  auto constexpr comment_inside = minify_html("<style>a{content:\"/*x*/\"}</style>"_fs);
+  static_assert(comment_inside.sv() == "<style>a{content:\"/*x*/\"}</style>");
+  REQUIRE(comment_inside.sv() == "<style>a{content:\"/*x*/\"}</style>");
+  auto constexpr single_quoted = minify_html("<style>a{content:'a  b'}</style>"_fs);
+  static_assert(single_quoted.sv() == "<style>a{content:'a  b'}</style>");
+  REQUIRE(single_quoted.sv() == "<style>a{content:'a  b'}</style>");
+  auto constexpr escaped_quote = minify_html("<style>a{content:\"a\\\"  b\"}</style>"_fs);
+  static_assert(escaped_quote.sv() == "<style>a{content:\"a\\\"  b\"}</style>");
+  REQUIRE(escaped_quote.sv() == "<style>a{content:\"a\\\"  b\"}</style>");
 }
 
 TEST_CASE("minify_xml - <style> 内の CSS を minify する", "[minifier]")
