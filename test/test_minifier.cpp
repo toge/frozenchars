@@ -219,8 +219,15 @@ TEST_CASE("minify_html - 基本", "[minifier]")
 }
 
 TEST_CASE("minify_html - HTML コメント除去で空白を挿入しない", "[minifier]") {
-  static_assert(minify_html("a<!-- x -->b"_fs).sv() == "ab");
-  static_assert(minify_html("<span>a</span><!--x--><span>b</span>"_fs).sv() == "<span>a</span><span>b</span>");
+  auto constexpr joined = minify_html("a<!-- x -->b"_fs);
+  static_assert(joined.sv() == "ab");
+  REQUIRE(joined.sv() == "ab");
+  auto constexpr spaced = minify_html("a <!--x--> b"_fs);
+  static_assert(spaced.sv() == "a b");
+  REQUIRE(spaced.sv() == "a b");
+  auto constexpr inline_tags = minify_html("<span>a</span><!--x--><span>b</span>"_fs);
+  static_assert(inline_tags.sv() == "<span>a</span><span>b</span>");
+  REQUIRE(inline_tags.sv() == "<span>a</span><span>b</span>");
 }
 
 TEST_CASE("minify_html - 複数要素", "[minifier]")
