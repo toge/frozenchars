@@ -980,6 +980,72 @@ TEST_CASE("minify_xml - 属性値のクォートは削除しない", "[minifier]
   REQUIRE(result.sv() == R"(<div class="foo" data-x="1">)");
 }
 
+TEST_CASE("minify_html - <style> 内 CSS 文字列リテラルを保持する", "[minifier]") {
+  auto constexpr double_quoted = minify_html("<style>a{content:\"a  b\"}</style>"_fs);
+  static_assert(double_quoted.sv() == "<style>a{content:\"a  b\"}</style>");
+  REQUIRE(double_quoted.sv() == "<style>a{content:\"a  b\"}</style>");
+  auto constexpr comment_inside = minify_html("<style>a{content:\"/*x*/\"}</style>"_fs);
+  static_assert(comment_inside.sv() == "<style>a{content:\"/*x*/\"}</style>");
+  REQUIRE(comment_inside.sv() == "<style>a{content:\"/*x*/\"}</style>");
+  auto constexpr single_quoted = minify_html("<style>a{content:'a  b'}</style>"_fs);
+  static_assert(single_quoted.sv() == "<style>a{content:'a  b'}</style>");
+  REQUIRE(single_quoted.sv() == "<style>a{content:'a  b'}</style>");
+  auto constexpr escaped_quote = minify_html("<style>a{content:\"a\\\"  b\"}</style>"_fs);
+  static_assert(escaped_quote.sv() == "<style>a{content:\"a\\\"  b\"}</style>");
+  REQUIRE(escaped_quote.sv() == "<style>a{content:\"a\\\"  b\"}</style>");
+  auto constexpr markup_comment_inside = minify_html("<style>a{content:\"<!-- x -->\"}</style>"_fs);
+  static_assert(markup_comment_inside.sv() == "<style>a{content:\"<!-- x -->\"}</style>");
+  REQUIRE(markup_comment_inside.sv() == "<style>a{content:\"<!-- x -->\"}</style>");
+  auto constexpr markup_comment_open_inside = minify_html("<style>a{content:\"<!--\"}</style>"_fs);
+  static_assert(markup_comment_open_inside.sv() == "<style>a{content:\"<!--\"}</style>");
+  REQUIRE(markup_comment_open_inside.sv() == "<style>a{content:\"<!--\"}</style>");
+  auto constexpr escaped_quote_outside = minify_html("<style>.a\\\"b{content:\"x  y\"} .c { color: red; }</style>"_fs);
+  static_assert(escaped_quote_outside.sv() == "<style>.a\\\"b{content:\"x  y\"} .c{color:red}</style>");
+  REQUIRE(escaped_quote_outside.sv() == "<style>.a\\\"b{content:\"x  y\"} .c{color:red}</style>");
+  auto constexpr after_string = minify_html("<style>a{content:\"a  b\"; color: red; } /* c */ .b { margin: 0; }</style>"_fs);
+  static_assert(after_string.sv() == "<style>a{content:\"a  b\";color:red} .b{margin:0}</style>");
+  REQUIRE(after_string.sv() == "<style>a{content:\"a  b\";color:red} .b{margin:0}</style>");
+  auto constexpr escaped_backslash_close = minify_html("<style>a{content:\"a\\\\\"} .b { color: red; }</style>"_fs);
+  static_assert(escaped_backslash_close.sv() == "<style>a{content:\"a\\\\\"} .b{color:red}</style>");
+  REQUIRE(escaped_backslash_close.sv() == "<style>a{content:\"a\\\\\"} .b{color:red}</style>");
+  auto constexpr unclosed_then_second_style = minify_html("<style>a{content:\"unclosed</style><style>.b { color: red; }</style>"_fs);
+  static_assert(unclosed_then_second_style.sv() == "<style>a{content:\"unclosed</style><style>.b{color:red}</style>");
+  REQUIRE(unclosed_then_second_style.sv() == "<style>a{content:\"unclosed</style><style>.b{color:red}</style>");
+  auto constexpr backslash_before_close = minify_html("<style>a{content:x\\</style><!-- comment --><div>  hello  </div>"_fs);
+  static_assert(backslash_before_close.sv() == "<style>a{content:x\\</style><div>hello</div>");
+  REQUIRE(backslash_before_close.sv() == "<style>a{content:x\\</style><div>hello</div>");
+  auto constexpr escaped_space_before_brace = minify_html("<style>.a\\  { color: red; }</style>"_fs);
+  static_assert(escaped_space_before_brace.sv() == "<style>.a\\ {color:red}</style>");
+  REQUIRE(escaped_space_before_brace.sv() == "<style>.a\\ {color:red}</style>");
+  auto constexpr escaped_semicolon_before_brace = minify_html("<style>:root{--x:a\\;}</style>"_fs);
+  static_assert(escaped_semicolon_before_brace.sv() == "<style>:root{--x:a\\;}</style>");
+  REQUIRE(escaped_semicolon_before_brace.sv() == "<style>:root{--x:a\\;}</style>");
+  auto constexpr unclosed_string_newline = minify_html("<style>a{content:\"unclosed\n}\n.b{content:\"x  y\"; color: red;}</style>"_fs);
+  static_assert(unclosed_string_newline.sv() == "<style>a{content:\"unclosed\n} .b{content:\"x  y\";color:red}</style>");
+  REQUIRE(unclosed_string_newline.sv() == "<style>a{content:\"unclosed\n} .b{content:\"x  y\";color:red}</style>");
+  auto constexpr single_quote_mixed = minify_html("<style>a{content:'a\\'\"  b'}</style>"_fs);
+  static_assert(single_quote_mixed.sv() == "<style>a{content:'a\\'\"  b'}</style>");
+  REQUIRE(single_quote_mixed.sv() == "<style>a{content:'a\\'\"  b'}</style>");
+  auto constexpr escaped_crlf = minify_html("<style>a{content:\"a\\\r\n  b\"}</style>"_fs);
+  static_assert(escaped_crlf.sv() == "<style>a{content:\"a\\\r\n  b\"}</style>");
+  REQUIRE(escaped_crlf.sv() == "<style>a{content:\"a\\\r\n  b\"}</style>");
+  auto constexpr escaped_colon_space = minify_html("<style>.a\\: .b { color: red; }</style>"_fs);
+  static_assert(escaped_colon_space.sv() == "<style>.a\\: .b{color:red}</style>");
+  REQUIRE(escaped_colon_space.sv() == "<style>.a\\: .b{color:red}</style>");
+  auto constexpr escaped_semicolon_space = minify_html("<style>:root{--x:foo\\; bar}</style>"_fs);
+  static_assert(escaped_semicolon_space.sv() == "<style>:root{--x:foo\\; bar}</style>");
+  REQUIRE(escaped_semicolon_space.sv() == "<style>:root{--x:foo\\; bar}</style>");
+  auto constexpr escaped_slash_space = minify_html("<style>.a\\/ .b { color: red; }</style>"_fs);
+  static_assert(escaped_slash_space.sv() == "<style>.a\\/ .b{color:red}</style>");
+  REQUIRE(escaped_slash_space.sv() == "<style>.a\\/ .b{color:red}</style>");
+  auto constexpr unclosed_trailing_space = minify_html("<style>a{content:\"hello </style>"_fs);
+  static_assert(unclosed_trailing_space.sv() == "<style>a{content:\"hello </style>");
+  REQUIRE(unclosed_trailing_space.sv() == "<style>a{content:\"hello </style>");
+  auto constexpr escaped_trailing_space = minify_html("<style>.a\\ </style>"_fs);
+  static_assert(escaped_trailing_space.sv() == "<style>.a\\ </style>");
+  REQUIRE(escaped_trailing_space.sv() == "<style>.a\\ </style>");
+}
+
 TEST_CASE("minify_xml - <style> 内の CSS を minify する", "[minifier]")
 {
   // <style> 内の CSS コメント除去 + 空白詰め
