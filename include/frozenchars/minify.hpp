@@ -1275,6 +1275,18 @@ template <size_t N>
   auto block_parent_indent = 0uz; // ブロックスカラーを開始した行のインデント
 
   auto const is_blank = [](char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r'; };
+  auto in_single = false;
+  auto in_double = false;
+  auto escaped = false;
+  auto skip_leading_spaces = false;
+  auto flow_depth = 0;
+  auto json_like_end = false;
+  auto after_json_like_colon = false;
+  auto in_property = false;
+  auto property_verbatim = false;
+  auto plain_scalar_open = false;
+  auto plain_parent_indent = 0uz;
+  auto quote_start_indent = 0uz;
 
   // 1 行ずつ処理する: [ls, le) が改行を除いた行の範囲
   for (auto ls = 0uz; ls < str.length;) {
@@ -1283,21 +1295,42 @@ template <size_t N>
       ++le;
     }
     auto const has_newline = le < str.length;
+    auto const content_end = (le > ls && str.buffer[le - 1] == '\r') ? le - 1 : le;
     auto indent = 0uz;
-    while (ls + indent < le && str.buffer[ls + indent] == ' ') {
+    while (ls + indent < content_end && str.buffer[ls + indent] == ' ') {
       ++indent;
     }
     auto blank_line = true;
-    for (auto j = ls; j < le; ++j) {
+    for (auto j = ls; j < content_end; ++j) {
       if (!is_blank(str.buffer[j])) {
         blank_line = false;
+        break;
+      }
+    }
+    auto line_content_indent = indent;
+    {
+      auto p = ls + indent;
+      while (p < content_end) {
+        auto const token_start = p;
+        while (p < content_end && !is_blank(str.buffer[p])) {
+          ++p;
+        }
+        auto const len = p - token_start;
+        auto const first = str.buffer[token_start];
+        if (len == 1 && (first == '-' || first == ':' || first == '?')) {
+          while (p < content_end && is_blank(str.buffer[p])) {
+            ++p;
+          }
+          line_content_indent = p - ls;
+          continue;
+        }
         break;
       }
     }
 
     // ブロックスカラー本文（空行または親より深いインデントの行）は内容なのでそのまま保持する
     if (in_block && (blank_line || indent > block_parent_indent)) {
-      for (auto j = ls; j < le; ++j) {
+      for (auto j = ls; j < content_end; ++j) {
         res.buffer[offset++] = str.buffer[j];
       }
       if (has_newline) {
@@ -1308,19 +1341,164 @@ template <size_t N>
     }
     in_block = false;
 
+    auto content_start = ls;
+    if (skip_leading_spaces) {
+      while (content_start < content_end && (str.buffer[content_start] == ' ' || str.buffer[content_start] == '\t')) {
+        ++content_start;
+      }
+      skip_leading_spaces = false;
+    }
+
+    auto plain_continuation = plain_scalar_open && !in_single && !in_double && (flow_depth > 0 || indent > plain_parent_indent);
+    in_property = false;
+    property_verbatim = false;
+
+    auto const block_indicators_only = [&](size_t end) noexcept {
+      auto p = content_start;
+      while (p < end) {
+        if (str.buffer[p] == ' ' || str.buffer[p] == '\t') {
+          ++p;
+          continue;
+        }
+        auto const token_start = p;
+        while (p < end && str.buffer[p] != ' ' && str.buffer[p] != '\t') {
+          ++p;
+        }
+        auto const len = p - token_start;
+        auto const first = str.buffer[token_start];
+        auto const is_single = len == 1 && (first == '-' || first == '?' || first == ':');
+        auto const is_doc = len == 3 && (first == '-' || first == '.') && str.buffer[token_start + 1] == first && str.buffer[token_start + 2] == first;
+        if (!is_single && !is_doc) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    auto const at_node_start = [&](size_t j) noexcept {
+      auto pos = j;
+      auto token_j = j;
+      while (true) {
+        while (pos > content_start && (str.buffer[pos - 1] == ' ' || str.buffer[pos - 1] == '\t')) {
+          --pos;
+        }
+        if (pos == content_start) {
+          return !plain_continuation;
+        }
+        auto const has_space = pos < token_j;
+        auto const prev = str.buffer[pos - 1];
+        if ((prev == '[' || prev == '{') && flow_depth > 0) {
+          return true;
+        }
+        if (prev == ':') {
+          if (has_space || (flow_depth > 0 && after_json_like_colon)) {
+            return true;
+          }
+        }
+        if (prev == ',' && flow_depth > 0) {
+          return true;
+        }
+        if (prev == '-' && has_space && !plain_continuation && flow_depth == 0 && block_indicators_only(pos)) {
+          return true;
+        }
+        if (prev == '?' && has_space && !plain_continuation) {
+          if (flow_depth == 0 && block_indicators_only(pos)) {
+            return true;
+          }
+          if (flow_depth > 0) {
+            auto q = pos - 1;
+            while (q > content_start && (str.buffer[q - 1] == ' ' || str.buffer[q - 1] == '\t')) {
+              --q;
+            }
+            if (q == content_start || str.buffer[q - 1] == '[' || str.buffer[q - 1] == '{' || str.buffer[q - 1] == ',') {
+              return true;
+            }
+          }
+        }
+        auto token_start = pos;
+        auto found_verbatim = false;
+        auto invalid_verbatim = false;
+        if (has_space && str.buffer[pos - 1] == '>') {
+          auto k = pos - 1;
+          while (k > content_start) {
+            --k;
+            auto const ch = str.buffer[k];
+            if (ch == ' ' || ch == '\t' || ch == '>') {
+              break;
+            }
+            if (ch == '<' && k > content_start && str.buffer[k - 1] == '!') {
+              auto const bang = k - 1;
+              auto const at_token_start =
+                  bang == content_start || is_blank(str.buffer[bang - 1]) ||
+                  (flow_depth > 0 && (str.buffer[bang - 1] == '[' || str.buffer[bang - 1] == '{' || str.buffer[bang - 1] == ',' || (after_json_like_colon && str.buffer[bang - 1] == ':')));
+              if (at_token_start) {
+                if (k + 1 < pos - 1) {
+                  token_start = bang;
+                  found_verbatim = true;
+                } else {
+                  invalid_verbatim = true;
+                }
+                break;
+              }
+            }
+          }
+        }
+        if (!found_verbatim && !invalid_verbatim) {
+          while (token_start > content_start) {
+            auto const ch = str.buffer[token_start - 1];
+            if (ch == ' ' || ch == '\t' ||
+                (flow_depth > 0 && (ch == '[' || ch == '{' || ch == ',' || (ch == ':' && after_json_like_colon && (str.buffer[token_start] == '!' || str.buffer[token_start] == '&'))))) {
+              break;
+            }
+            --token_start;
+          }
+        }
+        auto const first = str.buffer[token_start];
+        if (!invalid_verbatim && has_space && (first == '!' || first == '&')) {
+          token_j = token_start;
+          pos = token_start;
+          continue;
+        }
+        return false;
+      }
+    };
+
     // 通常行: 引用符外のコメントを除去し、行末空白を落とす
     auto const line_start = offset;
     auto last_non_space = std::string_view::npos;
-    auto in_single = false;
-    auto in_double = false;
-    auto escaped = false;
-    for (auto j = ls; j < le; ++j) {
+    auto line_plain_value = false;
+    auto quote_closed_on_line = false;
+    auto property_start = 0uz;
+    for (auto j = content_start; j < content_end; ++j) {
       auto const c = str.buffer[j];
       // YAML のコメントは行頭か空白の直後の '#' から始まる
-      if (!in_single && !in_double && c == '#' && (j == ls || is_blank(str.buffer[j - 1]))) {
+      if (!in_single && !in_double && c == '#' && (j == content_start || is_blank(str.buffer[j - 1]))) {
         break;
       }
       res.buffer[offset++] = c;
+      auto consumed_property = false;
+      if (!in_double && !in_single && in_property) {
+        auto const flow_delim = c == ',' || c == '[' || c == '{' || c == ']' || c == '}';
+        if (property_verbatim) {
+          if (c == '>') {
+            property_verbatim = false;
+            in_property = false;
+          }
+          json_like_end = false;
+          line_plain_value = false;
+          consumed_property = true;
+        } else if (is_blank(c) || (flow_depth > 0 && flow_delim)) {
+          in_property = false;
+        } else {
+          if (j == property_start + 1 && str.buffer[property_start] == '!' && c == '<') {
+            property_verbatim = true;
+          }
+          json_like_end = false;
+          line_plain_value = false;
+          consumed_property = true;
+        }
+      }
+
       if (in_double) {
         if (escaped) {
           escaped = false;
@@ -1328,19 +1506,128 @@ template <size_t N>
           escaped = true;
         } else if (c == '"') {
           in_double = false;
+          quote_closed_on_line = true;
+          json_like_end = true;
+          after_json_like_colon = false;
+          line_plain_value = false;
         }
       } else if (in_single) {
         if (c == '\'') {
-          in_single = false;
+          if (j + 1 < content_end && str.buffer[j + 1] == '\'') {
+            res.buffer[offset++] = str.buffer[++j];
+          } else {
+            in_single = false;
+            quote_closed_on_line = true;
+            json_like_end = true;
+            after_json_like_colon = false;
+            line_plain_value = false;
+          }
         }
-      } else if (c == '"') {
+      } else if (consumed_property) {
+        // タグ・アンカー本体の文字は状態を変えずに出力する
+      } else if (is_blank(c)) {
+        // 空白は直前のノード状態を維持する
+      } else if ((c == '[' || c == '{') && (flow_depth > 0 || at_node_start(j))) {
+        ++flow_depth;
+        json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = false;
+        plain_continuation = false;
+      } else if ((c == ']' || c == '}') && flow_depth > 0) {
+        --flow_depth;
+        json_like_end = true;
+        after_json_like_colon = false;
+        line_plain_value = false;
+        plain_continuation = false;
+      } else if (c == '"' && at_node_start(j)) {
         in_double = true;
-      } else if (c == '\'') {
+        quote_start_indent = line_content_indent;
+        json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = false;
+      } else if (c == '\'' && at_node_start(j)) {
         in_single = true;
+        quote_start_indent = line_content_indent;
+        json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = false;
+      } else if ((c == '!' || c == '&') && at_node_start(j)) {
+        in_property = true;
+        property_verbatim = false;
+        property_start = j;
+        json_like_end = false;
+        line_plain_value = false;
+      } else if (c == '?' && flow_depth > 0 && !plain_continuation) {
+        auto prev = j;
+        while (prev > content_start && is_blank(str.buffer[prev - 1])) {
+          --prev;
+        }
+        auto const prev_ch = prev > content_start ? str.buffer[prev - 1] : char{0};
+        auto const at_key_start = prev == content_start || prev_ch == '[' || prev_ch == '{' || prev_ch == ',';
+        auto const next_ok = j + 1 == content_end || is_blank(str.buffer[j + 1]);
+        json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = !(at_key_start && next_ok);
+      } else if (c == ',') {
+        json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = flow_depth == 0;
+        if (flow_depth > 0) {
+          plain_continuation = false;
+        }
+      } else if (c == ':') {
+        after_json_like_colon = flow_depth > 0 && json_like_end;
+        json_like_end = false;
+        line_plain_value = false;
+        if (flow_depth > 0) {
+          plain_continuation = false;
+        }
+      } else {
+        json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = true;
       }
       if (!is_blank(c)) {
         last_non_space = offset - 1;
       }
+    }
+
+    // 引用符が閉じていない行は、引用符スカラー内の内容として空行・空白・行末を保持する
+    if (in_single || in_double) {
+      auto collapse_escaped_break = false;
+      if (in_double && escaped) {
+        if (has_newline) {
+          auto next_start = le + 1;
+          auto next_end = next_start;
+          while (next_end < str.length && str.buffer[next_end] != '\n') {
+            ++next_end;
+          }
+          auto next_blank = true;
+          for (auto p = next_start; p < next_end; ++p) {
+            if (str.buffer[p] != ' ' && str.buffer[p] != '\t' && str.buffer[p] != '\r') {
+              next_blank = false;
+              break;
+            }
+          }
+          collapse_escaped_break = !next_blank;
+        }
+        if (collapse_escaped_break) {
+          // 次行が非空のときだけ行末 '\' と改行を除去し、次行先頭の空白も無視する
+          if (offset > line_start && res.buffer[offset - 1] == '\\') {
+            --offset;
+          }
+          skip_leading_spaces = true;
+        }
+        escaped = false;
+      } else {
+        escaped = false;
+      }
+      if (!collapse_escaped_break && has_newline) {
+        res.buffer[offset++] = '\n';
+      }
+      plain_scalar_open = false;
+      ls = le + 1;
+      continue;
     }
 
     // 空行・コメントのみの行は出力しない
@@ -1350,15 +1637,101 @@ template <size_t N>
       continue;
     }
     offset = last_non_space + 1;
+    escaped = false;
 
     // 行末が空白区切りのブロックスカラー指示子（| / > に chomping・インデント指示が続く）なら本文が始まる
     auto k = offset;
     while (k > line_start && (res.buffer[k - 1] == '+' || res.buffer[k - 1] == '-' || (res.buffer[k - 1] >= '0' && res.buffer[k - 1] <= '9'))) {
       --k;
     }
-    if (k > line_start && (res.buffer[k - 1] == '|' || res.buffer[k - 1] == '>') && (k - 1 == line_start || is_blank(res.buffer[k - 2]))) {
+    auto const effective_indent = quote_closed_on_line ? quote_start_indent : indent;
+    if (flow_depth == 0 && k > line_start && (res.buffer[k - 1] == '|' || res.buffer[k - 1] == '>') && (k - 1 == line_start || is_blank(res.buffer[k - 2]))) {
       in_block = true;
-      block_parent_indent = indent;
+      block_parent_indent = effective_indent;
+      plain_scalar_open = false;
+    } else {
+      auto only_indicators = true;
+      auto p = line_start;
+      while (p < offset) {
+        while (p < offset && is_blank(res.buffer[p])) {
+          ++p;
+        }
+        if (p >= offset) {
+          break;
+        }
+        auto const token_start = p;
+        while (p < offset && !is_blank(res.buffer[p])) {
+          ++p;
+        }
+        auto const len = p - token_start;
+        auto const first = res.buffer[token_start];
+        auto const is_single = len == 1 && (first == '-' || first == '?' || first == ':');
+        auto const is_doc = len == 3 && (first == '-' || first == '.') && res.buffer[token_start + 1] == first && res.buffer[token_start + 2] == first;
+        if (!is_single && !is_doc) {
+          only_indicators = false;
+          break;
+        }
+      }
+      if (!plain_continuation && only_indicators && flow_depth == 0) {
+        plain_scalar_open = false;
+      } else if (only_indicators && flow_depth > 0 && offset > line_start) {
+        auto p = line_start;
+        while (p < offset && is_blank(res.buffer[p])) {
+          ++p;
+        }
+        auto q = offset;
+        while (q > p && is_blank(res.buffer[q - 1])) {
+          --q;
+        }
+        plain_scalar_open = !(res.buffer[q - 1] == ':' || (!plain_continuation && res.buffer[q - 1] == '?'));
+      } else {
+        plain_scalar_open = line_plain_value;
+      }
+      if (plain_scalar_open && !plain_continuation) {
+        plain_parent_indent = effective_indent;
+        if (flow_depth == 0 && !quote_closed_on_line) {
+          auto p = line_start;
+          while (p < offset && res.buffer[p] == ' ') {
+            ++p;
+          }
+          auto inner_start = p;
+          auto last_nested_indicator = line_start;
+          auto indicator_count = 0uz;
+          while (p < offset) {
+            auto const token_start = p;
+            while (p < offset && !is_blank(res.buffer[p])) {
+              ++p;
+            }
+            auto const len = p - token_start;
+            auto const first = res.buffer[token_start];
+            if (len == 1 && (first == '-' || first == ':' || first == '?')) {
+              ++indicator_count;
+              if (indicator_count >= 2) {
+                last_nested_indicator = token_start;
+              }
+              while (p < offset && is_blank(res.buffer[p])) {
+                ++p;
+              }
+              inner_start = p;
+              continue;
+            }
+            inner_start = token_start;
+            break;
+          }
+          auto nested_mapping = false;
+          for (auto q = inner_start; q < offset; ++q) {
+            if (res.buffer[q] == ':' && (q + 1 == offset || is_blank(res.buffer[q + 1]))) {
+              nested_mapping = true;
+              break;
+            }
+          }
+          if (nested_mapping) {
+            plain_parent_indent = inner_start - line_start;
+          } else if (indicator_count >= 2) {
+            plain_parent_indent = last_nested_indicator - line_start;
+          }
+        }
+      }
     }
 
     if (has_newline) {
