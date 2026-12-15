@@ -82,8 +82,8 @@ template <typename T>
 template <typename T>
   requires std::same_as<T, long long> || std::same_as<T, unsigned long long>
 [[nodiscard]] auto constexpr to_dec_chars(T v) noexcept {
-  auto buffer = std::array<char, 21>{};
 #if FROZENCHARS_DETAIL_HAS_CHARCONV
+  auto buffer = std::array<char, 21>{};
   auto const [end, ec] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), v);
   if (ec != std::errc{}) {
     return std::pair{buffer, 0uz};
