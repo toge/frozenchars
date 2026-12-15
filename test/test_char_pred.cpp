@@ -356,6 +356,11 @@ TEST_CASE("word_wrap: multiple spaces compressed") {
   REQUIRE(w.sv() == "hello\nworld");
 }
 
+TEST_CASE("word_wrap: space before newline at exact width") {
+  REQUIRE(word_wrap("abc \nx"_fs, 3).sv() == "abc\nx");
+  REQUIRE(word_wrap("abc \n"_fs, 3).sv() == "abc\n");
+}
+
 TEST_CASE("word_wrap: no trailing spaces before inserted newline") {
   // 改行直前の空白はすべて除去する（1個だけ除去する実装では "aa \nb" になっていた）
   REQUIRE(word_wrap("aa   b"_fs, 5).sv() == "aa\nb");
