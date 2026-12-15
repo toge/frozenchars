@@ -8096,7 +8096,6 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
   while (i < len) {
     // HTML/XML コメントをブロックごとスキップ（<style> は RAWTEXT 要素なので解釈しない）
     if (!in_style && skip_markup_comment(input, len, i)) {
-      pending_space = true;
       continue;
     }
 
