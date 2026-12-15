@@ -7078,23 +7078,25 @@ auto constexpr remove_regex_comment(FrozenString<N> const& pattern) noexcept {
       if (c == '[' && i + 1 < pattern.length) {
         auto const kind = pattern.buffer[i + 1];
         if (kind == ':' || kind == '.' || kind == '=') {
-          result.buffer[offset++] = c;
-          auto j = i + 1;
-          auto closed = false;
-          while (j < pattern.length) {
-            result.buffer[offset++] = pattern.buffer[j];
-            if (pattern.buffer[j] == kind && j + 1 < pattern.length && pattern.buffer[j + 1] == ']') {
-              result.buffer[offset++] = pattern.buffer[j + 1];
-              j += 2;
-              closed = true;
+          auto close_end = 0uz;
+          for (auto k = i + 2; k < pattern.length; ++k) {
+            if (k > i + 2 && pattern.buffer[k] == kind && k + 1 < pattern.length && pattern.buffer[k + 1] == ']') {
+              close_end = k + 2;
               break;
             }
-            ++j;
+            if (pattern.buffer[k] == ']' && !(kind != ':' && k == i + 2)) {
+              break;
+            }
           }
-          i = closed ? j - 1 : pattern.length - 1;
-          class_start = false;
-          class_can_negate = false;
-          continue;
+          if (close_end != 0uz) {
+            for (auto j = i; j < close_end; ++j) {
+              result.buffer[offset++] = pattern.buffer[j];
+            }
+            i = close_end - 1;
+            class_start = false;
+            class_can_negate = false;
+            continue;
+          }
         }
       }
       if (c == ']' && !class_start) {
