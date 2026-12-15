@@ -8428,13 +8428,25 @@ template <size_t N>
         }
         auto const len = p - token_start;
         auto const first = str.buffer[token_start];
-        auto const is_single = len == 1 && (first == '-' || first == '?');
+        auto const is_single = len == 1 && (first == '-' || first == '?' || first == ':');
         auto const is_doc = len == 3 && (first == '-' || first == '.') && str.buffer[token_start + 1] == first && str.buffer[token_start + 2] == first;
         if (!is_single && !is_doc) {
           return false;
         }
       }
       return true;
+    };
+
+    auto const is_json_like_key_end = [&](size_t colon_pos) noexcept {
+      auto k = colon_pos;
+      while (k > content_start && (str.buffer[k - 1] == ' ' || str.buffer[k - 1] == '\t')) {
+        --k;
+      }
+      if (k == content_start) {
+        return false;
+      }
+      auto const ch = str.buffer[k - 1];
+      return ch == '"' || ch == '\'' || ch == ']' || ch == '}';
     };
 
     auto const at_node_start = [&](size_t j) noexcept {
@@ -8452,22 +8464,46 @@ template <size_t N>
         if ((prev == '[' || prev == '{') && flow_depth > 0) {
           return true;
         }
-        if (prev == ':' && (has_space || flow_depth > 0)) {
-          return true;
+        if (prev == ':') {
+          if (has_space || (flow_depth > 0 && is_json_like_key_end(pos - 1))) {
+            return true;
+          }
         }
         if (prev == ',' && flow_depth > 0) {
           return true;
         }
-        if ((prev == '-' || prev == '?') && has_space && block_indicators_only(pos)) {
-          return true;
+        if ((prev == '-' || prev == '?') && has_space) {
+          if (block_indicators_only(pos)) {
+            return true;
+          }
+          if (flow_depth > 0) {
+            auto q = pos - 1;
+            while (q > content_start && (str.buffer[q - 1] == ' ' || str.buffer[q - 1] == '\t')) {
+              --q;
+            }
+            if (q == content_start || str.buffer[q - 1] == '[' || str.buffer[q - 1] == '{' || str.buffer[q - 1] == ',') {
+              return true;
+            }
+          }
         }
         auto token_start = pos;
-        while (token_start > content_start) {
-          auto const ch = str.buffer[token_start - 1];
-          if (ch == ' ' || ch == '\t' || ch == '[' || ch == '{' || ch == ',' || (ch == ':' && flow_depth > 0)) {
-            break;
+        if (has_space && str.buffer[pos - 1] == '>') {
+          auto k = pos - 1;
+          while (k > content_start) {
+            if (str.buffer[k] == '<' && str.buffer[k - 1] == '!') {
+              token_start = k - 1;
+              break;
+            }
+            --k;
           }
-          --token_start;
+        } else {
+          while (token_start > content_start) {
+            auto const ch = str.buffer[token_start - 1];
+            if (ch == ' ' || ch == '\t' || (flow_depth > 0 && (ch == '[' || ch == '{' || ch == ',' || (ch == ':' && is_json_like_key_end(token_start - 1))))) {
+              break;
+            }
+            --token_start;
+          }
         }
         auto const first = str.buffer[token_start];
         if (has_space && (first == '!' || first == '&')) {

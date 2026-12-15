@@ -1242,6 +1242,18 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(flow_map.sv() == "{\"k\":\"v # not\"}");
   auto constexpr flow_multiline = minify_yaml("[\"line1\n  line2 # not\", \"c\"]"_fs);
   REQUIRE(flow_multiline.sv() == "[\"line1\n  line2 # not\", \"c\"]");
+  auto constexpr verbatim_tag = minify_yaml("key: !<tag:yaml.org,2002:str> \"a # not comment\""_fs);
+  REQUIRE(verbatim_tag.sv() == "key: !<tag:yaml.org,2002:str> \"a # not comment\"");
+  auto constexpr verbatim_tag_flow = minify_yaml("[!<tag:yaml.org,2002:str> \"a # not\"]"_fs);
+  REQUIRE(verbatim_tag_flow.sv() == "[!<tag:yaml.org,2002:str> \"a # not\"]");
+  auto constexpr flow_explicit_key = minify_yaml("{? \"a # not\": 1}"_fs);
+  REQUIRE(flow_explicit_key.sv() == "{? \"a # not\": 1}");
+  auto constexpr flow_explicit_key_after_comma = minify_yaml("{a: 1, ? \"b # not\": 2}"_fs);
+  REQUIRE(flow_explicit_key_after_comma.sv() == "{a: 1, ? \"b # not\": 2}");
+  auto constexpr explicit_value_block = minify_yaml("? key\n: - \"a # not comment\"\n"_fs);
+  REQUIRE(explicit_value_block.sv() == "? key\n: - \"a # not comment\"\n");
+  auto constexpr flow_plain_colon_quote = minify_yaml("[a:\"b]\n# comment\nnext: 1\n"_fs);
+  REQUIRE(flow_plain_colon_quote.sv() == "[a:\"b]\nnext: 1\n");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {
