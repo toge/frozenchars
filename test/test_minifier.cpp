@@ -1004,6 +1004,21 @@ TEST_CASE("minify_html - <style> 内 CSS 文字列リテラルを保持する", 
   auto constexpr unclosed_then_second_style = minify_html("<style>a{content:\"unclosed</style><style>.b { color: red; }</style>"_fs);
   static_assert(unclosed_then_second_style.sv() == "<style>a{content:\"unclosed</style><style>.b{color:red}</style>");
   REQUIRE(unclosed_then_second_style.sv() == "<style>a{content:\"unclosed</style><style>.b{color:red}</style>");
+  auto constexpr backslash_before_close = minify_html("<style>a{content:x\\</style><!-- comment --><div>  hello  </div>"_fs);
+  static_assert(backslash_before_close.sv() == "<style>a{content:x\\</style><div>hello</div>");
+  REQUIRE(backslash_before_close.sv() == "<style>a{content:x\\</style><div>hello</div>");
+  auto constexpr escaped_space_before_brace = minify_html("<style>.a\\  { color: red; }</style>"_fs);
+  static_assert(escaped_space_before_brace.sv() == "<style>.a\\ {color:red}</style>");
+  REQUIRE(escaped_space_before_brace.sv() == "<style>.a\\ {color:red}</style>");
+  auto constexpr escaped_semicolon_before_brace = minify_html("<style>:root{--x:a\\;}</style>"_fs);
+  static_assert(escaped_semicolon_before_brace.sv() == "<style>:root{--x:a\\;}</style>");
+  REQUIRE(escaped_semicolon_before_brace.sv() == "<style>:root{--x:a\\;}</style>");
+  auto constexpr unclosed_string_newline = minify_html("<style>a{content:\"unclosed\n}\n.b{content:\"x  y\"; color: red;}</style>"_fs);
+  static_assert(unclosed_string_newline.sv() == "<style>a{content:\"unclosed\n} .b{content:\"x  y\";color:red}</style>");
+  REQUIRE(unclosed_string_newline.sv() == "<style>a{content:\"unclosed\n} .b{content:\"x  y\";color:red}</style>");
+  auto constexpr single_quote_mixed = minify_html("<style>a{content:'a\\'\"  b'}</style>"_fs);
+  static_assert(single_quote_mixed.sv() == "<style>a{content:'a\\'\"  b'}</style>");
+  REQUIRE(single_quote_mixed.sv() == "<style>a{content:'a\\'\"  b'}</style>");
 }
 
 TEST_CASE("minify_xml - <style> 内の CSS を minify する", "[minifier]")

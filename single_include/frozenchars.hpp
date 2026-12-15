@@ -8001,7 +8001,19 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
   auto in_style        = false;
   char css_quote = '\0';
   auto css_escaped = false;
+  auto css_last_escaped = false;
   auto const len       = std::char_traits<char>::length(input);
+
+  auto const is_style_close = [&](std::size_t pos) noexcept {
+    if (pos + 7 >= len || input[pos] != '<' || input[pos + 1] != '/') {
+      return false;
+    }
+    if (((input[pos + 2] | 0x20) != 's') || ((input[pos + 3] | 0x20) != 't') || ((input[pos + 4] | 0x20) != 'y') || ((input[pos + 5] | 0x20) != 'l') || ((input[pos + 6] | 0x20) != 'e')) {
+      return false;
+    }
+    auto const after = input[pos + 7];
+    return after == '>' || is_markup_space(after);
+  };
 
   // 入力全体を1文字ずつ走査し、コメント除去・空白正規化・属性最適化を施しながら出力バッファに詰める
   while (i < len) {
@@ -8016,28 +8028,26 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
     // <style> 内の CSS を minify
     if (in_style) {
       // </style> 閉じタグ検出
-      if (c == '<' && i + 7 < len && input[i + 1] == '/'
-          && ((input[i + 2] | 0x20) == 's') && ((input[i + 3] | 0x20) == 't'
-          && ((input[i + 4] | 0x20) == 'y') && ((input[i + 5] | 0x20) == 'l')
-          && ((input[i + 6] | 0x20) == 'e'))) {
-        auto const after = input[i + 7];
-        if (after == '>' || is_markup_space(after)) {
-          in_style = false;
-          pending_space = false;
-          css_quote = '\0';
-          css_escaped = false;
-        }
+      if (is_style_close(i)) {
+        in_style = false;
+        pending_space = false;
+        css_quote = '\0';
+        css_escaped = false;
+        css_last_escaped = false;
       }
 
       if (in_style) {
         if (css_quote != '\0') {
           if (offset < output_capacity)
             output[offset++] = c;
+          css_last_escaped = false;
           if (css_escaped) {
-            css_escaped = false;
+            if (!(c == '\r' && i + 1 < len && input[i + 1] == '\n')) {
+              css_escaped = false;
+            }
           } else if (c == '\\') {
             css_escaped = true;
-          } else if (c == css_quote) {
+          } else if (c == css_quote || c == '\n' || c == '\r' || c == '\f') {
             css_quote = '\0';
           }
           ++i;
@@ -8062,12 +8072,13 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
 
         // CSS 構文文字の前の不要な空白を除去
         if (pending_space && (c == '{' || c == '}' || c == ':' || c == ';')) {
-          if (offset > 0 && output[offset - 1] == ' ') --offset;
+          if (!css_last_escaped && offset > 0 && output[offset - 1] == ' ')
+            --offset;
           pending_space = false;
         }
 
         // 末尾のセミコロンを } の前に除去
-        if (c == '}' && offset > 0 && output[offset - 1] == ';') {
+        if (!css_last_escaped && c == '}' && offset > 0 && output[offset - 1] == ';') {
           --offset;
         }
 
@@ -8081,6 +8092,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
                                 && c != '{' && c != '}' && c != ':';
           if (emit_css) {
             output[offset++] = ' ';
+            css_last_escaped = false;
           }
           pending_space = false;
         }
@@ -8089,10 +8101,13 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
           if (offset < output_capacity)
             output[offset++] = c;
           ++i;
-          if (i < len) {
+          if (i < len && !is_style_close(i)) {
             if (offset < output_capacity)
               output[offset++] = input[i];
+            css_last_escaped = true;
             ++i;
+          } else {
+            css_last_escaped = false;
           }
           continue;
         }
@@ -8101,6 +8116,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
           css_escaped = false;
         }
         if (offset < output_capacity) output[offset++] = c;
+        css_last_escaped = false;
         ++i;
         continue;
       }
