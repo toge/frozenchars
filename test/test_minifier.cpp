@@ -1019,6 +1019,24 @@ TEST_CASE("minify_html - <style> 内 CSS 文字列リテラルを保持する", 
   auto constexpr single_quote_mixed = minify_html("<style>a{content:'a\\'\"  b'}</style>"_fs);
   static_assert(single_quote_mixed.sv() == "<style>a{content:'a\\'\"  b'}</style>");
   REQUIRE(single_quote_mixed.sv() == "<style>a{content:'a\\'\"  b'}</style>");
+  auto constexpr escaped_crlf = minify_html("<style>a{content:\"a\\\r\n  b\"}</style>"_fs);
+  static_assert(escaped_crlf.sv() == "<style>a{content:\"a\\\r\n  b\"}</style>");
+  REQUIRE(escaped_crlf.sv() == "<style>a{content:\"a\\\r\n  b\"}</style>");
+  auto constexpr escaped_colon_space = minify_html("<style>.a\\: .b { color: red; }</style>"_fs);
+  static_assert(escaped_colon_space.sv() == "<style>.a\\: .b{color:red}</style>");
+  REQUIRE(escaped_colon_space.sv() == "<style>.a\\: .b{color:red}</style>");
+  auto constexpr escaped_semicolon_space = minify_html("<style>:root{--x:foo\\; bar}</style>"_fs);
+  static_assert(escaped_semicolon_space.sv() == "<style>:root{--x:foo\\; bar}</style>");
+  REQUIRE(escaped_semicolon_space.sv() == "<style>:root{--x:foo\\; bar}</style>");
+  auto constexpr escaped_slash_space = minify_html("<style>.a\\/ .b { color: red; }</style>"_fs);
+  static_assert(escaped_slash_space.sv() == "<style>.a\\/ .b{color:red}</style>");
+  REQUIRE(escaped_slash_space.sv() == "<style>.a\\/ .b{color:red}</style>");
+  auto constexpr unclosed_trailing_space = minify_html("<style>a{content:\"hello </style>"_fs);
+  static_assert(unclosed_trailing_space.sv() == "<style>a{content:\"hello </style>");
+  REQUIRE(unclosed_trailing_space.sv() == "<style>a{content:\"hello </style>");
+  auto constexpr escaped_trailing_space = minify_html("<style>.a\\ </style>"_fs);
+  static_assert(escaped_trailing_space.sv() == "<style>.a\\ </style>");
+  REQUIRE(escaped_trailing_space.sv() == "<style>.a\\ </style>");
 }
 
 TEST_CASE("minify_xml - <style> 内の CSS を minify する", "[minifier]")

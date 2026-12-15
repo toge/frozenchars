@@ -8035,6 +8035,10 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
         css_quote = '\0';
         css_escaped = false;
         css_last_escaped = false;
+        if (emit_close_tag(input, len, i, output, offset, options)) {
+          last_tag_inline = false;
+          continue;
+        }
       }
 
       if (in_style) {
@@ -8087,11 +8091,9 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
         // CSS 構文文字の直後の空白は除去（{ : ; の後の空白）
         if (pending_space && offset > 0) {
           auto const prev = output[offset - 1];
-          auto const emit_css = prev != '\0' && prev != '<' && prev != '>' && prev != '=' && prev != '/'
-                                && prev != '{' && prev != ':' && prev != ';'
-                                && c != '>' && c != '=' && c != '/'
-                                && c != '{' && c != '}' && c != ':';
-          if (emit_css) {
+          auto const emit_css = prev != '\0' && (css_last_escaped || (prev != '<' && prev != '>' && prev != '=' && prev != '/' && prev != '{' && prev != ':' && prev != ';')) && c != '>' && c != '=' &&
+                                c != '/' && c != '{' && c != '}' && c != ':';
+          if (emit_css && offset < output_capacity) {
             output[offset++] = ' ';
             css_last_escaped = false;
           }
