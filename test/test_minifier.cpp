@@ -1278,6 +1278,28 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(flow_plain_quote_continuation.sv() == "k: [foo\n  \"bar]\nnext: 1\n");
   auto constexpr flow_block_indicator_literal = minify_yaml("[\n  a >\n    \"b\" # comment\n]\n"_fs);
   REQUIRE(flow_block_indicator_literal.sv() == "[\n  a >\n    \"b\"\n]\n");
+  auto constexpr flow_comma_newline = minify_yaml("[\n  \"a\",\n  \"b # not comment\"\n]\n"_fs);
+  REQUIRE(flow_comma_newline.sv() == "[\n  \"a\",\n  \"b # not comment\"\n]\n");
+  auto constexpr flow_map_comma_newline = minify_yaml("{\n  a: 1,\n  \"b # not comment\": 2\n}\n"_fs);
+  REQUIRE(flow_map_comma_newline.sv() == "{\n  a: 1,\n  \"b # not comment\": 2\n}\n");
+  auto constexpr block_dash_line = minify_yaml("-\n  \"a # not comment\"\n"_fs);
+  REQUIRE(block_dash_line.sv() == "-\n  \"a # not comment\"\n");
+  auto constexpr block_question_line = minify_yaml("?\n  \"a # not comment\"\n: 1\n"_fs);
+  REQUIRE(block_question_line.sv() == "?\n  \"a # not comment\"\n: 1\n");
+  auto constexpr doc_start_line = minify_yaml("---\n  \"a # not comment\"\n"_fs);
+  REQUIRE(doc_start_line.sv() == "---\n  \"a # not comment\"\n");
+  auto constexpr flow_property_close = minify_yaml("[&a]\ns: |\n  # keep\n"_fs);
+  REQUIRE(flow_property_close.sv() == "[&a]\ns: |\n  # keep\n");
+  auto constexpr flow_property_comma = minify_yaml("[!tag,\"a # not comment\"]\n"_fs);
+  REQUIRE(flow_property_comma.sv() == "[!tag,\"a # not comment\"]\n");
+  auto constexpr flow_json_key_anchor_comma = minify_yaml("{\"k\":&a,\"k2\":\"v # not\"}\n"_fs);
+  REQUIRE(flow_json_key_anchor_comma.sv() == "{\"k\":&a,\"k2\":\"v # not\"}\n");
+  auto constexpr three_line_plain_continuation = minify_yaml("msg: hello\n  world\n  \"quoted\n# comment\nnext: 1\n"_fs);
+  REQUIRE(three_line_plain_continuation.sv() == "msg: hello\n  world\n  \"quoted\nnext: 1\n");
+  auto constexpr continuation_dash_quote = minify_yaml("msg: hello\n  - \"world\n# comment\nnext: 1\n"_fs);
+  REQUIRE(continuation_dash_quote.sv() == "msg: hello\n  - \"world\nnext: 1\n");
+  auto constexpr continuation_question_quote = minify_yaml("msg: hello\n  ? \"world\n# comment\nnext: 1\n"_fs);
+  REQUIRE(continuation_question_quote.sv() == "msg: hello\n  ? \"world\nnext: 1\n");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {

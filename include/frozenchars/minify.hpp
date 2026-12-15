@@ -1284,6 +1284,7 @@ template <size_t N>
   auto json_like_end = false;
   auto after_json_like_colon = false;
   auto in_property = false;
+  auto property_verbatim = false;
   auto plain_scalar_open = false;
   auto plain_parent_indent = 0uz;
 
@@ -1330,6 +1331,7 @@ template <size_t N>
 
     auto const plain_continuation = plain_scalar_open && !in_single && !in_double && (flow_depth > 0 || indent > plain_parent_indent);
     in_property = false;
+    property_verbatim = false;
 
     auto const block_indicators_only = [&](size_t end) noexcept {
       auto p = content_start;
@@ -1376,10 +1378,10 @@ template <size_t N>
         if (prev == ',' && flow_depth > 0) {
           return true;
         }
-        if (prev == '-' && has_space && flow_depth == 0 && block_indicators_only(pos)) {
+        if (prev == '-' && has_space && !plain_continuation && flow_depth == 0 && block_indicators_only(pos)) {
           return true;
         }
-        if (prev == '?' && has_space) {
+        if (prev == '?' && has_space && !plain_continuation) {
           if (flow_depth == 0 && block_indicators_only(pos)) {
             return true;
           }
@@ -1446,6 +1448,29 @@ template <size_t N>
         break;
       }
       res.buffer[offset++] = c;
+      auto consumed_property = false;
+      if (!in_double && !in_single && in_property) {
+        auto const flow_delim = c == ',' || c == '[' || c == '{' || c == ']' || c == '}';
+        if (property_verbatim) {
+          if (c == '>') {
+            property_verbatim = false;
+            in_property = false;
+          }
+          json_like_end = false;
+          line_plain_value = false;
+          consumed_property = true;
+        } else if (is_blank(c) || (flow_depth > 0 && flow_delim)) {
+          in_property = false;
+        } else {
+          if (c == '<' && j > content_start && str.buffer[j - 1] == '!') {
+            property_verbatim = true;
+          }
+          json_like_end = false;
+          line_plain_value = false;
+          consumed_property = true;
+        }
+      }
+
       if (in_double) {
         if (escaped) {
           escaped = false;
@@ -1468,12 +1493,8 @@ template <size_t N>
             line_plain_value = false;
           }
         }
-      } else if (in_property) {
-        if (is_blank(c)) {
-          in_property = false;
-        }
-        json_like_end = false;
-        line_plain_value = false;
+      } else if (consumed_property) {
+        // タグ・アンカー本体の文字は状態を変えずに出力する
       } else if (is_blank(c)) {
         // 空白は直前のノード状態を維持する
       } else if ((c == '[' || c == '{') && (flow_depth > 0 || at_node_start(j))) {
@@ -1500,6 +1521,10 @@ template <size_t N>
         in_property = true;
         json_like_end = false;
         line_plain_value = false;
+      } else if (c == ',') {
+        json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = flow_depth == 0;
       } else if (c == ':') {
         after_json_like_colon = flow_depth > 0 && json_like_end;
         json_like_end = false;
@@ -1571,8 +1596,44 @@ template <size_t N>
       block_parent_indent = indent;
       plain_scalar_open = false;
     } else {
-      plain_scalar_open = line_plain_value;
-      if (plain_scalar_open) {
+      auto only_indicators = true;
+      auto p = line_start;
+      while (p < offset) {
+        while (p < offset && is_blank(res.buffer[p])) {
+          ++p;
+        }
+        if (p >= offset) {
+          break;
+        }
+        auto const token_start = p;
+        while (p < offset && !is_blank(res.buffer[p])) {
+          ++p;
+        }
+        auto const len = p - token_start;
+        auto const first = res.buffer[token_start];
+        auto const is_single = len == 1 && (first == '-' || first == '?' || first == ':');
+        auto const is_doc = len == 3 && (first == '-' || first == '.') && res.buffer[token_start + 1] == first && res.buffer[token_start + 2] == first;
+        if (!is_single && !is_doc) {
+          only_indicators = false;
+          break;
+        }
+      }
+      if (only_indicators && flow_depth == 0) {
+        plain_scalar_open = false;
+      } else if (only_indicators && flow_depth > 0 && offset > line_start) {
+        auto p = line_start;
+        while (p < offset && is_blank(res.buffer[p])) {
+          ++p;
+        }
+        auto q = offset;
+        while (q > p && is_blank(res.buffer[q - 1])) {
+          --q;
+        }
+        plain_scalar_open = !(q - p == 1 && res.buffer[p] == '?');
+      } else {
+        plain_scalar_open = line_plain_value;
+      }
+      if (plain_scalar_open && !plain_continuation) {
         plain_parent_indent = indent;
       }
     }
