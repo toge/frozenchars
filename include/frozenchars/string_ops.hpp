@@ -2050,7 +2050,8 @@ template <size_t N>
         ++word_end;
       }
       auto const word_len = word_end - next_word;
-      if (word_len == 0) {
+      if (next_word < str.length && str.buffer[next_word] == '\n') {
+        // 既存の改行の直前にある空白は折り返し判定せず、改行処理へ任せる
         i = next_word;
         continue;
       }
