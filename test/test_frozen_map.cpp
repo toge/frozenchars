@@ -95,14 +95,32 @@ struct validate_utf8_opts : glz::opts {
   bool validate_utf8 = true;
 };
 
+struct skip_utf8_opts : glz::opts {
+  bool validate_utf8 = false;
+};
+
 TEST_CASE("frozen_map glaze read_json validates raw keys", "[frozen_map][glaze]") {
   auto map = make_frozen_map<int, "a"_fs, "b"_fs>(std::pair{"a", 1}, std::pair{"b", 2});
   auto const ec = glz::read_json(map, std::string{"{\"a\nb\":9,\"b\":2}"});
   REQUIRE(ec.ec == glz::error_code::syntax_error);
 
+  auto utf8_map = make_frozen_map<int, "日本語"_fs>(std::pair{"日本語", 1});
+  auto const ec_utf8 = glz::read_json(utf8_map, std::string{R"({"日本語":42})"});
+  REQUIRE(!ec_utf8);
+  REQUIRE(utf8_map.at("日本語")->get() == 42);
+
   auto map2 = make_frozen_map<int, "a"_fs, "b"_fs>(std::pair{"a", 1}, std::pair{"b", 2});
   auto const ec2 = glz::read<validate_utf8_opts{}>(map2, std::string{"{\"a\xff\":9,\"b\":2}"});
   REQUIRE(ec2.ec == glz::error_code::invalid_utf8);
+
+  auto map3 = make_frozen_map<int, "a"_fs, "b"_fs>(std::pair{"a", 1}, std::pair{"b", 2});
+  auto const ec3 = glz::read_json(map3, std::string{"{\"a\xff\":9,\"b\":2}"});
+  REQUIRE(ec3.ec == glz::error_code::invalid_utf8);
+
+  auto map4 = make_frozen_map<int, "a"_fs, "b"_fs>(std::pair{"a", 1}, std::pair{"b", 2});
+  auto const ec4 = glz::read<skip_utf8_opts{}>(map4, std::string{"{\"a\xff\":9,\"b\":20}"});
+  REQUIRE(!ec4);
+  REQUIRE(map4.at("b")->get() == 20);
 }
 
 TEST_CASE("frozen_map glaze read_json rejects invalid escaped key", "[frozen_map][glaze]") {
