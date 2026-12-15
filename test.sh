@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 set -eu
 
 # ビルドディレクトリは第1引数で指定できる（省略時は build）。

@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 set -eu
 
 BUILD_DIR=build
@@ -8,15 +8,14 @@ if [ "$#" -ne 0 ] && [ "$1" = "static" ]; then
     TRIPLET_SUFFIX="-static"
 fi
 
+ARCH_FLAGS=""
 case "$(uname -m)" in
     aarch64)
-        export CXXFLAGS="-O3 -mcpu=native"
-        export CFLAGS="-O3 -mcpu=native"
+        ARCH_FLAGS="-O3 -mcpu=native"
         default_triplet="arm64-linux${TRIPLET_SUFFIX}"
         ;;
     x86_64)
-        export CXXFLAGS="-O3 -march=native"
-        export CFLAGS="-O3 -march=native"
+        ARCH_FLAGS="-O3 -march=native"
         default_triplet="x64-linux${TRIPLET_SUFFIX}"
         ;;
     *)
@@ -25,13 +24,16 @@ case "$(uname -m)" in
         ;;
 esac
 : "${VCPKG_TARGET_TRIPLET:=$default_triplet}"
+CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }$ARCH_FLAGS"
+CFLAGS="${CFLAGS:+$CFLAGS }$ARCH_FLAGS"
+export CXXFLAGS CFLAGS
 
 VCPKG_ROOT=${VCPKG_ROOT:-"$HOME/vm/vcpkg"}
 if [ ! -d "$VCPKG_ROOT" ]; then
     printf '%s\n' "VCPKG_ROOT does not exist: $VCPKG_ROOT" >&2
     exit 1
 fi
-VCPKG_ROOT=$(CDPATH= cd "$VCPKG_ROOT" && pwd -P)
+VCPKG_ROOT=$(CDPATH= cd -- "$VCPKG_ROOT" && pwd -P)
 export VCPKG_ROOT
 export VCPKG_OVERLAY_PORTS="$VCPKG_ROOT/ports"
 export VCPKG_TARGET_TRIPLET
