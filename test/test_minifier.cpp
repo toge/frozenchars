@@ -1172,6 +1172,12 @@ TEST_CASE("minify_sql - remove_as は別名の AS のみ除去する", "[minifie
   REQUIRE(minify_sql("select try_cast(x as int) as y", minify_sql_opt::remove_as).sv() == "select try_cast(x as int) y");
 }
 
+TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
+  using frozenchars::minify_yaml;
+  static_assert(minify_yaml("key: \"line1\n  line2 # not comment\"").sv() == "key: \"line1\n  line2 # not comment\"");
+  static_assert(minify_yaml("key: 'line1\n  line2 # not comment'").sv() == "key: 'line1\n  line2 # not comment'");
+}
+
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {
   using frozenchars::minify_yaml;
   // 直前が空白でない '#' はコメントではない

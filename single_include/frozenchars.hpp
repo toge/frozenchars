@@ -8368,6 +8368,9 @@ template <size_t N>
   auto block_parent_indent = 0uz; // ブロックスカラーを開始した行のインデント
 
   auto const is_blank = [](char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r'; };
+  auto in_single = false;
+  auto in_double = false;
+  auto escaped = false;
 
   // 1 行ずつ処理する: [ls, le) が改行を除いた行の範囲
   for (auto ls = 0uz; ls < str.length;) {
@@ -8404,9 +8407,6 @@ template <size_t N>
     // 通常行: 引用符外のコメントを除去し、行末空白を落とす
     auto const line_start = offset;
     auto last_non_space = std::string_view::npos;
-    auto in_single = false;
-    auto in_double = false;
-    auto escaped = false;
     for (auto j = ls; j < le; ++j) {
       auto const c = str.buffer[j];
       // YAML のコメントは行頭か空白の直後の '#' から始まる
@@ -8443,6 +8443,7 @@ template <size_t N>
       continue;
     }
     offset = last_non_space + 1;
+    escaped = false;
 
     // 行末が空白区切りのブロックスカラー指示子（| / > に chomping・インデント指示が続く）なら本文が始まる
     auto k = offset;
