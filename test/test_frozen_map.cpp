@@ -95,6 +95,29 @@ TEST_CASE("frozen_map glaze read_json resolves long escaped keys", "[frozen_map]
   REQUIRE(map.at(long_key.sv())->get() == 99);
 }
 
+TEST_CASE("frozen_map glaze read_json skips overlong escaped unknown keys", "[frozen_map][glaze]") {
+  auto map = make_frozen_map<int, "a"_fs>(std::pair{"a", 1});
+  auto const ec = glz::read_json(map, R"({"\u0061\u0062":{"nested":[1,2]},"a":42})");
+  REQUIRE(!ec);
+  REQUIRE(map.at("a")->get() == 42);
+}
+
+TEST_CASE("frozen_map glaze read_json max_key_length boundaries", "[frozen_map][glaze]") {
+  constexpr auto long_key = repeat<520>("a"_fs);
+  auto mixed = make_frozen_map<int, "short"_fs, long_key>(std::pair{"short", 1}, std::pair{long_key.sv(), 2});
+  auto escaped_short = std::string{R"({"\u0073hort":10,")"};
+  for (int i = 0; i < 520; ++i)
+    escaped_short += "\\u0061";
+  escaped_short += R"(":20})";
+  REQUIRE(!glz::read_json(mixed, escaped_short));
+  REQUIRE(mixed.at("short")->get() == 10);
+  REQUIRE(mixed.at(long_key.sv())->get() == 20);
+
+  auto empty_key_map = make_frozen_map<int, ""_fs>(std::pair{"", 1});
+  REQUIRE(!glz::read_json(empty_key_map, R"({"\u0061":10,"":7})"));
+  REQUIRE(empty_key_map.at("")->get() == 7);
+}
+
 TEST_CASE("frozen_map glaze write_json emits known keys", "[frozen_map][glaze]") {
   auto map = make_frozen_map<int, "timeout"_fs, "retry"_fs>(
     std::pair{"timeout", 45},
