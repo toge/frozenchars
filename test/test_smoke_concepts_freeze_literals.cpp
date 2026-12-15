@@ -3,6 +3,8 @@
 
 #include "catch2/catch_all.hpp"
 
+#include <limits>
+
 #include "frozenchars/concepts.hpp"
 #include "frozenchars/freeze.hpp"
 #include "frozenchars/literals.hpp"
@@ -38,6 +40,11 @@ TEST_CASE("Hex/Bin/Oct/Precision freeze yields expected string", "[freeze][conce
   STATIC_CHECK(freeze(-42).sv() == "-42");
   STATIC_CHECK(freeze(2.5).sv() == "2.50");
   STATIC_CHECK(freeze("hello"_fs).sv() == "hello");
+}
+
+TEST_CASE("detail::to_dec_chars_fallback handles long long min", "[number_conv]") {
+  constexpr auto p = detail::to_dec_chars_fallback(std::numeric_limits<long long>::min());
+  STATIC_CHECK(std::string_view(p.first.data(), p.second) == "-9223372036854775808");
 }
 
 // number_conv のランタイム/コンパイル時 parse_number スモーク

@@ -1005,6 +1005,49 @@ namespace frozenchars::detail {
 }
 
 /**
+ * @brief 10進数整数を文字列に変換する（charconv 非対応環境用フォールバック）
+ *
+ * @param v 変換する整数
+ * @return auto 変換された文字列とその長さのペア
+ */
+template <typename T>
+  requires std::same_as<T, long long> || std::same_as<T, unsigned long long>
+[[nodiscard]] auto constexpr to_dec_chars_fallback(T v) noexcept {
+  auto buffer = std::array<char, 21>{};
+  if (v == 0) {
+    buffer[0] = '0';
+    return std::pair{buffer, 1uz};
+  }
+  bool neg = false;
+  unsigned long long uv;
+  if constexpr (std::is_signed_v<T>) {
+    if (v < 0) {
+      neg = true;
+      uv = static_cast<unsigned long long>(-(v + 1)) + 1ull;
+    } else
+      uv = static_cast<unsigned long long>(v);
+  } else {
+    uv = static_cast<unsigned long long>(v);
+  }
+  auto i = 0uz;
+  auto tmp = uv;
+  while (tmp > 0) {
+    ++i;
+    tmp /= 10;
+  }
+  auto len = i + (neg ? 1 : 0);
+  auto pos = len;
+  tmp = uv;
+  while (tmp > 0) {
+    buffer[--pos] = static_cast<char>('0' + (tmp % 10));
+    tmp /= 10;
+  }
+  if (neg)
+    buffer[0] = '-';
+  return std::pair{buffer, len};
+}
+
+/**
  * @brief 10進数整数を文字列に変換する
  *
  * @param v 変換する整数
@@ -1021,27 +1064,7 @@ template <typename T>
   }
   return std::pair{buffer, static_cast<std::size_t>(end - buffer.data())};
 #else
-  if (v == 0) {
-    buffer[0] = '0';
-    return std::pair{buffer, 1uz};
-  }
-  bool neg = false;
-  unsigned long long uv;
-  if constexpr (std::is_signed_v<T>) {
-    if (v < 0) { neg = true; uv = static_cast<unsigned long long>(-(v)); }
-    else uv = static_cast<unsigned long long>(v);
-  } else {
-    uv = static_cast<unsigned long long>(v);
-  }
-  auto i = 0uz;
-  auto tmp = uv;
-  while (tmp > 0) { ++i; tmp /= 10; }
-  auto len = i + (neg ? 1 : 0);
-  auto pos = len;
-  tmp = uv;
-  while (tmp > 0) { buffer[--pos] = static_cast<char>('0' + (tmp % 10)); tmp /= 10; }
-  if (neg) buffer[0] = '-';
-  return std::pair{buffer, len};
+  return to_dec_chars_fallback(v);
 #endif
 }
 
