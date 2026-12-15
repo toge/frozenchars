@@ -1176,6 +1176,9 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   using frozenchars::minify_yaml;
   static_assert(minify_yaml("key: \"line1\n  line2 # not comment\"").sv() == "key: \"line1\n  line2 # not comment\"");
   static_assert(minify_yaml("key: 'line1\n  line2 # not comment'").sv() == "key: 'line1\n  line2 # not comment'");
+  static_assert(minify_yaml("key: \"line1\n\n  line2\"").sv() == "key: \"line1\n\n  line2\"");
+  static_assert(minify_yaml("key: 'line1\n  \n  line2'").sv() == "key: 'line1\n  \n  line2'");
+  static_assert(minify_yaml("key: \"a |\n  b\"").sv() == "key: \"a |\n  b\"");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {

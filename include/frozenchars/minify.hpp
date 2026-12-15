@@ -1344,6 +1344,16 @@ template <size_t N>
       }
     }
 
+    // 引用符が閉じていない行は、引用符スカラー内の内容として空行・空白・行末を保持する
+    if (in_single || in_double) {
+      escaped = false;
+      if (has_newline) {
+        res.buffer[offset++] = '\n';
+      }
+      ls = le + 1;
+      continue;
+    }
+
     // 空行・コメントのみの行は出力しない
     if (last_non_space == std::string_view::npos) {
       offset = line_start;
