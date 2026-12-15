@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -eu
 
-BUILD_DIR=build
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+BUILD_DIR="$SCRIPT_DIR/build"
 TRIPLET_SUFFIX=""
 if [ "$#" -ne 0 ] && [ "$1" = "static" ]; then
-    BUILD_DIR=build_static
+    BUILD_DIR="$SCRIPT_DIR/build_static"
     TRIPLET_SUFFIX="-static"
 fi
 
@@ -19,14 +20,19 @@ case "$(uname -m)" in
         default_triplet="x64-linux${TRIPLET_SUFFIX}"
         ;;
     *)
-        printf '%s\n' "unsupported architecture: $(uname -m) (set VCPKG_TARGET_TRIPLET explicitly)" >&2
-        exit 1
+        if [ -z "${VCPKG_TARGET_TRIPLET:-}" ]; then
+            printf '%s\n' "unsupported architecture: $(uname -m) (set VCPKG_TARGET_TRIPLET explicitly)" >&2
+            exit 1
+        fi
+        default_triplet="$VCPKG_TARGET_TRIPLET"
         ;;
 esac
 : "${VCPKG_TARGET_TRIPLET:=$default_triplet}"
-CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }$ARCH_FLAGS"
-CFLAGS="${CFLAGS:+$CFLAGS }$ARCH_FLAGS"
-export CXXFLAGS CFLAGS
+if [ -n "$ARCH_FLAGS" ]; then
+    CXXFLAGS="$ARCH_FLAGS${CXXFLAGS:+ $CXXFLAGS}"
+    CFLAGS="$ARCH_FLAGS${CFLAGS:+ $CFLAGS}"
+    export CXXFLAGS CFLAGS
+fi
 
 VCPKG_ROOT=${VCPKG_ROOT:-"$HOME/vm/vcpkg"}
 if [ ! -d "$VCPKG_ROOT" ]; then
@@ -35,11 +41,11 @@ if [ ! -d "$VCPKG_ROOT" ]; then
 fi
 VCPKG_ROOT=$(CDPATH= cd -- "$VCPKG_ROOT" && pwd -P)
 export VCPKG_ROOT
-export VCPKG_OVERLAY_PORTS="$VCPKG_ROOT/ports"
 export VCPKG_TARGET_TRIPLET
 
 cmake -B "$BUILD_DIR" \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+    -DVCPKG_OVERLAY_TRIPLETS="$SCRIPT_DIR/triplets" \
     -DCMAKE_BUILD_TYPE=Release \
-    -S .
+    -S "$SCRIPT_DIR"
 cmake --build "$BUILD_DIR" --verbose --parallel
