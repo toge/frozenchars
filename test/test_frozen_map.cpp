@@ -209,6 +209,28 @@ TEST_CASE("frozen_map operator[] aborts on a missing key even in release builds"
   REQUIRE(WIFSIGNALED(status));
   REQUIRE(WTERMSIG(status) == SIGABRT);
 }
+
+TEST_CASE("frozen_map constructor aborts on size mismatch at runtime", "[frozen_map]") {
+  auto const pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    if (std::freopen("/dev/null", "w", stderr) == nullptr) {
+      std::_Exit(2);
+    }
+    std::signal(SIGABRT, SIG_DFL);
+    try {
+      frozen_map<std::string, "a"_fs, "b"_fs> m{"only-one"};
+      (void)m;
+    } catch (...) {
+      std::_Exit(3);
+    }
+    std::_Exit(0);
+  }
+  int status = 0;
+  REQUIRE(waitpid(pid, &status, 0) == pid);
+  REQUIRE(WIFSIGNALED(status));
+  REQUIRE(WTERMSIG(status) == SIGABRT);
+}
 #endif
 
 TEST_CASE("frozen_map converts to requested STL containers by explicit result type",

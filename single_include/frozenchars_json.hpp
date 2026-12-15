@@ -340,7 +340,13 @@ namespace frozenchars::detail {
 } // namespace frozenchars::detail
 
 #ifdef __cpp_exceptions
-#define FROZENCHARS_CONSTEVAL_FAIL(msg) throw(msg)
+#define FROZENCHARS_CONSTEVAL_FAIL(msg)              \
+  do {                                               \
+    if (std::is_constant_evaluated()) {              \
+      throw(msg);                                    \
+    }                                                \
+    ::frozenchars::detail::precondition_failed(msg); \
+  } while (false)
 #else
 #define FROZENCHARS_CONSTEVAL_FAIL(msg) ::frozenchars::detail::consteval_fail(msg)
 #endif
