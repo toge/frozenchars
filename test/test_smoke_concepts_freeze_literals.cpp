@@ -42,9 +42,18 @@ TEST_CASE("Hex/Bin/Oct/Precision freeze yields expected string", "[freeze][conce
   STATIC_CHECK(freeze("hello"_fs).sv() == "hello");
 }
 
-TEST_CASE("detail::to_dec_chars_fallback handles long long min", "[number_conv]") {
-  constexpr auto p = detail::to_dec_chars_fallback(std::numeric_limits<long long>::min());
-  STATIC_CHECK(std::string_view(p.first.data(), p.second) == "-9223372036854775808");
+TEST_CASE("detail::to_dec_chars_fallback handles boundary values", "[number_conv]") {
+  auto constexpr check = [](auto v, std::string_view expected) {
+    auto const p = detail::to_dec_chars_fallback(v);
+    return std::string_view(p.first.data(), p.second) == expected;
+  };
+  STATIC_CHECK(check(0LL, "0"));
+  STATIC_CHECK(check(0ULL, "0"));
+  STATIC_CHECK(check(-1LL, "-1"));
+  STATIC_CHECK(check(1LL, "1"));
+  STATIC_CHECK(check(std::numeric_limits<long long>::min(), "-9223372036854775808"));
+  STATIC_CHECK(check(std::numeric_limits<long long>::max(), "9223372036854775807"));
+  STATIC_CHECK(check(std::numeric_limits<unsigned long long>::max(), "18446744073709551615"));
 }
 
 // number_conv のランタイム/コンパイル時 parse_number スモーク
