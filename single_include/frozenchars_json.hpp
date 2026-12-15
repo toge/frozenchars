@@ -15687,7 +15687,7 @@ struct format_exact_decimal {
  * @brief 固定長の符号なし多倍長整数（double の正確な 10 進展開用）
  */
 struct format_big_uint {
-  static constexpr size_t LIMB_COUNT = 96;  // double の展開に必要な 2547bit 以上
+  static constexpr size_t LIMB_COUNT = 96; // double の展開に必要な 2547bit 以上
   std::array<std::uint32_t, LIMB_COUNT> limbs{};
 
   constexpr void set(std::uint64_t value) noexcept {
@@ -15697,13 +15697,15 @@ struct format_big_uint {
 
   [[nodiscard]] constexpr auto is_zero() const noexcept -> bool {
     for (auto const limb : limbs) {
-      if (limb != 0) return false;
+      if (limb != 0)
+        return false;
     }
     return true;
   }
 
   constexpr auto mul_small(std::uint32_t factor) noexcept -> void {
-    if (factor == 1) return;
+    if (factor == 1)
+      return;
     std::uint64_t carry = 0;
     for (auto& limb : limbs) {
       auto const cur = static_cast<std::uint64_t>(limb) * factor + carry;
@@ -15718,9 +15720,11 @@ struct format_big_uint {
     std::array<std::uint32_t, LIMB_COUNT> out{};
     for (size_t i = 0; i < LIMB_COUNT; ++i) {
       auto const value = limbs[i];
-      if (value == 0) continue;
+      if (value == 0)
+        continue;
       auto const dest = i + words;
-      if (dest >= LIMB_COUNT) continue;
+      if (dest >= LIMB_COUNT)
+        continue;
       out[dest] |= static_cast<std::uint32_t>(static_cast<std::uint64_t>(value) << bits);
       if (bits != 0 && dest + 1 < LIMB_COUNT) {
         out[dest + 1] |= value >> (32 - bits);
@@ -15800,9 +15804,11 @@ constexpr auto make_exact_decimal(double value) noexcept -> format_exact_decimal
     // M / 2^k = (M * 5^k) / 10^k として正確な有限小数を生成する
     auto const rem = k % 13;
     std::uint32_t small_factor = 1;
-    for (size_t i = 0; i < rem; ++i) small_factor *= 5u;
+    for (size_t i = 0; i < rem; ++i)
+      small_factor *= 5u;
     big.mul_small(small_factor);
-    for (size_t i = 0; i < k / 13; ++i) big.mul_small(1'220'703'125u);  // 5^13
+    for (size_t i = 0; i < k / 13; ++i)
+      big.mul_small(1'220'703'125u); // 5^13
     format_big_uint_to_decimal(big, out);
     out.point = static_cast<int>(out.length) - static_cast<int>(k);
   }
@@ -15872,7 +15878,8 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
     rounded_len = 1;
   } else if (static_cast<size_t>(quotient_digits) <= dec.length) {
     auto const keep = static_cast<size_t>(quotient_digits);
-    for (size_t i = 0; i < keep; ++i) rounded[i] = dec.digits[i];
+    for (size_t i = 0; i < keep; ++i)
+      rounded[i] = dec.digits[i];
     rounded_len = keep;
     if (keep < dec.length) {
       auto const next = dec.digits[keep];
@@ -15885,7 +15892,8 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
             break;
           }
         }
-        if (nonzero_tail || ((rounded[keep - 1] - '0') & 1) != 0) round_up = true;
+        if (nonzero_tail || ((rounded[keep - 1] - '0') & 1) != 0)
+          round_up = true;
       }
       if (round_up) {
         size_t idx = rounded_len;
@@ -15900,7 +15908,8 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
           }
         }
         if (carry) {
-          for (size_t i = rounded_len; i > 0; --i) rounded[i] = rounded[i - 1];
+          for (size_t i = rounded_len; i > 0; --i)
+            rounded[i] = rounded[i - 1];
           rounded[0] = '1';
           ++rounded_len;
         }
@@ -15908,9 +15917,7 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
     }
   }
 
-  auto const digit_count = (quotient_digits > 0 && static_cast<size_t>(quotient_digits) > dec.length)
-    ? static_cast<size_t>(quotient_digits)
-    : rounded_len;
+  auto const digit_count = (quotient_digits > 0 && static_cast<size_t>(quotient_digits) > dec.length) ? static_cast<size_t>(quotient_digits) : rounded_len;
   auto const digit_at = [&](size_t index) noexcept -> char {
     if (quotient_digits > 0 && static_cast<size_t>(quotient_digits) > dec.length) {
       return index < dec.length ? dec.digits[index] : '0';
@@ -15919,17 +15926,22 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
   };
 
   if (p == 0) {
-    for (size_t i = 0; i < digit_count; ++i) buf[pos + written++] = digit_at(i);
+    for (size_t i = 0; i < digit_count; ++i)
+      buf[pos + written++] = digit_at(i);
   } else if (digit_count <= static_cast<size_t>(p)) {
     buf[pos + written++] = '0';
     buf[pos + written++] = '.';
-    for (size_t i = 0; i < static_cast<size_t>(p) - digit_count; ++i) buf[pos + written++] = '0';
-    for (size_t i = 0; i < digit_count; ++i) buf[pos + written++] = digit_at(i);
+    for (size_t i = 0; i < static_cast<size_t>(p) - digit_count; ++i)
+      buf[pos + written++] = '0';
+    for (size_t i = 0; i < digit_count; ++i)
+      buf[pos + written++] = digit_at(i);
   } else {
     auto const int_len = digit_count - static_cast<size_t>(p);
-    for (size_t i = 0; i < int_len; ++i) buf[pos + written++] = digit_at(i);
+    for (size_t i = 0; i < int_len; ++i)
+      buf[pos + written++] = digit_at(i);
     buf[pos + written++] = '.';
-    for (size_t i = int_len; i < digit_count; ++i) buf[pos + written++] = digit_at(i);
+    for (size_t i = int_len; i < digit_count; ++i)
+      buf[pos + written++] = digit_at(i);
   }
   return written;
 }
@@ -15977,7 +15989,8 @@ constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int p
   } else {
     exponent = dec.point - 1;
     if (sig_digits < dec.length) {
-      for (size_t i = 0; i < sig_digits; ++i) rounded[i] = dec.digits[i];
+      for (size_t i = 0; i < sig_digits; ++i)
+        rounded[i] = dec.digits[i];
       stored = sig_digits;
       auto const next = dec.digits[sig_digits];
       auto round_up = next > '5';
@@ -15989,7 +16002,8 @@ constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int p
             break;
           }
         }
-        if (nonzero_tail || ((rounded[sig_digits - 1] - '0') & 1) != 0) round_up = true;
+        if (nonzero_tail || ((rounded[sig_digits - 1] - '0') & 1) != 0)
+          round_up = true;
       }
       if (round_up) {
         size_t idx = stored;
@@ -16005,23 +16019,24 @@ constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int p
         }
         if (carry) {
           rounded[0] = '1';
-          for (size_t i = 1; i < sig_digits; ++i) rounded[i] = '0';
+          for (size_t i = 1; i < sig_digits; ++i)
+            rounded[i] = '0';
           ++exponent;
         }
       }
     } else {
-      for (size_t i = 0; i < dec.length; ++i) rounded[i] = dec.digits[i];
+      for (size_t i = 0; i < dec.length; ++i)
+        rounded[i] = dec.digits[i];
       stored = dec.length;
     }
   }
 
-  auto const digit_at = [&](size_t index) noexcept -> char {
-    return index < stored ? rounded[index] : '0';
-  };
+  auto const digit_at = [&](size_t index) noexcept -> char { return index < stored ? rounded[index] : '0'; };
   buf[pos + written++] = digit_at(0);
   if (p > 0) {
     buf[pos + written++] = '.';
-    for (size_t i = 1; i < sig_digits; ++i) buf[pos + written++] = digit_at(i);
+    for (size_t i = 1; i < sig_digits; ++i)
+      buf[pos + written++] = digit_at(i);
   }
 
   buf[pos + written] = 'e'; ++written;
