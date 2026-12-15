@@ -273,6 +273,15 @@ TEST_CASE("wildcard: unbalanced bracket stays literal") {
   REQUIRE_FALSE(wildcard_match<"[ab">("a"));
 }
 
+TEST_CASE("wildcard: character class characters are not group syntax") {
+  static_assert(wildcard_match<"*([a|b])">("xa"));
+  static_assert(wildcard_match<"*([a|b])">("x|"));
+  static_assert(wildcard_match<"*([)])">("x)"));
+  auto const r = wildcard_find<"([a|b])">("a");
+  REQUIRE(r.has_value());
+  REQUIRE(*r == "a");
+}
+
 TEST_CASE("wildcard_find: basic * matching") {
   auto r = wildcard_find<"a*c">("xxabcxx");
   REQUIRE(r.has_value());
