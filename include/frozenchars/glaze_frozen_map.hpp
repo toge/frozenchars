@@ -205,6 +205,15 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
         return;
       }
       auto const raw_key = std::string_view{key_begin, static_cast<std::size_t>(it - key_begin)};
+      for (auto const ch : raw_key) {
+        if (static_cast<unsigned char>(ch) < 0x20) {
+          ctx.error = error_code::syntax_error;
+          return;
+        }
+      }
+      if (validate_utf8_span<Opts>(ctx, key_begin, it)) {
+        return;
+      }
       ++it;
       if (skip_ws<Opts>(ctx, it, end)) {
         return;
