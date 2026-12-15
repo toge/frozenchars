@@ -205,6 +205,7 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
         return;
       }
       auto const raw_key = std::string_view{key_begin, static_cast<std::size_t>(it - key_begin)};
+      // RFC 8259 により JSON 文字列中の生の制御文字 (0x00..0x1F) は禁止されている
       for (auto const ch : raw_key) {
         if (static_cast<unsigned char>(ch) < 0x20) {
           ctx.error = error_code::syntax_error;

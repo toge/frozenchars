@@ -91,13 +91,17 @@ TEST_CASE("frozen_map glaze write_json emits known keys", "[frozen_map][glaze]")
   REQUIRE(decoded == std::unordered_map<std::string, int>{{"timeout", 45}, {"retry", 9}});
 }
 
+struct validate_utf8_opts : glz::opts {
+  bool validate_utf8 = true;
+};
+
 TEST_CASE("frozen_map glaze read_json validates raw keys", "[frozen_map][glaze]") {
   auto map = make_frozen_map<int, "a"_fs, "b"_fs>(std::pair{"a", 1}, std::pair{"b", 2});
   auto const ec = glz::read_json(map, std::string{"{\"a\nb\":9,\"b\":2}"});
   REQUIRE(ec.ec == glz::error_code::syntax_error);
 
   auto map2 = make_frozen_map<int, "a"_fs, "b"_fs>(std::pair{"a", 1}, std::pair{"b", 2});
-  auto const ec2 = glz::read_json(map2, std::string{"{\"a\xff\":9,\"b\":2}"});
+  auto const ec2 = glz::read<validate_utf8_opts{}>(map2, std::string{"{\"a\xff\":9,\"b\":2}"});
   REQUIRE(ec2.ec == glz::error_code::invalid_utf8);
 }
 
