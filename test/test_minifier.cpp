@@ -1300,6 +1300,20 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(continuation_dash_quote.sv() == "msg: hello\n  - \"world\nnext: 1\n");
   auto constexpr continuation_question_quote = minify_yaml("msg: hello\n  ? \"world\n# comment\nnext: 1\n"_fs);
   REQUIRE(continuation_question_quote.sv() == "msg: hello\n  ? \"world\nnext: 1\n");
+  auto constexpr compact_mapping_sequence = minify_yaml("- a: 1\n  \"b # not comment\": 2\n"_fs);
+  REQUIRE(compact_mapping_sequence.sv() == "- a: 1\n  \"b # not comment\": 2\n");
+  auto constexpr compact_explicit_mapping = minify_yaml("- ? a\n  : - \"b # not comment\"\n"_fs);
+  REQUIRE(compact_explicit_mapping.sv() == "- ? a\n  : - \"b # not comment\"\n");
+  auto constexpr explicit_value_compact_mapping = minify_yaml("? key\n: a: 1\n  \"b # not comment\": 2\n"_fs);
+  REQUIRE(explicit_value_compact_mapping.sv() == "? key\n: a: 1\n  \"b # not comment\": 2\n");
+  auto constexpr flow_colon_line = minify_yaml("{\n  \"key\"\n  :\n  \"val # not comment\"\n}\n"_fs);
+  REQUIRE(flow_colon_line.sv() == "{\n  \"key\"\n  :\n  \"val # not comment\"\n}\n");
+  auto constexpr flow_explicit_colon_line = minify_yaml("{\n  ? \"key\"\n  :\n  \"val # not comment\"\n}\n"_fs);
+  REQUIRE(flow_explicit_colon_line.sv() == "{\n  ? \"key\"\n  :\n  \"val # not comment\"\n}\n");
+  auto constexpr continuation_dash_line = minify_yaml("msg: hello\n  -\n  \"world\n# comment\nnext: 1\n"_fs);
+  REQUIRE(continuation_dash_line.sv() == "msg: hello\n  -\n  \"world\nnext: 1\n");
+  auto constexpr continuation_question_line = minify_yaml("msg: hello\n  ?\n  \"world\n# comment\nnext: 1\n"_fs);
+  REQUIRE(continuation_question_line.sv() == "msg: hello\n  ?\n  \"world\nnext: 1\n");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {

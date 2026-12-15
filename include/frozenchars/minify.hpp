@@ -1618,7 +1618,7 @@ template <size_t N>
           break;
         }
       }
-      if (only_indicators && flow_depth == 0) {
+      if (!plain_continuation && only_indicators && flow_depth == 0) {
         plain_scalar_open = false;
       } else if (only_indicators && flow_depth > 0 && offset > line_start) {
         auto p = line_start;
@@ -1629,12 +1629,73 @@ template <size_t N>
         while (q > p && is_blank(res.buffer[q - 1])) {
           --q;
         }
-        plain_scalar_open = !(q - p == 1 && res.buffer[p] == '?');
+        plain_scalar_open = !(res.buffer[q - 1] == '?' || res.buffer[q - 1] == ':');
       } else {
         plain_scalar_open = line_plain_value;
       }
       if (plain_scalar_open && !plain_continuation) {
         plain_parent_indent = indent;
+        if (flow_depth == 0) {
+          auto p = line_start;
+          while (p < offset && res.buffer[p] == ' ') {
+            ++p;
+          }
+          auto inner_start = p;
+          while (p < offset) {
+            auto const token_start = p;
+            while (p < offset && !is_blank(res.buffer[p])) {
+              ++p;
+            }
+            auto const len = p - token_start;
+            if (len == 1 && (res.buffer[token_start] == '-' || res.buffer[token_start] == ':')) {
+              while (p < offset && is_blank(res.buffer[p])) {
+                ++p;
+              }
+              inner_start = p;
+              continue;
+            }
+            inner_start = token_start;
+            break;
+          }
+          auto nested_mapping = false;
+          if (inner_start < offset && res.buffer[inner_start] == '?' && (inner_start + 1 == offset || is_blank(res.buffer[inner_start + 1]))) {
+            nested_mapping = true;
+          } else {
+            auto in_dq = false;
+            auto in_sq = false;
+            auto esc = false;
+            for (auto q = inner_start; q < offset; ++q) {
+              auto const ch = res.buffer[q];
+              if (in_dq) {
+                if (esc) {
+                  esc = false;
+                } else if (ch == '\\') {
+                  esc = true;
+                } else if (ch == '"') {
+                  in_dq = false;
+                }
+              } else if (in_sq) {
+                if (ch == '\'') {
+                  if (q + 1 < offset && res.buffer[q + 1] == '\'') {
+                    ++q;
+                  } else {
+                    in_sq = false;
+                  }
+                }
+              } else if (ch == '"') {
+                in_dq = true;
+              } else if (ch == '\'') {
+                in_sq = true;
+              } else if (ch == ':' && (q + 1 == offset || is_blank(res.buffer[q + 1]))) {
+                nested_mapping = true;
+                break;
+              }
+            }
+          }
+          if (nested_mapping) {
+            plain_parent_indent = inner_start - line_start;
+          }
+        }
       }
     }
 
