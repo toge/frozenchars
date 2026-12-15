@@ -338,17 +338,14 @@ namespace frozenchars::detail {
 }
 } // namespace frozenchars::detail
 
-#ifdef __cpp_exceptions
-#define FROZENCHARS_CONSTEVAL_FAIL(msg)              \
-  do {                                               \
-    if (std::is_constant_evaluated()) {              \
-      ::frozenchars::detail::consteval_fail(msg);    \
-    }                                                \
-    ::frozenchars::detail::precondition_failed(msg); \
+#define FROZENCHARS_CONSTEVAL_FAIL(msg)                \
+  do {                                                 \
+    if (std::is_constant_evaluated()) {                \
+      ::frozenchars::detail::consteval_fail(msg);      \
+    } else {                                           \
+      ::frozenchars::detail::precondition_failed(msg); \
+    }                                                  \
   } while (false)
-#else
-#define FROZENCHARS_CONSTEVAL_FAIL(msg) ::frozenchars::detail::consteval_fail(msg)
-#endif
 
 /**
  * @brief 実行時に必ず作動する前提条件チェック。

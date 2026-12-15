@@ -12,7 +12,16 @@
 
 #include <array>
 #include <cassert>
+#include <string>
 #include <system_error>
+
+#if (defined(__unix__) || defined(__APPLE__)) && !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 using namespace frozenchars::literals;
 
@@ -45,5 +54,45 @@ int main() {
   assert(!miss && miss.error() == std::errc::invalid_argument);
   assert(frozenchars::json::validate_json("[1,2,3]"));
   assert(!frozenchars::json::validate_json("nope"));
+
+#if (defined(__unix__) || defined(__APPLE__)) && !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+  int fds[2] = {-1, -1};
+  if (pipe(fds) != 0) {
+    return 1;
+  }
+  auto const pid = fork();
+  if (pid < 0) {
+    return 1;
+  }
+  if (pid == 0) {
+    close(fds[0]);
+    if (dup2(fds[1], STDERR_FILENO) < 0) {
+      std::_Exit(2);
+    }
+    close(fds[1]);
+    std::signal(SIGABRT, SIG_DFL);
+    frozenchars::frozen_map<std::string, "a"_fs, "b"_fs> m{"only-one"};
+    (void)m;
+    std::_Exit(0);
+  }
+  close(fds[1]);
+  auto output = std::string{};
+  auto buf = std::array<char, 256>{};
+  for (;;) {
+    auto const n = read(fds[0], buf.data(), buf.size());
+    if (n <= 0) {
+      break;
+    }
+    output.append(buf.data(), static_cast<std::size_t>(n));
+  }
+  close(fds[0]);
+  int status = 0;
+  if (waitpid(pid, &status, 0) != pid || !WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT) {
+    return 1;
+  }
+  if (output.find("frozenchars: precondition failed: frozen_map size mismatch") == std::string::npos) {
+    return 1;
+  }
+#endif
   return 0;
 }
