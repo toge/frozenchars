@@ -15585,6 +15585,28 @@ struct format_spec {
   if (i < end) {
     spec.type = data[i];
     ++i;
+    switch (spec.type) {
+    case 'd':
+    case 'x':
+    case 'X':
+    case 'o':
+    case 'b':
+    case 'B':
+    case 'f':
+    case 'F':
+    case 'e':
+    case 'E':
+    case 'g':
+    case 'G':
+    case 's':
+    case 'c':
+      break;
+    default:
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format type specifier");
+    }
+    if (i < end) {
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format specifier");
+    }
   }
 
   return spec;
