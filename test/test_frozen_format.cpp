@@ -71,6 +71,10 @@ TEST_CASE("frozen_format integer types", "[frozen_format]") {
     auto r = frozen_format<"{:b}"_fs>(255);
     REQUIRE(strcmp(r.sv().data(), "11111111") == 0);
   }
+  SECTION("binary uppercase") {
+    auto r = frozen_format<"{:B}"_fs>(5);
+    REQUIRE(r.sv() == "101");
+  }
   SECTION("zero") {
     auto r = frozen_format<"{:d}"_fs>(0);
     REQUIRE(strcmp(r.sv().data(), "0") == 0);
@@ -133,10 +137,32 @@ TEST_CASE("frozen_format float types", "[frozen_format]") {
     auto r = frozen_format<"{:f}"_fs>(3.14);
     REQUIRE(strcmp(r.sv().data(), "3.140000") == 0);
   }
+  SECTION("fixed uppercase") {
+    auto r = frozen_format<"{:F}"_fs>(1.5);
+    REQUIRE(r.sv() == "1.500000");
+    REQUIRE(frozen_format<"{:F}"_fs>(std::numeric_limits<double>::infinity()).sv() == "INF");
+    REQUIRE(frozen_format<"{:F}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-INF");
+    REQUIRE(frozen_format<"{:F}"_fs>(std::numeric_limits<double>::quiet_NaN()).sv() == "NAN");
+    REQUIRE(frozen_format<"{:F}"_fs>(1e19).sv() == "1.000000E+19");
+  }
   SECTION("fixed with precision") {
     auto r = frozen_format<"{:.2f}"_fs>(3.14159);
     REQUIRE(strcmp(r.sv().data(), "3.14") == 0);
   }
+  SECTION("scientific uppercase") {
+    auto r = frozen_format<"{:E}"_fs>(1.5);
+    REQUIRE(r.sv() == "1.500000E+00");
+    REQUIRE(frozen_format<"{:E}"_fs>(std::numeric_limits<double>::infinity()).sv() == "INF");
+    REQUIRE(frozen_format<"{:E}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-INF");
+    REQUIRE(frozen_format<"{:E}"_fs>(std::numeric_limits<double>::quiet_NaN()).sv() == "NAN");
+  }
+}
+
+TEST_CASE("frozen_format string types", "[frozen_format]") {
+  REQUIRE(frozen_format<"{:s}"_fs>(true).sv() == "true");
+  REQUIRE(frozen_format<"{:s}"_fs>("hello").sv() == "hello");
+  REQUIRE(frozen_format<"{:c}"_fs>("hello").sv() == "h");
+  REQUIRE(frozen_format<"{:c}"_fs>('A').sv() == "A");
 }
 
 TEST_CASE("frozen_format float rounding", "[frozen_format]") {
@@ -169,6 +195,15 @@ TEST_CASE("frozen_format float rounding", "[frozen_format]") {
     REQUIRE(frozen_format<"{}"_fs>(std::numeric_limits<double>::infinity()).sv() == "inf");
     REQUIRE(frozen_format<"{:.2f}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-inf");
   }
+}
+
+TEST_CASE("frozen_format general uppercase non-finite values", "[frozen_format]") {
+  REQUIRE(frozen_format<"{:G}"_fs>(std::numeric_limits<double>::infinity()).sv() == "INF");
+  REQUIRE(frozen_format<"{:G}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-INF");
+  REQUIRE(frozen_format<"{:G}"_fs>(std::numeric_limits<double>::quiet_NaN()).sv() == "NAN");
+  REQUIRE(frozen_format<"{:.3G}"_fs>(std::numeric_limits<double>::infinity()).sv() == "INF");
+  REQUIRE(frozen_format<"{:.3G}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-INF");
+  REQUIRE(frozen_format<"{:.3G}"_fs>(std::numeric_limits<double>::quiet_NaN()).sv() == "NAN");
 }
 
 TEST_CASE("frozen_format general format with explicit precision", "[frozen_format]") {

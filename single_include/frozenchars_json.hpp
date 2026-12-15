@@ -15523,7 +15523,7 @@ struct format_spec {
  * @param end 解析終了位置（'}' の位置）
  * @return format_spec 解析結果の指定子
  */
-[[nodiscard]] consteval auto parse_spec(char const* data, size_t /*len*/, size_t start, size_t end) noexcept -> format_spec {
+[[nodiscard]] consteval auto parse_spec(char const* data, size_t /*len*/, size_t start, size_t end) -> format_spec {
   format_spec spec{};
   auto i = start;
   if (i < end && data[i] == '{') ++i;
@@ -15536,7 +15536,10 @@ struct format_spec {
     FROZENCHARS_CONSTEVAL_FAIL("frozen_format: explicit field index is not supported (use {} or {} in order)");
   }
 
-  if (data[i] == ':') ++i;
+  if (data[i] != ':') {
+    FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format specifier");
+  }
+  ++i;
   if (i >= end) return spec;
 
   if (data[i] != '<' && data[i] != '>' && data[i] != '^') {
@@ -15576,6 +15579,9 @@ struct format_spec {
 
   if (i < end && data[i] == '.') {
     ++i;
+    if (i >= end || data[i] < '0' || data[i] > '9') {
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format specifier");
+    }
     int p = 0;
     while (i < end && data[i] >= '0' && data[i] <= '9') {
       p = p * 10 + (data[i] - '0');
@@ -15588,6 +15594,28 @@ struct format_spec {
   if (i < end) {
     spec.type = data[i];
     ++i;
+    switch (spec.type) {
+    case 'd':
+    case 'x':
+    case 'X':
+    case 'o':
+    case 'b':
+    case 'B':
+    case 'f':
+    case 'F':
+    case 'e':
+    case 'E':
+    case 'g':
+    case 'G':
+    case 's':
+    case 'c':
+      break;
+    default:
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format type specifier");
+    }
+    if (i < end) {
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format specifier");
+    }
   }
 
   return spec;
@@ -15605,7 +15633,7 @@ struct format_scan_result {
   size_t num_fields;
   size_t num_literal_chars;
 };
-[[nodiscard]] consteval auto scan_format(char const* data, size_t len) noexcept -> format_scan_result {
+[[nodiscard]] consteval auto scan_format(char const* data, size_t len) -> format_scan_result {
   size_t fields = 0;
   size_t literal = 0;
   size_t i = 0;
@@ -16185,8 +16213,26 @@ constexpr auto write_sign(Buf& buf, size_t pos, bool is_negative, char sign_mode
  * @return size_t 書き込んだ文字数
  */
 template <size_t WorkSize, typename Buf, typename T>
-constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec const& spec, size_t max_pos) noexcept -> size_t {
+constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec const& spec, size_t max_pos) -> size_t {
   auto start = pos;
+  auto const spec_type = spec.type;
+  auto type_ok = false;
+  if constexpr (std::same_as<std::remove_cvref_t<T>, bool>) {
+    type_ok = spec_type == '\0' || spec_type == 's';
+  } else if constexpr (std::same_as<std::remove_cvref_t<T>, char>) {
+    type_ok = spec_type == '\0' || spec_type == 'c';
+  } else if constexpr (Integral<T>) {
+    type_ok = spec_type == '\0' || spec_type == 'd' || spec_type == 'x' || spec_type == 'X' || spec_type == 'o' || spec_type == 'b' || spec_type == 'B';
+  } else if constexpr (FloatingPoint<T>) {
+    type_ok = spec_type == '\0' || spec_type == 'f' || spec_type == 'F' || spec_type == 'e' || spec_type == 'E' || spec_type == 'g' || spec_type == 'G';
+  } else if constexpr (requires { arg.sv(); } || requires { std::string_view(arg); }) {
+    type_ok = spec_type == '\0' || spec_type == 's' || spec_type == 'c';
+  } else {
+    type_ok = false;
+  }
+  if (!type_ok) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format type for argument");
+  }
 
   // 真偽値: "true"/"false" を文字列として配置・埋め文字処理する
   if constexpr (std::same_as<std::remove_cvref_t<T>, bool>) {
@@ -16330,27 +16376,25 @@ constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec cons
 
     std::array<char, WorkSize> raw{};  // 変換結果の作業バッファ（精度 + 余裕ぶん）
     size_t raw_len;
+    auto uppercase_result = [&] {
+      for (auto j = 0uz; j < raw_len; ++j) {
+        if (raw[j] >= 'a' && raw[j] <= 'z') {
+          raw[j] = static_cast<char>(raw[j] - 'a' + 'A');
+        }
+      }
+    };
     if (type == 'f' || type == 'F') {
       raw_len = detail::format_float_fixed(raw, 0, v, prec);
-      if (type == 'F') {
-        for (auto j = 0uz; j < raw_len; ++j) {
-          if (raw[j] == 'e') raw[j] = 'E';
-        }
-      }
+      if (type == 'F')
+        uppercase_result();
     } else if (type == 'e' || type == 'E') {
       raw_len = detail::format_float_scientific(raw, 0, v, prec);
-      if (type == 'E') {
-        for (auto j = 0uz; j < raw_len; ++j) {
-          if (raw[j] == 'e') raw[j] = 'E';
-        }
-      }
+      if (type == 'E')
+        uppercase_result();
     } else {
       raw_len = detail::format_float_general<WorkSize>(raw, 0, v, spec.precision);
-      if (type == 'G') {
-        for (auto j = 0uz; j < raw_len; ++j) {
-          if (raw[j] == 'e') raw[j] = 'E';
-        }
-      }
+      if (type == 'G')
+        uppercase_result();
     }
 
     bool has_sign = (raw_len > 0 && raw[0] == '-');

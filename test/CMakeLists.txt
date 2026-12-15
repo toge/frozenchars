@@ -470,6 +470,83 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME frozen_format_unsupported_type
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_unsupported_type.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format type specifier"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_alternate_form
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_alternate_form.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format type specifier"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_extra_specifier
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_extra_specifier.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format specifier"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_missing_colon
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_missing_colon.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format specifier"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_empty_precision
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_empty_precision.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format specifier"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_arg_type_mismatch_int
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_arg_type_mismatch_int.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format type for argument"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_arg_type_mismatch_bool
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_arg_type_mismatch_bool.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format type for argument"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_arg_type_mismatch_char
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_arg_type_mismatch_char.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format type for argument"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_arg_type_mismatch_double
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_arg_type_mismatch_double.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format type for argument"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_arg_type_mismatch_string
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_arg_type_mismatch_string.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format type for argument"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_unsupported_arg_type
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_unsupported_arg_type.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format type for argument"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
   NAME frozen_format_unmatched_brace2
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_unmatched_brace2.cpp
   EXPECTED_TEXT "frozen_format: unmatched '}' in format string"
