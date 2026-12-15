@@ -8422,7 +8422,7 @@ template <size_t N>
       skip_leading_spaces = false;
     }
 
-    auto const plain_continuation = plain_scalar_open && !in_single && !in_double && (flow_depth > 0 || indent > plain_parent_indent);
+    auto plain_continuation = plain_scalar_open && !in_single && !in_double && (flow_depth > 0 || indent > plain_parent_indent);
     in_property = false;
     property_verbatim = false;
 
@@ -8595,11 +8595,13 @@ template <size_t N>
         json_like_end = false;
         after_json_like_colon = false;
         line_plain_value = false;
+        plain_continuation = false;
       } else if ((c == ']' || c == '}') && flow_depth > 0) {
         --flow_depth;
         json_like_end = true;
         after_json_like_colon = false;
         line_plain_value = false;
+        plain_continuation = false;
       } else if (c == '"' && at_node_start(j)) {
         in_double = true;
         json_like_end = false;
@@ -8618,10 +8620,16 @@ template <size_t N>
         json_like_end = false;
         after_json_like_colon = false;
         line_plain_value = flow_depth == 0;
+        if (flow_depth > 0) {
+          plain_continuation = false;
+        }
       } else if (c == ':') {
         after_json_like_colon = flow_depth > 0 && json_like_end;
         json_like_end = false;
         line_plain_value = false;
+        if (flow_depth > 0) {
+          plain_continuation = false;
+        }
       } else {
         json_like_end = false;
         after_json_like_colon = false;
@@ -8722,7 +8730,7 @@ template <size_t N>
         while (q > p && is_blank(res.buffer[q - 1])) {
           --q;
         }
-        plain_scalar_open = !(res.buffer[q - 1] == '?' || res.buffer[q - 1] == ':');
+        plain_scalar_open = !(res.buffer[q - 1] == ':' || (!plain_continuation && res.buffer[q - 1] == '?'));
       } else {
         plain_scalar_open = line_plain_value;
       }
@@ -8734,13 +8742,20 @@ template <size_t N>
             ++p;
           }
           auto inner_start = p;
+          auto last_nested_indicator = line_start;
+          auto indicator_count = 0uz;
           while (p < offset) {
             auto const token_start = p;
             while (p < offset && !is_blank(res.buffer[p])) {
               ++p;
             }
             auto const len = p - token_start;
-            if (len == 1 && (res.buffer[token_start] == '-' || res.buffer[token_start] == ':')) {
+            auto const first = res.buffer[token_start];
+            if (len == 1 && (first == '-' || first == ':' || first == '?')) {
+              ++indicator_count;
+              if (indicator_count >= 2) {
+                last_nested_indicator = token_start;
+              }
               while (p < offset && is_blank(res.buffer[p])) {
                 ++p;
               }
@@ -8750,6 +8765,21 @@ template <size_t N>
             inner_start = token_start;
             break;
           }
+          auto const at_quote_start = [&](size_t quote_pos) noexcept {
+            auto q = quote_pos;
+            while (q > inner_start && res.buffer[q - 1] == ' ') {
+              --q;
+            }
+            if (q == inner_start) {
+              return true;
+            }
+            auto token_start = q;
+            while (token_start > inner_start && !is_blank(res.buffer[token_start - 1])) {
+              --token_start;
+            }
+            auto const first = res.buffer[token_start];
+            return token_start < q && (first == '!' || first == '&');
+          };
           auto nested_mapping = false;
           if (inner_start < offset && res.buffer[inner_start] == '?' && (inner_start + 1 == offset || is_blank(res.buffer[inner_start + 1]))) {
             nested_mapping = true;
@@ -8775,9 +8805,9 @@ template <size_t N>
                     in_sq = false;
                   }
                 }
-              } else if (ch == '"') {
+              } else if (ch == '"' && at_quote_start(q)) {
                 in_dq = true;
-              } else if (ch == '\'') {
+              } else if (ch == '\'' && at_quote_start(q)) {
                 in_sq = true;
               } else if (ch == ':' && (q + 1 == offset || is_blank(res.buffer[q + 1]))) {
                 nested_mapping = true;
@@ -8787,6 +8817,8 @@ template <size_t N>
           }
           if (nested_mapping) {
             plain_parent_indent = inner_start - line_start;
+          } else if (indicator_count >= 2) {
+            plain_parent_indent = last_nested_indicator - line_start;
           }
         }
       }

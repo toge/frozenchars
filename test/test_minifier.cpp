@@ -1314,6 +1314,18 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(continuation_dash_line.sv() == "msg: hello\n  -\n  \"world\nnext: 1\n");
   auto constexpr continuation_question_line = minify_yaml("msg: hello\n  ?\n  \"world\n# comment\nnext: 1\n"_fs);
   REQUIRE(continuation_question_line.sv() == "msg: hello\n  ?\n  \"world\nnext: 1\n");
+  auto constexpr compact_nested_sequence = minify_yaml("- - a\n  - \"b # not comment\"\n"_fs);
+  REQUIRE(compact_nested_sequence.sv() == "- - a\n  - \"b # not comment\"\n");
+  auto constexpr compact_question_mapping = minify_yaml("? a: 1\n  \"b # not comment\": 2\n: val\n"_fs);
+  REQUIRE(compact_question_mapping.sv() == "? a: 1\n  \"b # not comment\": 2\n: val\n");
+  auto constexpr compact_question_sequence = minify_yaml("? - a\n  - \"b # not comment\"\n: 1\n"_fs);
+  REQUIRE(compact_question_sequence.sv() == "? - a\n  - \"b # not comment\"\n: 1\n");
+  auto constexpr compact_plain_apostrophe_key = minify_yaml("- don't: 1\n  \"b # not comment\": 2\n"_fs);
+  REQUIRE(compact_plain_apostrophe_key.sv() == "- don't: 1\n  \"b # not comment\": 2\n");
+  auto constexpr flow_continuation_comma_question = minify_yaml("{\n  a: foo\n  , ? \"b # not\": 1\n}\n"_fs);
+  REQUIRE(flow_continuation_comma_question.sv() == "{\n  a: foo\n  , ? \"b # not\": 1\n}\n");
+  auto constexpr flow_continuation_question_line = minify_yaml("[\n  foo\n  ?\n  \"bar\n]\n# comment\nnext: 1\n"_fs);
+  REQUIRE(flow_continuation_question_line.sv() == "[\n  foo\n  ?\n  \"bar\n]\nnext: 1\n");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {
