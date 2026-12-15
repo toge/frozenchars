@@ -2,19 +2,29 @@
 set -eu
 
 BUILD_DIR=build
+TRIPLET_SUFFIX=""
 if [ "$#" -ne 0 ] && [ "$1" = "static" ]; then
     BUILD_DIR=build_static
+    TRIPLET_SUFFIX="-static"
 fi
 
-if [ "$(uname -m)" = "aarch64" ]; then
-    export CXXFLAGS="-O3 -mcpu=native"
-    export CFLAGS="-O3 -mcpu=native"
-    : "${VCPKG_TARGET_TRIPLET:=arm64-linux-static}"
-else
-    export CXXFLAGS="-O3 -march=native"
-    export CFLAGS="-O3 -march=native"
-    : "${VCPKG_TARGET_TRIPLET:=x64-linux-static}"
-fi
+case "$(uname -m)" in
+    aarch64)
+        export CXXFLAGS="-O3 -mcpu=native"
+        export CFLAGS="-O3 -mcpu=native"
+        default_triplet="arm64-linux${TRIPLET_SUFFIX}"
+        ;;
+    x86_64)
+        export CXXFLAGS="-O3 -march=native"
+        export CFLAGS="-O3 -march=native"
+        default_triplet="x64-linux${TRIPLET_SUFFIX}"
+        ;;
+    *)
+        printf '%s\n' "unsupported architecture: $(uname -m) (set VCPKG_TARGET_TRIPLET explicitly)" >&2
+        exit 1
+        ;;
+esac
+: "${VCPKG_TARGET_TRIPLET:=$default_triplet}"
 
 VCPKG_ROOT=${VCPKG_ROOT:-"$HOME/vm/vcpkg"}
 if [ ! -d "$VCPKG_ROOT" ]; then
