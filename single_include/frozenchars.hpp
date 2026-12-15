@@ -2060,6 +2060,9 @@ template <typename T, size_t N>
     if (!std::is_constant_evaluated()) {
       // from_chars は先頭 '+' を受理しないため1文字スキップする。'-' は from_chars が処理する。
       // ponytail: general フォーマット固定。16進float "0x1.8p3" は解さないが依存箇所なし。
+      if (sv.size() > 1 && sv[0] == '+' && (sv[1] == '+' || sv[1] == '-')) {
+        return std::unexpected(std::errc::invalid_argument);
+      }
       char const* first    = sv.data() + (sv[0] == '+' ? 1 : 0);
       char const* last     = sv.data() + sv.size();
       T           result{};
