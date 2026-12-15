@@ -8520,13 +8520,19 @@ template <size_t N>
               break;
             }
             if (ch == '<' && k > content_start && str.buffer[k - 1] == '!') {
-              if (k + 1 < pos - 1) {
-                token_start = k - 1;
-                found_verbatim = true;
-              } else {
-                invalid_verbatim = true;
+              auto const bang = k - 1;
+              auto const at_token_start =
+                  bang == content_start || is_blank(str.buffer[bang - 1]) ||
+                  (flow_depth > 0 && (str.buffer[bang - 1] == '[' || str.buffer[bang - 1] == '{' || str.buffer[bang - 1] == ',' || (after_json_like_colon && str.buffer[bang - 1] == ':')));
+              if (at_token_start) {
+                if (k + 1 < pos - 1) {
+                  token_start = bang;
+                  found_verbatim = true;
+                } else {
+                  invalid_verbatim = true;
+                }
+                break;
               }
-              break;
             }
           }
         }
@@ -8555,6 +8561,7 @@ template <size_t N>
     auto last_non_space = std::string_view::npos;
     auto line_plain_value = false;
     auto quote_closed_on_line = false;
+    auto property_start = 0uz;
     for (auto j = content_start; j < content_end; ++j) {
       auto const c = str.buffer[j];
       // YAML のコメントは行頭か空白の直後の '#' から始まる
@@ -8576,7 +8583,7 @@ template <size_t N>
         } else if (is_blank(c) || (flow_depth > 0 && flow_delim)) {
           in_property = false;
         } else {
-          if (c == '<' && j > content_start && str.buffer[j - 1] == '!') {
+          if (j == property_start + 1 && str.buffer[property_start] == '!' && c == '<') {
             property_verbatim = true;
           }
           json_like_end = false;
@@ -8639,6 +8646,8 @@ template <size_t N>
         line_plain_value = false;
       } else if ((c == '!' || c == '&') && at_node_start(j)) {
         in_property = true;
+        property_verbatim = false;
+        property_start = j;
         json_like_end = false;
         line_plain_value = false;
       } else if (c == '?' && flow_depth > 0 && !plain_continuation) {
@@ -8802,48 +8811,9 @@ template <size_t N>
             inner_start = token_start;
             break;
           }
-          auto const at_quote_start = [&](size_t quote_pos) noexcept {
-            auto q = quote_pos;
-            while (q > inner_start && res.buffer[q - 1] == ' ') {
-              --q;
-            }
-            if (q == inner_start) {
-              return true;
-            }
-            auto token_start = q;
-            while (token_start > inner_start && !is_blank(res.buffer[token_start - 1])) {
-              --token_start;
-            }
-            auto const first = res.buffer[token_start];
-            return token_start < q && (first == '!' || first == '&');
-          };
           auto nested_mapping = false;
-          auto in_dq = false;
-          auto in_sq = false;
-          auto esc = false;
           for (auto q = inner_start; q < offset; ++q) {
-            auto const ch = res.buffer[q];
-            if (in_dq) {
-              if (esc) {
-                esc = false;
-              } else if (ch == '\\') {
-                esc = true;
-              } else if (ch == '"') {
-                in_dq = false;
-              }
-            } else if (in_sq) {
-              if (ch == '\'') {
-                if (q + 1 < offset && res.buffer[q + 1] == '\'') {
-                  ++q;
-                } else {
-                  in_sq = false;
-                }
-              }
-            } else if (ch == '"' && at_quote_start(q)) {
-              in_dq = true;
-            } else if (ch == '\'' && at_quote_start(q)) {
-              in_sq = true;
-            } else if (ch == ':' && (q + 1 == offset || is_blank(res.buffer[q + 1]))) {
+            if (res.buffer[q] == ':' && (q + 1 == offset || is_blank(res.buffer[q + 1]))) {
               nested_mapping = true;
               break;
             }

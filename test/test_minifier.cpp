@@ -1338,6 +1338,14 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(flow_question_after_brace.sv() == "{?\n  \"a # not comment\": 1\n}\n");
   auto constexpr flow_question_after_continuation_comma = minify_yaml("{\n  a: foo\n  , ?\n  \"b # not comment\": 1\n}\n"_fs);
   REQUIRE(flow_question_after_continuation_comma.sv() == "{\n  a: foo\n  , ?\n  \"b # not comment\": 1\n}\n");
+  auto constexpr anchor_with_bang_lt = minify_yaml("key: &a!<b \"hello # not comment\""_fs);
+  REQUIRE(anchor_with_bang_lt.sv() == "key: &a!<b \"hello # not comment\"");
+  auto constexpr tag_with_bang_lt = minify_yaml("key: !foo!<bar \"hello # not comment\""_fs);
+  REQUIRE(tag_with_bang_lt.sv() == "key: !foo!<bar \"hello # not comment\"");
+  auto constexpr anchor_ends_with_gt_containing_verbatim = minify_yaml("key: &a!<x> \"hello # not comment\""_fs);
+  REQUIRE(anchor_ends_with_gt_containing_verbatim.sv() == "key: &a!<x> \"hello # not comment\"");
+  auto constexpr anchor_ends_with_gt_empty_verbatim = minify_yaml("key: &a!<> \"hello # not comment\""_fs);
+  REQUIRE(anchor_ends_with_gt_empty_verbatim.sv() == "key: &a!<> \"hello # not comment\"");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {
