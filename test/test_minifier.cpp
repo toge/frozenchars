@@ -233,8 +233,15 @@ TEST_CASE("minify_html - 自閉じタグ", "[minifier]")
     "<div class = \"x\" >\n"
     "  <input type = \"text\" />\n"
     "</div>"_fs);
-  static_assert(html3.sv() == "<div class=x><input /></div>");
-  REQUIRE(html3.sv() == "<div class=x><input /></div>");
+  static_assert(html3.sv() == "<div class=x><input/></div>");
+  REQUIRE(html3.sv() == "<div class=x><input/></div>");
+}
+
+TEST_CASE("minify_html - 自閉じタグで出力が膨張しない", "[minifier]") {
+  auto constexpr html = minify_html("<a x=\"a b\"/><a x=\"a b\"/>"_fs);
+  STATIC_CHECK(html.sv() == "<a x=\"a b\"/><a x=\"a b\"/>");
+  auto constexpr single = minify_html("<a x=\"a b\"/>"_fs);
+  STATIC_CHECK(single.sv() == "<a x=\"a b\"/>");
 }
 
 TEST_CASE("minify_html - boolean 属性", "[minifier]")
@@ -244,8 +251,8 @@ TEST_CASE("minify_html - boolean 属性", "[minifier]")
   REQUIRE(html4.sv() == "<video autoplay></video>");
 
   auto constexpr html5 = minify_html("<img ismap=\"ismap\" />"_fs);
-  static_assert(html5.sv() == "<img ismap />");
-  REQUIRE(html5.sv() == "<img ismap />");
+  static_assert(html5.sv() == "<img ismap/>");
+  REQUIRE(html5.sv() == "<img ismap/>");
 
   auto constexpr html6 = minify_html("<div itemscope=\"itemscope\">x</div>"_fs);
   static_assert(html6.sv() == "<div itemscope>x</div>");
