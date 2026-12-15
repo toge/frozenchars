@@ -87,6 +87,7 @@ TEST_CASE("frozen_map glaze read_json resolves long escaped keys", "[frozen_map]
   REQUIRE(map.at(long_key.sv())->get() == 42);
 
   auto escaped_json = std::string{R"({")"};
+  escaped_json.reserve(escaped_json.size() + 520 * 6 + 5);
   for (int i = 0; i < 520; ++i)
     escaped_json += "\\u0061";
   escaped_json += "\":99}";

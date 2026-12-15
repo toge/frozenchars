@@ -6,6 +6,7 @@
 #if FROZENCHARS_HAS_GLAZE
 #include <glaze/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -164,11 +165,7 @@ template <std::size_t Capacity>
  */
 template <typename T, frozenchars::FrozenString... Keys>
 struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
-  static constexpr std::size_t max_key_length = []() consteval {
-    std::size_t max_len = 0;
-    ((max_len = Keys.length > max_len ? Keys.length : max_len), ...);
-    return max_len > 0 ? max_len : 1;
-  }();
+  static constexpr std::size_t max_key_length = std::max({std::size_t{1}, Keys.length...});
 
   template <auto Opts>
   static auto op(frozenchars::frozen_map<T, Keys...>& value,
