@@ -1254,6 +1254,16 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(explicit_value_block.sv() == "? key\n: - \"a # not comment\"\n");
   auto constexpr flow_plain_colon_quote = minify_yaml("[a:\"b]\n# comment\nnext: 1\n"_fs);
   REQUIRE(flow_plain_colon_quote.sv() == "[a:\"b]\nnext: 1\n");
+  auto constexpr verbatim_not_adjacent = minify_yaml("key: !<tag:yaml.org,2002:str> a > \"b\n# comment\nnext: 1\n"_fs);
+  REQUIRE(verbatim_not_adjacent.sv() == "key: !<tag:yaml.org,2002:str> a > \"b\nnext: 1\n");
+  auto constexpr anchor_ends_with_gt = minify_yaml("key: &a> \"hello # not comment\""_fs);
+  REQUIRE(anchor_ends_with_gt.sv() == "key: &a> \"hello # not comment\"");
+  auto constexpr flow_plain_quotes_colon = minify_yaml("k: [foo\":\"bar]\n# comment\nnext: 1\n"_fs);
+  REQUIRE(flow_plain_quotes_colon.sv() == "k: [foo\":\"bar]\nnext: 1\n");
+  auto constexpr flow_multiline_json_key = minify_yaml("{\n  \"key\"\n  :\"val # not comment\"\n}\n"_fs);
+  REQUIRE(flow_multiline_json_key.sv() == "{\n  \"key\"\n  :\"val # not comment\"\n}\n");
+  auto constexpr flow_plain_dash = minify_yaml("k: [foo\n - \"bar]\n# comment\nnext: 1\n"_fs);
+  REQUIRE(flow_plain_dash.sv() == "k: [foo\n - \"bar]\nnext: 1\n");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {

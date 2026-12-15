@@ -8374,6 +8374,7 @@ template <size_t N>
   auto escaped = false;
   auto skip_leading_spaces = false;
   auto flow_depth = 0;
+  auto json_like_end = false;
 
   // 1 行ずつ処理する: [ls, le) が改行を除いた行の範囲
   for (auto ls = 0uz; ls < str.length;) {
@@ -8466,15 +8467,18 @@ template <size_t N>
           return true;
         }
         if (prev == ':') {
-          if (has_space || (flow_depth > 0 && is_json_like_key_end(pos - 1))) {
+          if (has_space || (flow_depth > 0 && json_like_end)) {
             return true;
           }
         }
         if (prev == ',' && flow_depth > 0) {
           return true;
         }
-        if ((prev == '-' || prev == '?') && has_space) {
-          if (block_indicators_only(pos)) {
+        if (prev == '-' && has_space && flow_depth == 0 && block_indicators_only(pos)) {
+          return true;
+        }
+        if (prev == '?' && has_space) {
+          if (flow_depth == 0 && block_indicators_only(pos)) {
             return true;
           }
           if (flow_depth > 0) {
@@ -8488,16 +8492,28 @@ template <size_t N>
           }
         }
         auto token_start = pos;
+        auto found_verbatim = false;
+        auto invalid_verbatim = false;
         if (has_space && str.buffer[pos - 1] == '>') {
           auto k = pos - 1;
           while (k > content_start) {
-            if (str.buffer[k] == '<' && str.buffer[k - 1] == '!') {
-              token_start = k - 1;
+            --k;
+            auto const ch = str.buffer[k];
+            if (ch == ' ' || ch == '\t' || ch == '>') {
               break;
             }
-            --k;
+            if (ch == '<' && k > content_start && str.buffer[k - 1] == '!') {
+              if (k + 1 < pos - 1) {
+                token_start = k - 1;
+                found_verbatim = true;
+              } else {
+                invalid_verbatim = true;
+              }
+              break;
+            }
           }
-        } else {
+        }
+        if (!found_verbatim && !invalid_verbatim) {
           while (token_start > content_start) {
             auto const ch = str.buffer[token_start - 1];
             if (ch == ' ' || ch == '\t' || (flow_depth > 0 && (ch == '[' || ch == '{' || ch == ',' || (ch == ':' && is_json_like_key_end(token_start - 1))))) {
@@ -8507,7 +8523,7 @@ template <size_t N>
           }
         }
         auto const first = str.buffer[token_start];
-        if (has_space && (first == '!' || first == '&')) {
+        if (!invalid_verbatim && has_space && (first == '!' || first == '&')) {
           token_j = token_start;
           pos = token_start;
           continue;
@@ -8533,6 +8549,7 @@ template <size_t N>
           escaped = true;
         } else if (c == '"') {
           in_double = false;
+          json_like_end = true;
         }
       } else if (in_single) {
         if (c == '\'') {
@@ -8540,19 +8557,25 @@ template <size_t N>
             res.buffer[offset++] = str.buffer[++j];
           } else {
             in_single = false;
+            json_like_end = true;
           }
         }
+      } else if ((c == '[' || c == '{') && (flow_depth > 0 || at_node_start(j))) {
+        ++flow_depth;
+        json_like_end = false;
+      } else if ((c == ']' || c == '}') && flow_depth > 0) {
+        --flow_depth;
+        json_like_end = true;
+      } else if (c == '"' && at_node_start(j)) {
+        in_double = true;
+        json_like_end = false;
+      } else if (c == '\'' && at_node_start(j)) {
+        in_single = true;
+        json_like_end = false;
+      } else if (c == ':' || is_blank(c)) {
+        // 空白と ':' は直前の完了ノード状態を維持する
       } else {
-        if ((c == '[' || c == '{') && (flow_depth > 0 || at_node_start(j))) {
-          ++flow_depth;
-        } else if ((c == ']' || c == '}') && flow_depth > 0) {
-          --flow_depth;
-        }
-        if (c == '"' && at_node_start(j)) {
-          in_double = true;
-        } else if (c == '\'' && at_node_start(j)) {
-          in_single = true;
-        }
+        json_like_end = false;
       }
       if (!is_blank(c)) {
         last_non_space = offset - 1;
