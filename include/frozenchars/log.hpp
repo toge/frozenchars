@@ -26,19 +26,19 @@ enum class log_level : int {
 };
 
 /**
- * @brief ビルド時刻を ISO 8601 日時文字列 "YYYY-MM-DDTHH:MM:SSZ" に変換する。
+ * @brief ビルド時刻をローカル日時文字列 "YYYY-MM-DDTHH:MM:SS" に変換する。
  *
- * @details __DATE__ / __TIME__ は通常の文字列リテラル（翻訳単位に焼き込まれる）であり、
+ * @details __DATE__ / __TIME__ は翻訳環境のローカル時刻であり UTC ではないため、末尾に 'Z' を付けない。
  * 下層の parse_ymd_macro / parse_hms / format_iso_datetime は全て constexpr のため、
  * consteval 制約なしの完全 constexpr として実装できる（ランタイムでも同じビルド時刻が取得できる）。
  *
- * @return FrozenString<21> ビルド時刻の ISO 8601 日時文字列（UTC、末尾に '\0' を含む）
+ * @return FrozenString<21> ビルド時刻のローカル日時文字列（length は 19、末尾に '\0' を含む）
  */
 [[nodiscard]] constexpr auto build_timestamp() noexcept -> FrozenString<21> {
   using namespace std::chrono;
   auto const date = detail::parse_ymd_macro(__DATE__, 11);
   auto const time = detail::parse_hms(__TIME__, 8);
-  return format_iso_datetime(sys_days{date} + time);
+  return detail::format_iso_datetime_impl<false>(sys_days{date} + time);
 }
 
 /**
@@ -55,7 +55,7 @@ enum class log_level : int {
  *
  * @tparam Capacity ログ本文バッファのサイズ（文字数）
  * @tparam MaxMessages 保持できるメッセージ数
- * @tparam WithTimestamp 各行の先頭にビルド時刻プレフィクス "[YYYY-MM-DDTHH:MM:SSZ] " を付けるか
+ * @tparam WithTimestamp 各行の先頭にビルド時刻プレフィクス "[YYYY-MM-DDTHH:MM:SS] " を付けるか
  * @tparam MinLevel このレベル未満のメッセージを破棄する閾値
  */
 template <size_t Capacity, size_t MaxMessages = 32, bool WithTimestamp = false, log_level MinLevel = log_level::trace>
