@@ -913,8 +913,8 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
 
   // 入力全体を1文字ずつ走査し、コメント除去・空白正規化・属性最適化を施しながら出力バッファに詰める
   while (i < len) {
-    // HTML/XML コメントをブロックごとスキップ
-    if (skip_markup_comment(input, len, i)) {
+    // HTML/XML コメントをブロックごとスキップ（<style> は RAWTEXT 要素なので解釈しない）
+    if (!in_style && skip_markup_comment(input, len, i)) {
       pending_space = true;
       continue;
     }
@@ -993,6 +993,17 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
           pending_space = false;
         }
 
+        if (c == '\\') {
+          if (offset < output_capacity)
+            output[offset++] = c;
+          ++i;
+          if (i < len) {
+            if (offset < output_capacity)
+              output[offset++] = input[i];
+            ++i;
+          }
+          continue;
+        }
         if (c == '"' || c == '\'') {
           css_quote = c;
           css_escaped = false;

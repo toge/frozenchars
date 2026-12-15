@@ -986,6 +986,24 @@ TEST_CASE("minify_html - <style> 内 CSS 文字列リテラルを保持する", 
   auto constexpr escaped_quote = minify_html("<style>a{content:\"a\\\"  b\"}</style>"_fs);
   static_assert(escaped_quote.sv() == "<style>a{content:\"a\\\"  b\"}</style>");
   REQUIRE(escaped_quote.sv() == "<style>a{content:\"a\\\"  b\"}</style>");
+  auto constexpr markup_comment_inside = minify_html("<style>a{content:\"<!-- x -->\"}</style>"_fs);
+  static_assert(markup_comment_inside.sv() == "<style>a{content:\"<!-- x -->\"}</style>");
+  REQUIRE(markup_comment_inside.sv() == "<style>a{content:\"<!-- x -->\"}</style>");
+  auto constexpr markup_comment_open_inside = minify_html("<style>a{content:\"<!--\"}</style>"_fs);
+  static_assert(markup_comment_open_inside.sv() == "<style>a{content:\"<!--\"}</style>");
+  REQUIRE(markup_comment_open_inside.sv() == "<style>a{content:\"<!--\"}</style>");
+  auto constexpr escaped_quote_outside = minify_html("<style>.a\\\"b{content:\"x  y\"} .c { color: red; }</style>"_fs);
+  static_assert(escaped_quote_outside.sv() == "<style>.a\\\"b{content:\"x  y\"} .c{color:red}</style>");
+  REQUIRE(escaped_quote_outside.sv() == "<style>.a\\\"b{content:\"x  y\"} .c{color:red}</style>");
+  auto constexpr after_string = minify_html("<style>a{content:\"a  b\"; color: red; } /* c */ .b { margin: 0; }</style>"_fs);
+  static_assert(after_string.sv() == "<style>a{content:\"a  b\";color:red} .b{margin:0}</style>");
+  REQUIRE(after_string.sv() == "<style>a{content:\"a  b\";color:red} .b{margin:0}</style>");
+  auto constexpr escaped_backslash_close = minify_html("<style>a{content:\"a\\\\\"} .b { color: red; }</style>"_fs);
+  static_assert(escaped_backslash_close.sv() == "<style>a{content:\"a\\\\\"} .b{color:red}</style>");
+  REQUIRE(escaped_backslash_close.sv() == "<style>a{content:\"a\\\\\"} .b{color:red}</style>");
+  auto constexpr unclosed_then_second_style = minify_html("<style>a{content:\"unclosed</style><style>.b { color: red; }</style>"_fs);
+  static_assert(unclosed_then_second_style.sv() == "<style>a{content:\"unclosed</style><style>.b{color:red}</style>");
+  REQUIRE(unclosed_then_second_style.sv() == "<style>a{content:\"unclosed</style><style>.b{color:red}</style>");
 }
 
 TEST_CASE("minify_xml - <style> 内の CSS を minify する", "[minifier]")
