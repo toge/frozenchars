@@ -305,6 +305,19 @@ static_assert(requires(IntPerfectMap& map, IntPerfectMap const& cmap) {
   { cmap.count("timeout") } -> std::same_as<IntPerfectMap::size_type>;
 });
 
+TEST_CASE("frozen_map 64 same-length keys compile and lookup", "[frozen_map]") {
+  using Map =
+      frozen_map<int, "k000"_fs, "k001"_fs, "k002"_fs, "k003"_fs, "k004"_fs, "k005"_fs, "k006"_fs, "k007"_fs, "k008"_fs, "k009"_fs, "k010"_fs, "k011"_fs, "k012"_fs, "k013"_fs, "k014"_fs, "k015"_fs,
+                 "k016"_fs, "k017"_fs, "k018"_fs, "k019"_fs, "k020"_fs, "k021"_fs, "k022"_fs, "k023"_fs, "k024"_fs, "k025"_fs, "k026"_fs, "k027"_fs, "k028"_fs, "k029"_fs, "k030"_fs, "k031"_fs,
+                 "k032"_fs, "k033"_fs, "k034"_fs, "k035"_fs, "k036"_fs, "k037"_fs, "k038"_fs, "k039"_fs, "k040"_fs, "k041"_fs, "k042"_fs, "k043"_fs, "k044"_fs, "k045"_fs, "k046"_fs, "k047"_fs,
+                 "k048"_fs, "k049"_fs, "k050"_fs, "k051"_fs, "k052"_fs, "k053"_fs, "k054"_fs, "k055"_fs, "k056"_fs, "k057"_fs, "k058"_fs, "k059"_fs, "k060"_fs, "k061"_fs, "k062"_fs, "k063"_fs>;
+  constexpr Map map{std::array<int, 64>{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+                                        32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63}};
+  STATIC_CHECK(map.at("k000")->get() == 0);
+  STATIC_CHECK(map.at("k063")->get() == 63);
+  REQUIRE(map.at("k031")->get() == 31);
+}
+
 TEST_CASE("frozen_map iterators model random_access_iterator", "[frozen_map]") {
   using Map = frozen_map<int, "timeout"_fs, "retry"_fs>;
   static_assert(std::forward_iterator<Map::iterator>);

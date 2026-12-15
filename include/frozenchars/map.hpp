@@ -402,7 +402,7 @@ struct lookup_index {
   static constexpr auto use_chd_ = (size() > k_chd_threshold);  // 大規模: CHD 2 段ハッシュ
   static constexpr auto need_lookup_table_ = !all_lengths_unique_ && use_lookup_table_;         // 実際にルックアップテーブルを構築するか
   static constexpr auto need_chd_ = !all_lengths_unique_ && use_chd_;                           // 実際に CHD テーブルを構築するか
-  static constexpr auto table_size_ = need_lookup_table_ ? detail::next_pow2(size() * 4) : 1uz; // 負荷率 1/4 を見込んだ 2 冪サイズ
+  static constexpr auto table_size_ = need_lookup_table_ ? detail::next_pow2(size() * 8) : 1uz; // 負荷率 1/8 を見込んだ 2 冪サイズ
   static constexpr auto mask_ = table_size_ - 1;  // ビットマスク（table_size_ は 2 冪）
 
   // ルックアップテーブル方式なら衝突ゼロのシードを探索、それ以外は空メタデータ
