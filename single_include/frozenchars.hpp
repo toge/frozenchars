@@ -4553,6 +4553,10 @@ template <size_t N>
         ++word_end;
       }
       auto const word_len = word_end - next_word;
+      if (word_len == 0) {
+        i = next_word;
+        continue;
+      }
 
       // 幅を超える場合は改行を挿入
       if (col + 1 + word_len > width) {
