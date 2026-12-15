@@ -284,6 +284,44 @@ TEST_CASE("frozen_map operator[] aborts on a missing key even in release builds"
   REQUIRE(WIFSIGNALED(status));
   REQUIRE(WTERMSIG(status) == SIGABRT);
 }
+
+TEST_CASE("frozen_map constructor aborts on size mismatch at runtime", "[frozen_map]") {
+  int fds[2] = {-1, -1};
+  REQUIRE(pipe(fds) == 0);
+  auto const pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    close(fds[0]);
+    if (dup2(fds[1], STDERR_FILENO) < 0) {
+      std::_Exit(2);
+    }
+    close(fds[1]);
+    std::signal(SIGABRT, SIG_DFL);
+    try {
+      frozen_map<std::string, "a"_fs, "b"_fs> m{"only-one"};
+      (void)m;
+    } catch (...) {
+      std::_Exit(3);
+    }
+    std::_Exit(0);
+  }
+  close(fds[1]);
+  auto output = std::string{};
+  auto buf = std::array<char, 256>{};
+  for (;;) {
+    auto const n = read(fds[0], buf.data(), buf.size());
+    if (n <= 0) {
+      break;
+    }
+    output.append(buf.data(), static_cast<std::size_t>(n));
+  }
+  close(fds[0]);
+  int status = 0;
+  REQUIRE(waitpid(pid, &status, 0) == pid);
+  REQUIRE(WIFSIGNALED(status));
+  REQUIRE(WTERMSIG(status) == SIGABRT);
+  REQUIRE(output.find("frozenchars: precondition failed: frozen_map size mismatch") != std::string::npos);
+}
 #endif
 
 TEST_CASE("frozen_map converts to requested STL containers by explicit result type",

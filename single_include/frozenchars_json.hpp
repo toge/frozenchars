@@ -315,10 +315,9 @@ constexpr bool is_space(char c) noexcept {
 /**
  * @brief consteval経路の失敗通知。
  *
- * 例外ありでは `throw msg`（不正入力はコンパイルエラーになり診断メッセージが残る）。
- * `-fno-exceptions`（`__cpp_exceptions` 未定義）では非constexprな [[noreturn]]
- * 関数の呼び出しになり、定数評価に触れるとコンパイルエラー、実行時に触れると
- * std::abort() する。
+ * 定数評価中は非constexprな [[noreturn]] 関数 consteval_fail(msg) の呼び出しになり
+ * コンパイルエラー（不正入力）になる。実行時は precondition_failed(msg) で
+ * メッセージを stderr に出して std::abort() する。
  */
 namespace frozenchars::detail {
 [[noreturn]] inline void consteval_fail(char const* msg) noexcept {
@@ -339,11 +338,14 @@ namespace frozenchars::detail {
 }
 } // namespace frozenchars::detail
 
-#ifdef __cpp_exceptions
-#define FROZENCHARS_CONSTEVAL_FAIL(msg) throw(msg)
-#else
-#define FROZENCHARS_CONSTEVAL_FAIL(msg) ::frozenchars::detail::consteval_fail(msg)
-#endif
+#define FROZENCHARS_CONSTEVAL_FAIL(msg)                \
+  do {                                                 \
+    if (std::is_constant_evaluated()) {                \
+      ::frozenchars::detail::consteval_fail(msg);      \
+    } else {                                           \
+      ::frozenchars::detail::precondition_failed(msg); \
+    }                                                  \
+  } while (false)
 
 /**
  * @brief 実行時に必ず作動する前提条件チェック。
