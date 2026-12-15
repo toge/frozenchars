@@ -276,13 +276,16 @@ TEST_CASE("wildcard: unbalanced bracket stays literal") {
 TEST_CASE("wildcard: character class characters are not group syntax") {
   static_assert(wildcard_match<"*([a|b])">("xa"));
   static_assert(wildcard_match<"*([a|b])">("x|"));
-  static_assert(!wildcard_match<"([a|b])">("c"));
-  static_assert(!wildcard_match<"([a|b])">("[a"));
-  static_assert(!wildcard_match<"([a|b])">("b]"));
+  static_assert(!wildcard_match<"*([a|b])">("xc"));
+  static_assert(!wildcard_match<"*([a|b])">("xb]"));
   static_assert(wildcard_match<"*([)])">("x)"));
   static_assert(wildcard_match<"*([(])">("x("));
   static_assert(wildcard_match<"*([(]|a)">("xa"));
+  static_assert(wildcard_match<"*([(]|a)">("x("));
+  static_assert(!wildcard_match<"*([(]|a)">("xb"));
   static_assert(wildcard_match<"*([)]|a)">("xa"));
+  static_assert(wildcard_match<"*([)]|a)">("x)"));
+  static_assert(!wildcard_match<"*([)]|a)">("xb"));
   auto const r = wildcard_find<"([a|b])">("a");
   REQUIRE(r.has_value());
   REQUIRE(*r == "a");
