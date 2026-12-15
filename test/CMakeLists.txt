@@ -484,6 +484,13 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME frozen_format_extra_specifier
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_extra_specifier.cpp
+  EXPECTED_TEXT "frozen_format: unsupported format specifier"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
   NAME frozen_format_unmatched_brace2
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_unmatched_brace2.cpp
   EXPECTED_TEXT "frozen_format: unmatched '}' in format string"
