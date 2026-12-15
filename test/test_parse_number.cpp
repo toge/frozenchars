@@ -52,6 +52,20 @@ TEST_CASE("parse_number handles integer boundaries", "[parse_number]") {
           == std::numeric_limits<unsigned long long>::max());
 }
 
+TEST_CASE("parse_number rejects duplicate signs in floating point", "[parse_number]") {
+  auto constexpr plus_minus = "+-1.5"_fs;
+  auto const rd = parse_number<double>(plus_minus);
+  REQUIRE_FALSE(rd.has_value());
+  REQUIRE(rd.error() == std::errc::invalid_argument);
+  auto const rf = parse_number<float>(plus_minus);
+  REQUIRE_FALSE(rf.has_value());
+  REQUIRE(rf.error() == std::errc::invalid_argument);
+
+  auto constexpr c = parse_number<double>("+-1.5"_fs);
+  static_assert(!c.has_value());
+  static_assert(c.error() == std::errc::invalid_argument);
+}
+
 TEST_CASE("parse_number reports runtime errors via expected", "[parse_number]") {
   auto constexpr alpha = "abc"_fs;
   auto constexpr missing_hex = "0x"_fs;
