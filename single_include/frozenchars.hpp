@@ -15482,8 +15482,12 @@ auto ctre_search_all(auto&& text) noexcept {
  */
 // ---- begin frozenchars/frozen_format.hpp ----
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -15667,14 +15671,159 @@ constexpr auto trim_float_repr(std::array<char, N>& buf, size_t len) noexcept ->
   return new_len;
 }
 
+/**
+ * @brief double の正確な 10 進展開を保持する
+ *
+ * digits は先頭 0 なしの 10 進数字列、point は小数点より左の桁数
+ * （負の場合は小数点直後に -point 個の 0 が続く）。値は
+ * digits を整数とみなした値 * 10^(point - length) で表される。
+ */
+struct format_exact_decimal {
+  std::array<char, 1024> digits{};
+  size_t length = 0;
+  int point = 0;
+};
+
+/**
+ * @brief 固定長の符号なし多倍長整数（double の正確な 10 進展開用）
+ */
+struct format_big_uint {
+  static constexpr size_t LIMB_COUNT = 96; // double の展開に必要な 2547bit 以上
+  std::array<std::uint32_t, LIMB_COUNT> limbs{};
+
+  constexpr void set(std::uint64_t value) noexcept {
+    limbs[0] = static_cast<std::uint32_t>(value);
+    limbs[1] = static_cast<std::uint32_t>(value >> 32);
+  }
+
+  [[nodiscard]] constexpr auto is_zero() const noexcept -> bool {
+    for (auto const limb : limbs) {
+      if (limb != 0)
+        return false;
+    }
+    return true;
+  }
+
+  constexpr auto mul_small(std::uint32_t factor) noexcept -> void {
+    if (factor == 1)
+      return;
+    std::uint64_t carry = 0;
+    for (auto& limb : limbs) {
+      auto const cur = static_cast<std::uint64_t>(limb) * factor + carry;
+      limb = static_cast<std::uint32_t>(cur);
+      carry = cur >> 32;
+    }
+  }
+
+  constexpr auto shl_bits(int shift) noexcept -> void {
+    auto const words = static_cast<size_t>(shift) / 32;
+    auto const bits = static_cast<unsigned>(shift % 32);
+    std::array<std::uint32_t, LIMB_COUNT> out{};
+    for (size_t i = 0; i < LIMB_COUNT; ++i) {
+      auto const value = limbs[i];
+      if (value == 0)
+        continue;
+      auto const dest = i + words;
+      if (dest >= LIMB_COUNT)
+        continue;
+      out[dest] |= static_cast<std::uint32_t>(static_cast<std::uint64_t>(value) << bits);
+      if (bits != 0 && dest + 1 < LIMB_COUNT) {
+        out[dest + 1] |= value >> (32 - bits);
+      }
+    }
+    limbs = out;
+  }
+
+  constexpr auto div_small(std::uint32_t divisor) noexcept -> std::uint32_t {
+    std::uint64_t rem = 0;
+    for (size_t i = LIMB_COUNT; i-- > 0;) {
+      auto const cur = (rem << 32) | limbs[i];
+      limbs[i] = static_cast<std::uint32_t>(cur / divisor);
+      rem = cur % divisor;
+    }
+    return static_cast<std::uint32_t>(rem);
+  }
+};
+
+/**
+ * @brief 多倍長整数を 10 進数字列へ変換する
+ */
+constexpr auto format_big_uint_to_decimal(format_big_uint value, format_exact_decimal& out) noexcept -> void {
+  std::array<char, 1024> reversed{};
+  size_t reversed_len = 0;
+  while (!value.is_zero()) {
+    auto rem = value.div_small(1'000'000'000u);
+    if (value.is_zero()) {
+      while (rem > 0) {
+        reversed[reversed_len++] = static_cast<char>('0' + rem % 10);
+        rem /= 10;
+      }
+    } else {
+      for (int i = 0; i < 9; ++i) {
+        reversed[reversed_len++] = static_cast<char>('0' + rem % 10);
+        rem /= 10;
+      }
+    }
+  }
+  out.length = reversed_len;
+  for (size_t i = 0; i < reversed_len; ++i) {
+    out.digits[i] = reversed[reversed_len - 1 - i];
+  }
+}
+
+/**
+ * @brief 非負有限 double の正確な 10 進展開を求める
+ */
+constexpr auto make_exact_decimal(double value) noexcept -> format_exact_decimal {
+  auto const bits = std::bit_cast<std::uint64_t>(value);
+  auto const exp_bits = static_cast<int>((bits >> 52) & 0x7FF);
+  auto mantissa = bits & ((std::uint64_t{1} << 52) - 1);
+  auto exponent = 0;
+  if (exp_bits == 0) {
+    exponent = -1074;
+  } else {
+    mantissa |= std::uint64_t{1} << 52;
+    exponent = exp_bits - 1023 - 52;
+  }
+
+  format_exact_decimal out{};
+  if (mantissa == 0) {
+    out.digits[0] = '0';
+    out.length = 1;
+    out.point = 1;
+    return out;
+  }
+
+  format_big_uint big;
+  big.set(mantissa);
+  if (exponent >= 0) {
+    big.shl_bits(exponent);
+    format_big_uint_to_decimal(big, out);
+    out.point = static_cast<int>(out.length);
+  } else {
+    auto const k = static_cast<size_t>(-exponent);
+    // M / 2^k = (M * 5^k) / 10^k として正確な有限小数を生成する
+    auto const rem = k % 13;
+    std::uint32_t small_factor = 1;
+    for (size_t i = 0; i < rem; ++i)
+      small_factor *= 5u;
+    big.mul_small(small_factor);
+    for (size_t i = 0; i < k / 13; ++i)
+      big.mul_small(1'220'703'125u); // 5^13
+    format_big_uint_to_decimal(big, out);
+    out.point = static_cast<int>(out.length) - static_cast<int>(k);
+  }
+  return out;
+}
+
 template <typename Buf>
 constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int precision) noexcept -> size_t;
 
 /**
  * @brief 浮動小数点数を固定小数点形式でバッファに書き込む
  *
- * 小数部は最近接偶数丸め（std::format と同じ）。long long で正確に表せない
- * 巨大値は科学計数法へフォールバックする。
+ * 小数部は入力 double の正確な 10 進値に対する最近接偶数丸め（std::format と同じ）。
+ * long long で正確に表せない巨大値は科学計数法へフォールバックする。
  */
 template <typename Buf>
 constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precision) noexcept -> size_t {
@@ -15705,39 +15854,95 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
     return written + format_float_scientific(buf, pos + written, value, precision);
   }
 
-  auto const p = std::min(std::max(precision, 0), 18);
-  auto scale = 1LL;
-  for (int k = 0; k < p; ++k)
-    scale *= 10;
-  auto integral = static_cast<long long>(value);
-  auto frac_scaled = (value - static_cast<double>(integral)) * static_cast<double>(scale);
-  auto frac = static_cast<long long>(frac_scaled);
-  auto const rem = frac_scaled - static_cast<double>(frac);
-  auto const parity = (p > 0 ? frac : integral) & 1;
-  if (rem > 0.5 || (rem == 0.5 && parity != 0))
-    ++frac;
-  if (frac >= scale) {
-    frac -= scale;
-    ++integral;
+  auto const p = std::max(precision, 0);
+  auto const dec = make_exact_decimal(value);
+  auto const quotient_digits = dec.point + p;
+
+  std::array<char, 1024> rounded{};
+  size_t rounded_len = 0;
+  if (quotient_digits < 0) {
+    rounded[0] = '0';
+    rounded_len = 1;
+  } else if (quotient_digits == 0) {
+    // 0.digits... の最初の桁だけを見て 0 または 1 に丸める
+    auto const first = dec.digits[0];
+    auto round_up = first > '5';
+    if (first == '5') {
+      for (size_t i = 1; i < dec.length; ++i) {
+        if (dec.digits[i] != '0') {
+          round_up = true;
+          break;
+        }
+      }
+    }
+    rounded[0] = round_up ? '1' : '0';
+    rounded_len = 1;
+  } else if (static_cast<size_t>(quotient_digits) <= dec.length) {
+    auto const keep = static_cast<size_t>(quotient_digits);
+    for (size_t i = 0; i < keep; ++i)
+      rounded[i] = dec.digits[i];
+    rounded_len = keep;
+    if (keep < dec.length) {
+      auto const next = dec.digits[keep];
+      auto round_up = next > '5';
+      if (next == '5') {
+        auto nonzero_tail = false;
+        for (size_t i = keep + 1; i < dec.length; ++i) {
+          if (dec.digits[i] != '0') {
+            nonzero_tail = true;
+            break;
+          }
+        }
+        if (nonzero_tail || ((rounded[keep - 1] - '0') & 1) != 0)
+          round_up = true;
+      }
+      if (round_up) {
+        size_t idx = rounded_len;
+        auto carry = true;
+        while (idx > 0 && carry) {
+          --idx;
+          if (rounded[idx] < '9') {
+            rounded[idx] = static_cast<char>(rounded[idx] + 1);
+            carry = false;
+          } else {
+            rounded[idx] = '0';
+          }
+        }
+        if (carry) {
+          for (size_t i = rounded_len; i > 0; --i)
+            rounded[i] = rounded[i - 1];
+          rounded[0] = '1';
+          ++rounded_len;
+        }
+      }
+    }
   }
 
-  auto [int_data, int_len] = to_dec_chars(integral);
-  for (auto j = 0uz; j < int_len; ++j) {
-    buf[pos + written] = int_data[j];
-    ++written;
-  }
+  auto const digit_count = (quotient_digits > 0 && static_cast<size_t>(quotient_digits) > dec.length) ? static_cast<size_t>(quotient_digits) : rounded_len;
+  auto const digit_at = [&](size_t index) noexcept -> char {
+    if (quotient_digits > 0 && static_cast<size_t>(quotient_digits) > dec.length) {
+      return index < dec.length ? dec.digits[index] : '0';
+    }
+    return rounded[index];
+  };
 
-  if (precision > 0) {
-    buf[pos + written] = '.'; ++written;
-    for (int d = p - 1; d >= 0; --d) {
-      buf[pos + written + static_cast<size_t>(d)] = static_cast<char>('0' + frac % 10);
-      frac /= 10;
-    }
-    written += static_cast<size_t>(p);
-    for (int d = p; d < precision; ++d) {
-      buf[pos + written] = '0';
-      ++written;
-    }
+  if (p == 0) {
+    for (size_t i = 0; i < digit_count; ++i)
+      buf[pos + written++] = digit_at(i);
+  } else if (digit_count <= static_cast<size_t>(p)) {
+    buf[pos + written++] = '0';
+    buf[pos + written++] = '.';
+    for (size_t i = 0; i < static_cast<size_t>(p) - digit_count; ++i)
+      buf[pos + written++] = '0';
+    for (size_t i = 0; i < digit_count; ++i)
+      buf[pos + written++] = digit_at(i);
+  } else {
+    auto const int_len = digit_count - static_cast<size_t>(p);
+    for (size_t i = 0; i < int_len; ++i)
+      buf[pos + written++] = digit_at(i);
+    buf[pos + written++] = '.';
+    for (size_t i = int_len; i < digit_count; ++i)
+      buf[pos + written++] = digit_at(i);
   }
   return written;
 }
@@ -15745,7 +15950,8 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
 /**
  * @brief 浮動小数点数を科学計数法(例:1.2e+03)でバッファに書き込む
  *
- * 仮数部は最近接偶数丸め。繰り上がりで 9.99 -> 1.00e+01 のように指数が増える。
+ * 仮数部は入力 double の正確な 10 進値に対する最近接偶数丸め。
+ * 繰り上がりで 9.99 -> 1.00e+01 のように指数が増える。
  */
 template <typename Buf>
 constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int precision) noexcept -> size_t {
@@ -15771,51 +15977,67 @@ constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int p
     value = -value;
   }
 
-  int exponent = 0;
-  if (value != 0.0) {
-    while (value >= 10.0) {
-      value /= 10.0;
-      ++exponent;
-    }
-    while (value < 1.0) {
-      value *= 10.0;
-      --exponent;
+  auto const p = std::max(precision, 0);
+  auto const sig_digits = static_cast<size_t>(p) + 1;
+  auto const dec = make_exact_decimal(value);
+  std::array<char, 1024> rounded{};
+  size_t stored = 0;
+  auto exponent = 0;
+  auto const is_zero = dec.length == 1 && dec.digits[0] == '0';
+  if (is_zero) {
+    rounded[0] = '0';
+    stored = 1;
+  } else {
+    exponent = dec.point - 1;
+    if (sig_digits < dec.length) {
+      for (size_t i = 0; i < sig_digits; ++i)
+        rounded[i] = dec.digits[i];
+      stored = sig_digits;
+      auto const next = dec.digits[sig_digits];
+      auto round_up = next > '5';
+      if (next == '5') {
+        auto nonzero_tail = false;
+        for (size_t i = sig_digits + 1; i < dec.length; ++i) {
+          if (dec.digits[i] != '0') {
+            nonzero_tail = true;
+            break;
+          }
+        }
+        if (nonzero_tail || ((rounded[sig_digits - 1] - '0') & 1) != 0)
+          round_up = true;
+      }
+      if (round_up) {
+        size_t idx = stored;
+        auto carry = true;
+        while (idx > 0 && carry) {
+          --idx;
+          if (rounded[idx] < '9') {
+            rounded[idx] = static_cast<char>(rounded[idx] + 1);
+            carry = false;
+          } else {
+            rounded[idx] = '0';
+          }
+        }
+        if (carry) {
+          rounded[0] = '1';
+          for (size_t i = 1; i < sig_digits; ++i)
+            rounded[i] = '0';
+          ++exponent;
+        }
+      }
+    } else {
+      for (size_t i = 0; i < dec.length; ++i)
+        rounded[i] = dec.digits[i];
+      stored = dec.length;
     }
   }
 
-  auto const p = std::min(std::max(precision, 0), 18);
-  auto scale = 1LL;
-  for (int k = 0; k < p; ++k)
-    scale *= 10;
-  auto first = static_cast<int>(value);
-  auto frac_scaled = (value - static_cast<double>(first)) * static_cast<double>(scale);
-  auto frac = static_cast<long long>(frac_scaled);
-  auto const rem = frac_scaled - static_cast<double>(frac);
-  auto const parity = (p > 0 ? frac : first) & 1;
-  if (rem > 0.5 || (rem == 0.5 && parity != 0))
-    ++frac;
-  if (frac >= scale) {
-    frac -= scale;
-    ++first;
-    if (first >= 10) {
-      first = 1;
-      ++exponent;
-    }
-  }
-
-  buf[pos + written] = static_cast<char>('0' + first);
-  ++written;
-  if (precision > 0) {
-    buf[pos + written] = '.'; ++written;
-    for (int d = p - 1; d >= 0; --d) {
-      buf[pos + written + static_cast<size_t>(d)] = static_cast<char>('0' + frac % 10);
-      frac /= 10;
-    }
-    written += static_cast<size_t>(p);
-    for (int d = p; d < precision; ++d) {
-      buf[pos + written] = '0';
-      ++written;
-    }
+  auto const digit_at = [&](size_t index) noexcept -> char { return index < stored ? rounded[index] : '0'; };
+  buf[pos + written++] = digit_at(0);
+  if (p > 0) {
+    buf[pos + written++] = '.';
+    for (size_t i = 1; i < sig_digits; ++i)
+      buf[pos + written++] = digit_at(i);
   }
 
   buf[pos + written] = 'e'; ++written;

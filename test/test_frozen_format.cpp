@@ -241,6 +241,14 @@ TEST_CASE("frozen_format Capacity", "[frozen_format]") {
   }
 }
 
+TEST_CASE("frozen_format float rounding matches exact double value", "[frozen_format]") {
+  // 最近接偶数丸めを倍精度の乗算結果ではなく入力 double の正確な 10 進値で判定する
+  REQUIRE(frozen_format<"{:.2f}"_fs>(0.005).sv() == "0.01");
+  REQUIRE(frozen_format<"{:.2f}"_fs>(0.015).sv() == "0.01");
+  REQUIRE(frozen_format<"{:.17g}"_fs>(0.1).sv() == "0.10000000000000001");
+  REQUIRE(frozen_format<"{:.20f}"_fs>(0.1).sv() == "0.10000000000000000555");
+}
+
 TEST_CASE("frozen_format supports float precision beyond the legacy 128 byte work buffer", "[frozen_format]") {
   // 作業バッファは書式文字列の精度に追従する（旧実装は char[128] 固定で
   // {:.124}f を超える精度でバッファ外へ書き込んでいた）
