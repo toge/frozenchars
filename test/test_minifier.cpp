@@ -218,6 +218,11 @@ TEST_CASE("minify_html - 基本", "[minifier]")
   REQUIRE(html.sv() == "<div class=x><span> hi </span></div>");
 }
 
+TEST_CASE("minify_html - HTML コメント除去で空白を挿入しない", "[minifier]") {
+  static_assert(minify_html("a<!-- x -->b"_fs).sv() == "ab");
+  static_assert(minify_html("<span>a</span><!--x--><span>b</span>"_fs).sv() == "<span>a</span><span>b</span>");
+}
+
 TEST_CASE("minify_html - 複数要素", "[minifier]")
 {
   auto constexpr html2 = minify_html(
