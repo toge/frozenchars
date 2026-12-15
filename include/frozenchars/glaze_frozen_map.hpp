@@ -6,6 +6,7 @@
 #if FROZENCHARS_HAS_GLAZE
 #include <glaze/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -164,6 +165,8 @@ template <std::size_t Capacity>
  */
 template <typename T, frozenchars::FrozenString... Keys>
 struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
+  static constexpr std::size_t max_key_length = std::max({std::size_t{1}, Keys.length...});
+
   template <auto Opts>
   static auto op(frozenchars::frozen_map<T, Keys...>& value,
                  is_context auto&& ctx,
@@ -213,24 +216,27 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
         return;
       }
       // エスケープを含むキーのみ解除したうえで凍結キーと突き合わせる
-      auto unescaped = std::array<char, 512>{};
-      auto key = std::optional<std::string_view>{raw_key};
+      auto handle_key = [&](std::string_view key) {
+        if (auto const slot = value.get(key); slot) {
+          parse<JSON>::op<Opts>(slot->get(), ctx, it, end);
+        } else {
+          skip_value<JSON>::op<Opts>(ctx, it, end);
+        }
+      };
       if (raw_key.find('\\') != std::string_view::npos) {
+        auto unescaped = std::array<char, max_key_length>{};
         auto const decoded = unescape_json_key(raw_key, unescaped);
         if (decoded.status == unescape_json_key_status::invalid_escape) {
           ctx.error = error_code::syntax_error;
           return;
         }
         if (decoded.status == unescape_json_key_status::ok) {
-          key = decoded.value;
+          handle_key(decoded.value);
         } else {
-          key = std::nullopt;
+          skip_value<JSON>::op<Opts>(ctx, it, end);
         }
-      }
-      if (auto const slot = key ? value.get(*key) : std::nullopt; slot) {
-        parse<JSON>::op<Opts>(slot->get(), ctx, it, end);
       } else {
-        skip_value<JSON>::op<Opts>(ctx, it, end);
+        handle_key(raw_key);
       }
       if (ctx.error != error_code::none) {
         return;
