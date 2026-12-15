@@ -2371,11 +2371,11 @@ constexpr auto dt2 = parse_iso_datetime<"2026-07-04T14:30:00+09:00"_fs>();
 constexpr auto d2 = parse_date_macro<"Jul  4 2026"_fs>();
 // d2 == year{2026}/7/4
 
-// コンパイルタイムスタンプ
+// コンパイルタイムスタンプ（翻訳環境のローカル時刻）
 constexpr auto ts = compilation_timestamp();
 // ts >= 現在時刻（ビルド時）
 constexpr auto ts_jst = compilation_timestamp(minutes{540});
-// ts_jst == ts - minutes{540} （JST → UTC 補正）
+// 翻訳環境が JST の場合: ts_jst == ts - minutes{540} （JST → UTC 補正）
 ```
 
 ランタイムオーバーロードも同様に使えます（`static_assert` のかわりに条件分岐でエラーを検出）。
@@ -2416,8 +2416,9 @@ constexpr auto parsed = parse_iso_date(formatted);
 static_assert(parsed == ymd);
 ```
 
-> ⚠ `compilation_timestamp()` は `__DATE__` / `__TIME__` マクロに依存するため、日単位の精度です。
-> 秒精度のタイムスタンプが必要な場合は `parse_iso_datetime` で明示的に文字列を渡してください。
+> ⚠ `compilation_timestamp()` は `__DATE__` / `__TIME__` マクロ（翻訳環境のローカル時刻）に依存するため、
+> UTC ではありません。UTC が必要な場合はローカルオフセットを `compilation_timestamp(offset)` に渡してください。
+> また日単位の精度です。秒精度のタイムスタンプが必要な場合は `parse_iso_datetime` で明示的に文字列を渡してください。
 
 ## `log`（コンパイル時ログ）
 
@@ -2472,7 +2473,7 @@ consteval auto make_level_log() {
 ### ビルド時タイムスタンプ
 
 `WithTimestamp = true` にすると、各行の先頭にビルド時刻のプレフィクス
-`[YYYY-MM-DDTHH:MM:SSZ] ` が付きます（`__DATE__` / `__TIME__` 由来）。
+`[YYYY-MM-DDTHH:MM:SS] ` が付きます（`__DATE__` / `__TIME__` 由来の翻訳環境ローカル時刻）。
 
 ```cpp
 consteval auto make_ts_log() {
@@ -2480,7 +2481,7 @@ consteval auto make_ts_log() {
   log.log("hello");
   return log;
 }
-// 例: "[2026-08-14T01:54:24Z] hello\n"
+// 例: "[2026-08-14T01:54:24] hello\n"
 ```
 
 ### dump（コンパイラ診断への出力）

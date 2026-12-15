@@ -224,7 +224,10 @@ template <size_t N>
 /**
  * @brief コンパイル時の __DATE__ と __TIME__ を組み合わせて、ビルド日時を std::chrono::sys_seconds として取得する。
  *
- * @return std::chrono::sys_seconds コンパイル日時（UTC）
+ * @details __DATE__ / __TIME__ は翻訳環境のローカル時刻であり UTC ではない。
+ * UTC が必要な場合は、呼び出し側でローカルオフセットを差し引くこと。
+ *
+ * @return std::chrono::sys_seconds コンパイル日時（翻訳環境のローカル時刻）
  */
 [[nodiscard]] consteval auto compilation_timestamp() noexcept -> std::chrono::sys_seconds {
   auto const date = detail::parse_ymd_macro(__DATE__, 11);
@@ -233,10 +236,10 @@ template <size_t N>
 }
 
 /**
- * @brief コンパイル時の __DATE__ と __TIME__ から、指定されたタイムゾーンオフセットを適用した日時を取得する。
+ * @brief コンパイル時のローカル日時から、指定されたローカルオフセットを差し引いた日時を取得する。
  *
- * @param offset UTC からのオフセット（分単位）
- * @return std::chrono::sys_seconds コンパイル日時から offset を差し引いたUTC日時
+ * @param offset ローカル時刻の UTC からのオフセット（分単位。例: JST なら 540）
+ * @return std::chrono::sys_seconds コンパイル日時から offset を差し引いた日時
  */
 [[nodiscard]] consteval auto compilation_timestamp(std::chrono::minutes offset) noexcept -> std::chrono::sys_seconds {
   return compilation_timestamp() - offset;
