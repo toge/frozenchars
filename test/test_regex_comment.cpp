@@ -39,6 +39,9 @@ TEST_CASE("remove_regex_comment handles leading ] and POSIX classes") {
   static_assert(remove_regex_comment("[[:] # comment"_fs).sv() == "[[:]");
   static_assert(remove_regex_comment("[[:a] # comment"_fs).sv() == "[[:a]");
   static_assert(remove_regex_comment("[[:a] [[:digit:]]"_fs).sv() == "[[:a][[:digit:]]");
+  static_assert(remove_regex_comment("[[.] [[.a.]]"_fs).sv() == "[[.][[.a.]]");
+  static_assert(remove_regex_comment("[[=] [[=a=]]"_fs).sv() == "[[=][[=a=]]");
+  static_assert(remove_regex_comment("[[.] # comment .]\n a"_fs).sv() == "[[.]a");
 }
 
 TEST_CASE("remove_regex_comment NTTP shrinks the normalized pattern") {

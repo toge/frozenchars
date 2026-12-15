@@ -7084,7 +7084,10 @@ auto constexpr remove_regex_comment(FrozenString<N> const& pattern) noexcept {
               close_end = k + 2;
               break;
             }
-            if (pattern.buffer[k] == ']' && !(kind != ':' && k == i + 2)) {
+            if (pattern.buffer[k] == ']') {
+              if (kind != ':' && k == i + 2 && k + 2 < pattern.length && pattern.buffer[k + 1] == kind && pattern.buffer[k + 2] == ']') {
+                close_end = k + 3;
+              }
               break;
             }
           }
