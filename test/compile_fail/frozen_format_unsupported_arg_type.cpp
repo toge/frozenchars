@@ -3,7 +3,7 @@
 struct Dummy {};
 
 int main() {
-  constexpr auto x = frozenchars::frozen_format<"{:s}">(Dummy{});
+  constexpr auto x = frozenchars::frozen_format<"{}">(Dummy{});
   (void)x;
   return 0;
 }

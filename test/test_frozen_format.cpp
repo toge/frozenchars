@@ -141,6 +141,7 @@ TEST_CASE("frozen_format float types", "[frozen_format]") {
     auto r = frozen_format<"{:F}"_fs>(1.5);
     REQUIRE(r.sv() == "1.500000");
     REQUIRE(frozen_format<"{:F}"_fs>(std::numeric_limits<double>::infinity()).sv() == "INF");
+    REQUIRE(frozen_format<"{:F}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-INF");
     REQUIRE(frozen_format<"{:F}"_fs>(std::numeric_limits<double>::quiet_NaN()).sv() == "NAN");
     REQUIRE(frozen_format<"{:F}"_fs>(1e19).sv() == "1.000000E+19");
   }
@@ -151,6 +152,9 @@ TEST_CASE("frozen_format float types", "[frozen_format]") {
   SECTION("scientific uppercase") {
     auto r = frozen_format<"{:E}"_fs>(1.5);
     REQUIRE(r.sv() == "1.500000E+00");
+    REQUIRE(frozen_format<"{:E}"_fs>(std::numeric_limits<double>::infinity()).sv() == "INF");
+    REQUIRE(frozen_format<"{:E}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-INF");
+    REQUIRE(frozen_format<"{:E}"_fs>(std::numeric_limits<double>::quiet_NaN()).sv() == "NAN");
   }
 }
 
@@ -191,6 +195,15 @@ TEST_CASE("frozen_format float rounding", "[frozen_format]") {
     REQUIRE(frozen_format<"{}"_fs>(std::numeric_limits<double>::infinity()).sv() == "inf");
     REQUIRE(frozen_format<"{:.2f}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-inf");
   }
+}
+
+TEST_CASE("frozen_format general uppercase non-finite values", "[frozen_format]") {
+  REQUIRE(frozen_format<"{:G}"_fs>(std::numeric_limits<double>::infinity()).sv() == "INF");
+  REQUIRE(frozen_format<"{:G}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-INF");
+  REQUIRE(frozen_format<"{:G}"_fs>(std::numeric_limits<double>::quiet_NaN()).sv() == "NAN");
+  REQUIRE(frozen_format<"{:.3G}"_fs>(std::numeric_limits<double>::infinity()).sv() == "INF");
+  REQUIRE(frozen_format<"{:.3G}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "-INF");
+  REQUIRE(frozen_format<"{:.3G}"_fs>(std::numeric_limits<double>::quiet_NaN()).sv() == "NAN");
 }
 
 TEST_CASE("frozen_format general format with explicit precision", "[frozen_format]") {

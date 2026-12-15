@@ -15993,18 +15993,18 @@ constexpr auto write_sign(Buf& buf, size_t pos, bool is_negative, char sign_mode
 template <size_t WorkSize, typename Buf, typename T>
 constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec const& spec, size_t max_pos) -> size_t {
   auto start = pos;
-  auto const type = spec.type;
+  auto const spec_type = spec.type;
   auto type_ok = false;
   if constexpr (std::same_as<std::remove_cvref_t<T>, bool>) {
-    type_ok = type == '\0' || type == 's';
+    type_ok = spec_type == '\0' || spec_type == 's';
   } else if constexpr (std::same_as<std::remove_cvref_t<T>, char>) {
-    type_ok = type == '\0' || type == 'c';
+    type_ok = spec_type == '\0' || spec_type == 'c';
   } else if constexpr (Integral<T>) {
-    type_ok = type == '\0' || type == 'd' || type == 'x' || type == 'X' || type == 'o' || type == 'b' || type == 'B';
+    type_ok = spec_type == '\0' || spec_type == 'd' || spec_type == 'x' || spec_type == 'X' || spec_type == 'o' || spec_type == 'b' || spec_type == 'B';
   } else if constexpr (FloatingPoint<T>) {
-    type_ok = type == '\0' || type == 'f' || type == 'F' || type == 'e' || type == 'E' || type == 'g' || type == 'G';
+    type_ok = spec_type == '\0' || spec_type == 'f' || spec_type == 'F' || spec_type == 'e' || spec_type == 'E' || spec_type == 'g' || spec_type == 'G';
   } else if constexpr (requires { arg.sv(); } || requires { std::string_view(arg); }) {
-    type_ok = type == '\0' || type == 's' || type == 'c';
+    type_ok = spec_type == '\0' || spec_type == 's' || spec_type == 'c';
   } else {
     type_ok = false;
   }
