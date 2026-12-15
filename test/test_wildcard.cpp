@@ -277,6 +277,7 @@ TEST_CASE("wildcard: character class characters are not group syntax") {
   static_assert(wildcard_match<"*([a|b])">("xa"));
   static_assert(wildcard_match<"*([a|b])">("x|"));
   static_assert(wildcard_match<"*([)])">("x)"));
+  static_assert(wildcard_match<"*([(])">("x("));
   auto const r = wildcard_find<"([a|b])">("a");
   REQUIRE(r.has_value());
   REQUIRE(*r == "a");
