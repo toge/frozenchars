@@ -45,6 +45,7 @@ export VCPKG_TARGET_TRIPLET
 
 cmake -B "$BUILD_DIR" \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+    -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET" \
     -DVCPKG_OVERLAY_TRIPLETS="$SCRIPT_DIR/triplets" \
     -DCMAKE_BUILD_TYPE=Release \
     -S "$SCRIPT_DIR"
