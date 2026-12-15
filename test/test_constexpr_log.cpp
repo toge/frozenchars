@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <concepts>
 #include <string_view>
 
 #include "frozenchars/log.hpp"
@@ -88,6 +89,7 @@ consteval auto make_ts_log() {
 
 constexpr auto g_ts_log = make_ts_log();
 
+static_assert(std::same_as<decltype(build_timestamp()), FrozenString<21>>, "build_timestamp: return type stays FrozenString<21>");
 static_assert(build_timestamp().length == 19, "build_timestamp: no UTC suffix");
 static_assert(build_timestamp().sv().find('Z') == std::string_view::npos, "build_timestamp: local time must not have Z");
 

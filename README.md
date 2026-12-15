@@ -2417,7 +2417,8 @@ static_assert(parsed == ymd);
 ```
 
 > ⚠ `compilation_timestamp()` は `__DATE__` / `__TIME__` マクロ（翻訳環境のローカル時刻）に依存するため、
-> UTC ではありません。UTC が必要な場合はローカルオフセットを `compilation_timestamp(offset)` に渡してください。
+> UTC ではありません。`sys_seconds` 型で返しますが、値は UTC の時刻点ではなく naive local datetime として格納されます。
+> UTC が必要な場合はローカルオフセットを `compilation_timestamp(offset)` に渡してください。
 > また日単位の精度です。秒精度のタイムスタンプが必要な場合は `parse_iso_datetime` で明示的に文字列を渡してください。
 
 ## `log`（コンパイル時ログ）

@@ -227,7 +227,8 @@ template <size_t N>
  * @details __DATE__ / __TIME__ は翻訳環境のローカル時刻であり UTC ではない。
  * UTC が必要な場合は、呼び出し側でローカルオフセットを差し引くこと。
  *
- * @return std::chrono::sys_seconds コンパイル日時（翻訳環境のローカル時刻）
+ * @return std::chrono::sys_seconds 翻訳環境のローカル時刻を naive local datetime として
+ *         sys_seconds に格納した値（UTC の時刻点ではない）
  */
 [[nodiscard]] consteval auto compilation_timestamp() noexcept -> std::chrono::sys_seconds {
   auto const date = detail::parse_ymd_macro(__DATE__, 11);
@@ -274,13 +275,15 @@ template <size_t N>
   return result;
 }
 
+namespace detail {
+
 /**
- * @brief std::chrono::sys_seconds を ISO 8601 日時文字列 "YYYY-MM-DDTHH:MM:SSZ" に変換する。
+ * @brief sys_seconds を ISO 8601 日時文字列へ変換する内部実装
  *
- * @param tp 変換対象のUTC日時
- * @return FrozenString<21> 変換後の ISO 8601 日時文字列（末尾に '\0' を含む、UTC）
+ * @tparam WithZ 末尾に UTC の 'Z' を付けるか
  */
-[[nodiscard]] constexpr auto format_iso_datetime(std::chrono::sys_seconds tp) noexcept -> FrozenString<21> {
+template <bool WithZ>
+[[nodiscard]] constexpr auto format_iso_datetime_impl(std::chrono::sys_seconds tp) noexcept -> FrozenString<21> {
   using namespace std::chrono;
   auto const dd = floor<days>(tp);
   auto const ymd = year_month_day{dd};
@@ -318,9 +321,26 @@ template <size_t N>
   result.buffer[16] = ':';
   result.buffer[17] = sb[0];
   result.buffer[18] = sb[1];
-  result.buffer[19] = 'Z';
-  result.length = 20;
+  if constexpr (WithZ) {
+    result.buffer[19] = 'Z';
+    result.length = 20;
+  } else {
+    result.buffer[19] = '\0';
+    result.length = 19;
+  }
   return result;
+}
+
+} // namespace detail
+
+/**
+ * @brief std::chrono::sys_seconds を ISO 8601 日時文字列 "YYYY-MM-DDTHH:MM:SSZ" に変換する。
+ *
+ * @param tp 変換対象のUTC日時
+ * @return FrozenString<21> 変換後の ISO 8601 日時文字列（末尾に '\0' を含む、UTC）
+ */
+[[nodiscard]] constexpr auto format_iso_datetime(std::chrono::sys_seconds tp) noexcept -> FrozenString<21> {
+  return detail::format_iso_datetime_impl<true>(tp);
 }
 
 } // namespace frozenchars

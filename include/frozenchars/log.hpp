@@ -32,20 +32,13 @@ enum class log_level : int {
  * 下層の parse_ymd_macro / parse_hms / format_iso_datetime は全て constexpr のため、
  * consteval 制約なしの完全 constexpr として実装できる（ランタイムでも同じビルド時刻が取得できる）。
  *
- * @return FrozenString<20> ビルド時刻のローカル日時文字列（末尾に '\0' を含む）
+ * @return FrozenString<21> ビルド時刻のローカル日時文字列（length は 19、末尾に '\0' を含む）
  */
-[[nodiscard]] constexpr auto build_timestamp() noexcept -> FrozenString<20> {
+[[nodiscard]] constexpr auto build_timestamp() noexcept -> FrozenString<21> {
   using namespace std::chrono;
   auto const date = detail::parse_ymd_macro(__DATE__, 11);
   auto const time = detail::parse_hms(__TIME__, 8);
-  auto const formatted = format_iso_datetime(sys_days{date} + time);
-  auto result = FrozenString<20>{};
-  for (size_t i = 0; i < 19; ++i) {
-    result.buffer[i] = formatted.buffer[i];
-  }
-  result.buffer[19] = '\0';
-  result.length = 19;
-  return result;
+  return detail::format_iso_datetime_impl<false>(sys_days{date} + time);
 }
 
 /**
