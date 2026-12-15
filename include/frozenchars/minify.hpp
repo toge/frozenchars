@@ -1323,8 +1323,31 @@ template <size_t N>
       skip_leading_spaces = false;
     }
 
-    auto const starts_quoted_scalar = [&](size_t j) noexcept {
+    auto const block_indicators_only = [&](size_t end) noexcept {
+      auto p = content_start;
+      while (p < end) {
+        if (str.buffer[p] == ' ' || str.buffer[p] == '\t') {
+          ++p;
+          continue;
+        }
+        auto const token_start = p;
+        while (p < end && str.buffer[p] != ' ' && str.buffer[p] != '\t') {
+          ++p;
+        }
+        auto const len = p - token_start;
+        auto const first = str.buffer[token_start];
+        auto const is_single = len == 1 && (first == '-' || first == '?');
+        auto const is_doc = len == 3 && (first == '-' || first == '.') && str.buffer[token_start + 1] == first && str.buffer[token_start + 2] == first;
+        if (!is_single && !is_doc) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    auto const at_node_start = [&](size_t j) noexcept {
       auto pos = j;
+      auto token_j = j;
       while (true) {
         while (pos > content_start && (str.buffer[pos - 1] == ' ' || str.buffer[pos - 1] == '\t')) {
           --pos;
@@ -1332,9 +1355,9 @@ template <size_t N>
         if (pos == content_start) {
           return true;
         }
-        auto const has_space = pos < j;
+        auto const has_space = pos < token_j;
         auto const prev = str.buffer[pos - 1];
-        if (prev == '[' || prev == '{') {
+        if ((prev == '[' || prev == '{') && flow_depth > 0) {
           return true;
         }
         if (prev == ':' && (has_space || flow_depth > 0)) {
@@ -1343,26 +1366,20 @@ template <size_t N>
         if (prev == ',' && flow_depth > 0) {
           return true;
         }
-        if ((prev == '-' || prev == '?') && has_space) {
-          auto only_indent = true;
-          for (auto p = content_start; p < pos - 1; ++p) {
-            auto const ch = str.buffer[p];
-            if (ch != ' ' && ch != '\t' && !(prev == '-' && ch == '-')) {
-              only_indent = false;
-              break;
-            }
-          }
-          if (only_indent) {
-            return true;
-          }
+        if ((prev == '-' || prev == '?') && has_space && block_indicators_only(pos)) {
+          return true;
         }
         auto token_start = pos;
-        while (token_start > content_start && str.buffer[token_start - 1] != ' ' && str.buffer[token_start - 1] != '\t') {
+        while (token_start > content_start) {
+          auto const ch = str.buffer[token_start - 1];
+          if (ch == ' ' || ch == '\t' || ch == '[' || ch == '{' || ch == ',' || (ch == ':' && flow_depth > 0)) {
+            break;
+          }
           --token_start;
         }
         auto const first = str.buffer[token_start];
-        if (first == '!' || first == '&') {
-          j = token_start;
+        if (has_space && (first == '!' || first == '&')) {
+          token_j = token_start;
           pos = token_start;
           continue;
         }
@@ -1397,14 +1414,14 @@ template <size_t N>
           }
         }
       } else {
-        if (c == '[' || c == '{') {
+        if ((c == '[' || c == '{') && (flow_depth > 0 || at_node_start(j))) {
           ++flow_depth;
         } else if ((c == ']' || c == '}') && flow_depth > 0) {
           --flow_depth;
         }
-        if (c == '"' && starts_quoted_scalar(j)) {
+        if (c == '"' && at_node_start(j)) {
           in_double = true;
-        } else if (c == '\'' && starts_quoted_scalar(j)) {
+        } else if (c == '\'' && at_node_start(j)) {
           in_single = true;
         }
       }

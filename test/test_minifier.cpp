@@ -1220,6 +1220,28 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(plain_question_quote.sv() == "q: really? \"yes\nnext: 1\n");
   auto constexpr plain_colon_quote = minify_yaml("ratio: 1:\"2\n# comment\nnext: 1\n"_fs);
   REQUIRE(plain_colon_quote.sv() == "ratio: 1:\"2\nnext: 1\n");
+  auto constexpr flow_tagged = minify_yaml("[!!str \"a # not comment\"]"_fs);
+  REQUIRE(flow_tagged.sv() == "[!!str \"a # not comment\"]");
+  auto constexpr flow_anchored = minify_yaml("{&a \"k # not\": !t \"v # not\"}"_fs);
+  REQUIRE(flow_anchored.sv() == "{&a \"k # not\": !t \"v # not\"}");
+  auto constexpr flow_after_comma = minify_yaml("[1,!tag \"a # not comment\"]"_fs);
+  REQUIRE(flow_after_comma.sv() == "[1,!tag \"a # not comment\"]");
+  auto constexpr anchor_quote_in_name = minify_yaml("key: &a\"b\n# comment\nnext: 1\n"_fs);
+  REQUIRE(anchor_quote_in_name.sv() == "key: &a\"b\nnext: 1\n");
+  auto constexpr plain_bracket_quote = minify_yaml("msg: arr[\"key\n# comment\nnext: 1\n"_fs);
+  REQUIRE(plain_bracket_quote.sv() == "msg: arr[\"key\nnext: 1\n");
+  auto constexpr plain_bracket_regex = minify_yaml("regex: ^[a-z\nnote: hello, \"world\n# comment\nnext: 1\n"_fs);
+  REQUIRE(plain_bracket_regex.sv() == "regex: ^[a-z\nnote: hello, \"world\nnext: 1\n");
+  auto constexpr nested_block_indicators = minify_yaml("- ? \"a # not comment\"\n  : 1\n"_fs);
+  REQUIRE(nested_block_indicators.sv() == "- ? \"a # not comment\"\n  : 1\n");
+  auto constexpr nested_block_indicators2 = minify_yaml("? - \"a # not comment\"\n: 1\n"_fs);
+  REQUIRE(nested_block_indicators2.sv() == "? - \"a # not comment\"\n: 1\n");
+  auto constexpr flow_double = minify_yaml("[\"a # not\", \"b # not\"]"_fs);
+  REQUIRE(flow_double.sv() == "[\"a # not\", \"b # not\"]");
+  auto constexpr flow_map = minify_yaml("{\"k\":\"v # not\"}"_fs);
+  REQUIRE(flow_map.sv() == "{\"k\":\"v # not\"}");
+  auto constexpr flow_multiline = minify_yaml("[\"line1\n  line2 # not\", \"c\"]"_fs);
+  REQUIRE(flow_multiline.sv() == "[\"line1\n  line2 # not\", \"c\"]");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {
