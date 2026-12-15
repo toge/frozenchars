@@ -15306,6 +15306,17 @@ wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_e
         // 分岐内の '*' や入れ子の分岐は複数の終了位置を取り得るため、
         // 分岐が text[ti, e) に完全一致する e をすべて試してから後続を照合する。
         // ponytail: '*' を含む分岐は終了位置ごとに分岐を照合し直すため O(n^2)。遅い場合は分岐ごとのメモ化を追加する
+        auto best_pos = ti;
+        auto found = false;
+        auto best_nonempty = false;
+        auto const consider = [&](size_t pos) {
+          auto const nonempty = pos > ti;
+          if (!found || (nonempty && !best_nonempty) || (nonempty == best_nonempty && pos < best_pos)) {
+            best_pos = pos;
+            found = true;
+            best_nonempty = nonempty;
+          }
+        };
         for (auto branch = wildcard_plan<PAT>::first_branch[pi];
              branch != wildcard_plan<PAT>::NO_BRANCH;
              branch = wildcard_plan<PAT>::next_branch[branch]) {
@@ -15317,14 +15328,25 @@ wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_e
             if (!br.matched)
               continue;
             if (after_alt >= pi_end) {
-              if (partial || e == text.size())
+              if (partial) {
+                consider(e);
+              } else if (e == text.size()) {
                 return {true, e};
+              }
             } else {
               auto const rr = wildcard_match_impl<PAT>(text, e, after_alt, pi_end, partial, memo);
-              if (rr.matched) return rr;
+              if (rr.matched) {
+                if (partial) {
+                  consider(rr.pos);
+                } else {
+                  return rr;
+                }
+              }
             }
           }
         }
+        if (partial && found)
+          return {true, best_pos};
         return {false, ti};
       }
       // Not a valid alternative; fall through to literal match for '('

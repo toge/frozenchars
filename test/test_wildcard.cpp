@@ -444,6 +444,20 @@ TEST_CASE("wildcard_find_all: character sets") {
   REQUIRE(i == 3);
 }
 
+TEST_CASE("wildcard_find: shortest non-empty match with empty/ordered alternatives") {
+  auto const empty_first = wildcard_find<"(|a)">("a");
+  REQUIRE(empty_first.has_value());
+  REQUIRE(*empty_first == "a");
+
+  auto const star_empty = wildcard_find<"*(|a)">("a");
+  REQUIRE(star_empty.has_value());
+  REQUIRE(*star_empty == "a");
+
+  auto const longer_first = wildcard_find<"(ab|a)">("ab");
+  REQUIRE(longer_first.has_value());
+  REQUIRE(*longer_first == "a");
+}
+
 TEST_CASE("wildcard_find: leading star alternatives skip empty current-start match") {
   auto const r = wildcard_find<"*(a|)">(std::string_view{"ba"});
   REQUIRE(r.has_value());
