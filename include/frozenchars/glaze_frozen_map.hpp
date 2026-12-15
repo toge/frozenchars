@@ -164,6 +164,12 @@ template <std::size_t Capacity>
  */
 template <typename T, frozenchars::FrozenString... Keys>
 struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
+  static constexpr std::size_t max_key_length = []() consteval {
+    std::size_t max_len = 0;
+    ((max_len = Keys.length > max_len ? Keys.length : max_len), ...);
+    return max_len > 0 ? max_len : 1;
+  }();
+
   template <auto Opts>
   static auto op(frozenchars::frozen_map<T, Keys...>& value,
                  is_context auto&& ctx,
@@ -213,7 +219,7 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
         return;
       }
       // エスケープを含むキーのみ解除したうえで凍結キーと突き合わせる
-      auto unescaped = std::array<char, 512>{};
+      auto unescaped = std::array<char, max_key_length>{};
       auto key = std::optional<std::string_view>{raw_key};
       if (raw_key.find('\\') != std::string_view::npos) {
         auto const decoded = unescape_json_key(raw_key, unescaped);

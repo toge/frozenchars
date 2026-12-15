@@ -26,9 +26,10 @@
 #include <unistd.h>
 #endif
 
+#include "frozenchars/glaze_frozen_map.hpp"
 #include "frozenchars/literals.hpp"
 #include "frozenchars/map.hpp"
-#include "frozenchars/glaze_frozen_map.hpp"
+#include "frozenchars/string_ops.hpp"
 
 using namespace frozenchars;
 using namespace frozenchars::literals;
@@ -73,6 +74,24 @@ TEST_CASE("frozen_map glaze read_json resolves escaped keys", "[frozen_map][glaz
   );
   REQUIRE(!glz::read_json(map2, R"({"a":7})"));
   REQUIRE(map2.at("a")->get() == 7);
+}
+
+TEST_CASE("frozen_map glaze read_json resolves long escaped keys", "[frozen_map][glaze]") {
+  constexpr auto long_key = repeat<520>("a"_fs);
+  auto map = make_frozen_map<int, long_key>(std::pair{long_key.sv(), 1});
+
+  auto raw_json = std::string{"{\""};
+  raw_json.append(520, 'a');
+  raw_json += "\":42}";
+  REQUIRE(!glz::read_json(map, raw_json));
+  REQUIRE(map.at(long_key.sv())->get() == 42);
+
+  auto escaped_json = std::string{R"({")"};
+  for (int i = 0; i < 520; ++i)
+    escaped_json += "\\u0061";
+  escaped_json += "\":99}";
+  REQUIRE(!glz::read_json(map, escaped_json));
+  REQUIRE(map.at(long_key.sv())->get() == 99);
 }
 
 TEST_CASE("frozen_map glaze write_json emits known keys", "[frozen_map][glaze]") {
