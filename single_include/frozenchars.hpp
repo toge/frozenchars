@@ -16003,8 +16003,10 @@ constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec cons
     type_ok = type == '\0' || type == 'd' || type == 'x' || type == 'X' || type == 'o' || type == 'b' || type == 'B';
   } else if constexpr (FloatingPoint<T>) {
     type_ok = type == '\0' || type == 'f' || type == 'F' || type == 'e' || type == 'E' || type == 'g' || type == 'G';
-  } else {
+  } else if constexpr (requires { arg.sv(); } || requires { std::string_view(arg); }) {
     type_ok = type == '\0' || type == 's' || type == 'c';
+  } else {
+    type_ok = false;
   }
   if (!type_ok) {
     FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format type for argument");
@@ -16152,27 +16154,25 @@ constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec cons
 
     std::array<char, WorkSize> raw{};  // 変換結果の作業バッファ（精度 + 余裕ぶん）
     size_t raw_len;
+    auto uppercase_result = [&] {
+      for (auto j = 0uz; j < raw_len; ++j) {
+        if (raw[j] >= 'a' && raw[j] <= 'z') {
+          raw[j] = static_cast<char>(raw[j] - 'a' + 'A');
+        }
+      }
+    };
     if (type == 'f' || type == 'F') {
       raw_len = detail::format_float_fixed(raw, 0, v, prec);
-      if (type == 'F') {
-        for (auto j = 0uz; j < raw_len; ++j) {
-          if (raw[j] == 'e') raw[j] = 'E';
-        }
-      }
+      if (type == 'F')
+        uppercase_result();
     } else if (type == 'e' || type == 'E') {
       raw_len = detail::format_float_scientific(raw, 0, v, prec);
-      if (type == 'E') {
-        for (auto j = 0uz; j < raw_len; ++j) {
-          if (raw[j] == 'e') raw[j] = 'E';
-        }
-      }
+      if (type == 'E')
+        uppercase_result();
     } else {
       raw_len = detail::format_float_general<WorkSize>(raw, 0, v, spec.precision);
-      if (type == 'G') {
-        for (auto j = 0uz; j < raw_len; ++j) {
-          if (raw[j] == 'e') raw[j] = 'E';
-        }
-      }
+      if (type == 'G')
+        uppercase_result();
     }
 
     bool has_sign = (raw_len > 0 && raw[0] == '-');
