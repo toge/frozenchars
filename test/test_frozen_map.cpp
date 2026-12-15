@@ -364,7 +364,9 @@ TEST_CASE("frozen_map iterator operator-> preserves writable mapped access", "[f
 TEST_CASE("frozen_map iterator arrow_proxy copy rebinds references", "[frozen_map]") {
   auto map = make_frozen_map<int, "hello"_fs>(std::pair{"hello", 1});
   auto first = map.begin().operator->();
+  static_assert(!std::is_reference_v<decltype(first.ref_v.first)>);
   auto copy = first;
+  REQUIRE(&first.ref_v.first != &copy.ref_v.first);
   REQUIRE(&copy.key == &copy.ref_v.first);
   REQUIRE(&copy.value == &copy.ref_v.second);
   REQUIRE(copy.key == "hello");
