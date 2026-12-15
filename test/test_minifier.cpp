@@ -1326,6 +1326,18 @@ TEST_CASE("minify_yaml - 複数行引用符スカラー", "[minifier]") {
   REQUIRE(flow_continuation_comma_question.sv() == "{\n  a: foo\n  , ? \"b # not\": 1\n}\n");
   auto constexpr flow_continuation_question_line = minify_yaml("[\n  foo\n  ?\n  \"bar\n]\n# comment\nnext: 1\n"_fs);
   REQUIRE(flow_continuation_question_line.sv() == "[\n  foo\n  ?\n  \"bar\n]\nnext: 1\n");
+  auto constexpr escaped_key_sibling = minify_yaml("root:\n  \"a\\\n    b\": foo\n  \"c # not comment\": 1\n"_fs);
+  REQUIRE(escaped_key_sibling.sv() == "root:\n  \"ab\": foo\n  \"c # not comment\": 1\n");
+  auto constexpr multiline_quoted_key_block = minify_yaml("\"a\n  b\": |\n  # keep\n"_fs);
+  REQUIRE(multiline_quoted_key_block.sv() == "\"a\n  b\": |\n  # keep\n");
+  auto constexpr multiline_quoted_key_plain = minify_yaml("\"a\n  b\": foo\n  \"bar\n# comment\nnext: 1\n"_fs);
+  REQUIRE(multiline_quoted_key_plain.sv() == "\"a\n  b\": foo\n  \"bar\nnext: 1\n");
+  auto constexpr flow_question_after_comma_newline = minify_yaml("{\n  a: 1, ?\n  \"b # not comment\": 2\n}\n"_fs);
+  REQUIRE(flow_question_after_comma_newline.sv() == "{\n  a: 1, ?\n  \"b # not comment\": 2\n}\n");
+  auto constexpr flow_question_after_brace = minify_yaml("{?\n  \"a # not comment\": 1\n}\n"_fs);
+  REQUIRE(flow_question_after_brace.sv() == "{?\n  \"a # not comment\": 1\n}\n");
+  auto constexpr flow_question_after_continuation_comma = minify_yaml("{\n  a: foo\n  , ?\n  \"b # not comment\": 1\n}\n"_fs);
+  REQUIRE(flow_question_after_continuation_comma.sv() == "{\n  a: foo\n  , ?\n  \"b # not comment\": 1\n}\n");
 }
 
 TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {

@@ -1287,6 +1287,7 @@ template <size_t N>
   auto property_verbatim = false;
   auto plain_scalar_open = false;
   auto plain_parent_indent = 0uz;
+  auto quote_start_indent = 0uz;
 
   // 1 行ずつ処理する: [ls, le) が改行を除いた行の範囲
   for (auto ls = 0uz; ls < str.length;) {
@@ -1304,6 +1305,26 @@ template <size_t N>
     for (auto j = ls; j < content_end; ++j) {
       if (!is_blank(str.buffer[j])) {
         blank_line = false;
+        break;
+      }
+    }
+    auto line_content_indent = indent;
+    {
+      auto p = ls + indent;
+      while (p < content_end) {
+        auto const token_start = p;
+        while (p < content_end && !is_blank(str.buffer[p])) {
+          ++p;
+        }
+        auto const len = p - token_start;
+        auto const first = str.buffer[token_start];
+        if (len == 1 && (first == '-' || first == ':' || first == '?')) {
+          while (p < content_end && is_blank(str.buffer[p])) {
+            ++p;
+          }
+          line_content_indent = p - ls;
+          continue;
+        }
         break;
       }
     }
@@ -1441,6 +1462,7 @@ template <size_t N>
     auto const line_start = offset;
     auto last_non_space = std::string_view::npos;
     auto line_plain_value = false;
+    auto quote_closed_on_line = false;
     for (auto j = content_start; j < content_end; ++j) {
       auto const c = str.buffer[j];
       // YAML のコメントは行頭か空白の直後の '#' から始まる
@@ -1478,6 +1500,7 @@ template <size_t N>
           escaped = true;
         } else if (c == '"') {
           in_double = false;
+          quote_closed_on_line = true;
           json_like_end = true;
           after_json_like_colon = false;
           line_plain_value = false;
@@ -1488,6 +1511,7 @@ template <size_t N>
             res.buffer[offset++] = str.buffer[++j];
           } else {
             in_single = false;
+            quote_closed_on_line = true;
             json_like_end = true;
             after_json_like_colon = false;
             line_plain_value = false;
@@ -1511,11 +1535,13 @@ template <size_t N>
         plain_continuation = false;
       } else if (c == '"' && at_node_start(j)) {
         in_double = true;
+        quote_start_indent = line_content_indent;
         json_like_end = false;
         after_json_like_colon = false;
         line_plain_value = false;
       } else if (c == '\'' && at_node_start(j)) {
         in_single = true;
+        quote_start_indent = line_content_indent;
         json_like_end = false;
         after_json_like_colon = false;
         line_plain_value = false;
@@ -1523,6 +1549,17 @@ template <size_t N>
         in_property = true;
         json_like_end = false;
         line_plain_value = false;
+      } else if (c == '?' && flow_depth > 0 && !plain_continuation) {
+        auto prev = j;
+        while (prev > content_start && is_blank(str.buffer[prev - 1])) {
+          --prev;
+        }
+        auto const prev_ch = prev > content_start ? str.buffer[prev - 1] : char{0};
+        auto const at_key_start = prev == content_start || prev_ch == '[' || prev_ch == '{' || prev_ch == ',';
+        auto const next_ok = j + 1 == content_end || is_blank(str.buffer[j + 1]);
+        json_like_end = false;
+        after_json_like_colon = false;
+        line_plain_value = !(at_key_start && next_ok);
       } else if (c == ',') {
         json_like_end = false;
         after_json_like_colon = false;
@@ -1599,9 +1636,10 @@ template <size_t N>
     while (k > line_start && (res.buffer[k - 1] == '+' || res.buffer[k - 1] == '-' || (res.buffer[k - 1] >= '0' && res.buffer[k - 1] <= '9'))) {
       --k;
     }
+    auto const effective_indent = quote_closed_on_line ? quote_start_indent : indent;
     if (flow_depth == 0 && k > line_start && (res.buffer[k - 1] == '|' || res.buffer[k - 1] == '>') && (k - 1 == line_start || is_blank(res.buffer[k - 2]))) {
       in_block = true;
-      block_parent_indent = indent;
+      block_parent_indent = effective_indent;
       plain_scalar_open = false;
     } else {
       auto only_indicators = true;
@@ -1642,8 +1680,8 @@ template <size_t N>
         plain_scalar_open = line_plain_value;
       }
       if (plain_scalar_open && !plain_continuation) {
-        plain_parent_indent = indent;
-        if (flow_depth == 0) {
+        plain_parent_indent = effective_indent;
+        if (flow_depth == 0 && !quote_closed_on_line) {
           auto p = line_start;
           while (p < offset && res.buffer[p] == ' ') {
             ++p;
@@ -1688,38 +1726,34 @@ template <size_t N>
             return token_start < q && (first == '!' || first == '&');
           };
           auto nested_mapping = false;
-          if (inner_start < offset && res.buffer[inner_start] == '?' && (inner_start + 1 == offset || is_blank(res.buffer[inner_start + 1]))) {
-            nested_mapping = true;
-          } else {
-            auto in_dq = false;
-            auto in_sq = false;
-            auto esc = false;
-            for (auto q = inner_start; q < offset; ++q) {
-              auto const ch = res.buffer[q];
-              if (in_dq) {
-                if (esc) {
-                  esc = false;
-                } else if (ch == '\\') {
-                  esc = true;
-                } else if (ch == '"') {
-                  in_dq = false;
-                }
-              } else if (in_sq) {
-                if (ch == '\'') {
-                  if (q + 1 < offset && res.buffer[q + 1] == '\'') {
-                    ++q;
-                  } else {
-                    in_sq = false;
-                  }
-                }
-              } else if (ch == '"' && at_quote_start(q)) {
-                in_dq = true;
-              } else if (ch == '\'' && at_quote_start(q)) {
-                in_sq = true;
-              } else if (ch == ':' && (q + 1 == offset || is_blank(res.buffer[q + 1]))) {
-                nested_mapping = true;
-                break;
+          auto in_dq = false;
+          auto in_sq = false;
+          auto esc = false;
+          for (auto q = inner_start; q < offset; ++q) {
+            auto const ch = res.buffer[q];
+            if (in_dq) {
+              if (esc) {
+                esc = false;
+              } else if (ch == '\\') {
+                esc = true;
+              } else if (ch == '"') {
+                in_dq = false;
               }
+            } else if (in_sq) {
+              if (ch == '\'') {
+                if (q + 1 < offset && res.buffer[q + 1] == '\'') {
+                  ++q;
+                } else {
+                  in_sq = false;
+                }
+              }
+            } else if (ch == '"' && at_quote_start(q)) {
+              in_dq = true;
+            } else if (ch == '\'' && at_quote_start(q)) {
+              in_sq = true;
+            } else if (ch == ':' && (q + 1 == offset || is_blank(res.buffer[q + 1]))) {
+              nested_mapping = true;
+              break;
             }
           }
           if (nested_mapping) {
