@@ -907,6 +907,8 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
   // 直前に出力したタグがインライン要素なら、その後ろの空白は 1 個残す
   auto last_tag_inline = false;
   auto in_style        = false;
+  char css_quote = '\0';
+  auto css_escaped = false;
   auto const len       = std::char_traits<char>::length(input);
 
   // 入力全体を1文字ずつ走査し、コメント除去・空白正規化・属性最適化を施しながら出力バッファに詰める
@@ -930,10 +932,26 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
         if (after == '>' || is_markup_space(after)) {
           in_style = false;
           pending_space = false;
+          css_quote = '\0';
+          css_escaped = false;
         }
       }
 
       if (in_style) {
+        if (css_quote != '\0') {
+          if (offset < output_capacity)
+            output[offset++] = c;
+          if (css_escaped) {
+            css_escaped = false;
+          } else if (c == '\\') {
+            css_escaped = true;
+          } else if (c == css_quote) {
+            css_quote = '\0';
+          }
+          ++i;
+          continue;
+        }
+
         // /* */ コメント除去
         if (c == '/' && i + 1 < len && input[i + 1] == '*') {
           i += 2;
@@ -975,6 +993,10 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
           pending_space = false;
         }
 
+        if (c == '"' || c == '\'') {
+          css_quote = c;
+          css_escaped = false;
+        }
         if (offset < output_capacity) output[offset++] = c;
         ++i;
         continue;

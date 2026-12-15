@@ -973,6 +973,13 @@ TEST_CASE("minify_xml - 属性値のクォートは削除しない", "[minifier]
   REQUIRE(result.sv() == R"(<div class="foo" data-x="1">)");
 }
 
+TEST_CASE("minify_html - <style> 内 CSS 文字列リテラルを保持する", "[minifier]") {
+  static_assert(minify_html("<style>a{content:\"a  b\"}</style>"_fs).sv() == "<style>a{content:\"a  b\"}</style>");
+  static_assert(minify_html("<style>a{content:\"/*x*/\"}</style>"_fs).sv() == "<style>a{content:\"/*x*/\"}</style>");
+  static_assert(minify_html("<style>a{content:'a  b'}</style>"_fs).sv() == "<style>a{content:'a  b'}</style>");
+  static_assert(minify_html("<style>a{content:\"a\\\"  b\"}</style>"_fs).sv() == "<style>a{content:\"a\\\"  b\"}</style>");
+}
+
 TEST_CASE("minify_xml - <style> 内の CSS を minify する", "[minifier]")
 {
   // <style> 内の CSS コメント除去 + 空白詰め
