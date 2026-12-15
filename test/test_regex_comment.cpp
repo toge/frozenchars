@@ -22,6 +22,13 @@ TEST_CASE("remove_regex_comment removes extended-mode whitespace and comments") 
   REQUIRE_FALSE(std::regex_match("abc", re));
 }
 
+TEST_CASE("remove_regex_comment handles leading ] and POSIX classes") {
+  static_assert(remove_regex_comment("[]#]"_fs).sv() == "[]#]");
+  static_assert(remove_regex_comment("[^]#]"_fs).sv() == "[^]#]");
+  static_assert(remove_regex_comment("[[:alpha:] ]"_fs).sv() == "[[:alpha:] ]");
+  static_assert(remove_regex_comment("[[:alpha:] #]"_fs).sv() == "[[:alpha:] #]");
+}
+
 TEST_CASE("remove_regex_comment NTTP shrinks the normalized pattern") {
   static constexpr auto source = "(?x)a  # comment\n b"_fs;
   auto constexpr pattern = remove_regex_comment<source>();
