@@ -361,6 +361,22 @@ TEST_CASE("frozen_map iterator operator-> preserves writable mapped access", "[f
   REQUIRE(map["timeout"] == 37);
 }
 
+TEST_CASE("frozen_map iterator arrow_proxy copy rebinds references", "[frozen_map]") {
+  auto map = make_frozen_map<int, "hello"_fs>(std::pair{"hello", 1});
+  auto first = map.begin().operator->();
+  auto copy = first;
+  REQUIRE(&copy.key == &copy.ref_v.first);
+  REQUIRE(&copy.value == &copy.ref_v.second);
+  REQUIRE(copy.key == "hello");
+  REQUIRE(copy.value == 1);
+
+  auto moved = std::move(copy);
+  REQUIRE(&moved.key == &moved.ref_v.first);
+  REQUIRE(&moved.value == &moved.ref_v.second);
+  REQUIRE(moved.key == "hello");
+  REQUIRE(moved.value == 1);
+}
+
 namespace {
 
 /** @brief デフォルト構築不可能な値型。frozen_map が非デフォルト構築可能型を正しく扱えるか検証する。 */

@@ -20,6 +20,10 @@ struct arrow_proxy {
   decltype(std::declval<Ref>().first)& key;     ///< ref_v.first への参照
   decltype(std::declval<Ref>().second)& value;  ///< ref_v.second への参照
   constexpr arrow_proxy(Ref r) : ref_v(r), key(ref_v.first), value(ref_v.second) {}
+  constexpr arrow_proxy(arrow_proxy const& other) noexcept(std::is_nothrow_copy_constructible_v<Ref>) : ref_v(other.ref_v), key(ref_v.first), value(ref_v.second) {}
+  constexpr arrow_proxy(arrow_proxy&& other) noexcept(std::is_nothrow_move_constructible_v<Ref>) : ref_v(std::move(other.ref_v)), key(ref_v.first), value(ref_v.second) {}
+  arrow_proxy& operator=(arrow_proxy const&) = delete;
+  arrow_proxy& operator=(arrow_proxy&&) = delete;
   constexpr auto operator->() noexcept -> arrow_proxy* { return this; }
   constexpr auto operator->() const noexcept -> arrow_proxy const* { return this; }
 };
