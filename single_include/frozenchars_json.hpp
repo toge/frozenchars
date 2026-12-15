@@ -15520,7 +15520,7 @@ struct format_spec {
  * @param end 解析終了位置（'}' の位置）
  * @return format_spec 解析結果の指定子
  */
-[[nodiscard]] consteval auto parse_spec(char const* data, size_t /*len*/, size_t start, size_t end) noexcept -> format_spec {
+[[nodiscard]] consteval auto parse_spec(char const* data, size_t /*len*/, size_t start, size_t end) -> format_spec {
   format_spec spec{};
   auto i = start;
   if (i < end && data[i] == '{') ++i;
@@ -15533,7 +15533,10 @@ struct format_spec {
     FROZENCHARS_CONSTEVAL_FAIL("frozen_format: explicit field index is not supported (use {} or {} in order)");
   }
 
-  if (data[i] == ':') ++i;
+  if (data[i] != ':') {
+    FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format specifier");
+  }
+  ++i;
   if (i >= end) return spec;
 
   if (data[i] != '<' && data[i] != '>' && data[i] != '^') {
@@ -15573,6 +15576,9 @@ struct format_spec {
 
   if (i < end && data[i] == '.') {
     ++i;
+    if (i >= end || data[i] < '0' || data[i] > '9') {
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format specifier");
+    }
     int p = 0;
     while (i < end && data[i] >= '0' && data[i] <= '9') {
       p = p * 10 + (data[i] - '0');
@@ -15624,7 +15630,7 @@ struct format_scan_result {
   size_t num_fields;
   size_t num_literal_chars;
 };
-[[nodiscard]] consteval auto scan_format(char const* data, size_t len) noexcept -> format_scan_result {
+[[nodiscard]] consteval auto scan_format(char const* data, size_t len) -> format_scan_result {
   size_t fields = 0;
   size_t literal = 0;
   size_t i = 0;
@@ -15986,8 +15992,24 @@ constexpr auto write_sign(Buf& buf, size_t pos, bool is_negative, char sign_mode
  * @return size_t 書き込んだ文字数
  */
 template <size_t WorkSize, typename Buf, typename T>
-constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec const& spec, size_t max_pos) noexcept -> size_t {
+constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec const& spec, size_t max_pos) -> size_t {
   auto start = pos;
+  auto const type = spec.type;
+  auto type_ok = false;
+  if constexpr (std::same_as<std::remove_cvref_t<T>, bool>) {
+    type_ok = type == '\0' || type == 's';
+  } else if constexpr (std::same_as<std::remove_cvref_t<T>, char>) {
+    type_ok = type == '\0' || type == 'c';
+  } else if constexpr (Integral<T>) {
+    type_ok = type == '\0' || type == 'd' || type == 'x' || type == 'X' || type == 'o' || type == 'b' || type == 'B';
+  } else if constexpr (FloatingPoint<T>) {
+    type_ok = type == '\0' || type == 'f' || type == 'F' || type == 'e' || type == 'E' || type == 'g' || type == 'G';
+  } else {
+    type_ok = type == '\0' || type == 's' || type == 'c';
+  }
+  if (!type_ok) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozen_format: unsupported format type for argument");
+  }
 
   // 真偽値: "true"/"false" を文字列として配置・埋め文字処理する
   if constexpr (std::same_as<std::remove_cvref_t<T>, bool>) {
