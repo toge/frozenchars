@@ -14856,6 +14856,13 @@ template <FrozenString PAT>
   auto depth = 1;
   while (i < PAT.size() && depth > 0) {
     if (PAT.data()[i] == '\\') { i += 2; continue; }
+    if (PAT.data()[i] == '[') {
+      auto const close = find_matching_close_bracket<PAT>(i);
+      if (close < PAT.size()) {
+        i = close + 1;
+        continue;
+      }
+    }
     if (PAT.data()[i] == '(') ++depth;
     else if (PAT.data()[i] == ')') --depth;
     ++i;
@@ -15002,6 +15009,13 @@ private:
         if (bc == '\\') {
           ++j;
           continue;
+        }
+        if (bc == '[') {
+          auto const close_bracket = find_matching_close_bracket<PAT>(j);
+          if (close_bracket < PAT.size()) {
+            j = close_bracket;
+            continue;
+          }
         }
         if (bc == '*') {
           has_star = true;
