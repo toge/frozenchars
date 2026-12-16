@@ -14895,6 +14895,7 @@ private:
     std::array<size_t, PAT.size()> branch_end{};
     std::array<size_t, PAT.size()> next_branch{};
     std::array<size_t, PAT.size()> branch_max_length{};
+    std::array<bool, PAT.size()> branch_pure_star{};
     std::array<bool, PAT.size() + 1uz> has_alternatives_from{};
     size_t fixed_prefix_length = 0;
   };
@@ -15010,6 +15011,21 @@ private:
       auto depth = 0;
       auto has_star = false;
 
+      auto const store_branch = [&](size_t start, size_t end) {
+        data.branch_end[start] = end;
+        // '*' を含まない分岐ではパターン 1 文字が高々テキスト 1 文字に対応する
+        data.branch_max_length[start] = has_star ? NO_LIMIT : end - start;
+        auto pure_star = true;
+        for (auto j = start; j < end; ++j) {
+          auto const c = PAT.data()[j];
+          if (c != '*' && c != '(' && c != ')' && c != '|') {
+            pure_star = false;
+            break;
+          }
+        }
+        data.branch_pure_star[start] = pure_star;
+      };
+
       for (auto j = branch_start; j < close; ++j) {
         auto const bc = PAT.data()[j];
         if (bc == '\\') {
@@ -15036,18 +15052,15 @@ private:
           continue;
         }
         if (bc == '|' && depth == 0) {
-          data.branch_end[branch_start] = j;
+          store_branch(branch_start, j);
           data.next_branch[branch_start] = j + 1;
-          // '*' を含まない分岐ではパターン 1 文字が高々テキスト 1 文字に対応する
-          data.branch_max_length[branch_start] = has_star ? NO_LIMIT : j - branch_start;
           branch_start = j + 1;
           has_star = false;
         }
       }
 
-      data.branch_end[branch_start] = close;
+      store_branch(branch_start, close);
       data.next_branch[branch_start] = PAT.size();
-      data.branch_max_length[branch_start] = has_star ? NO_LIMIT : close - branch_start;
     }
 
     while (data.fixed_prefix_length < PAT.size()) {
@@ -15076,6 +15089,7 @@ public:
   static constexpr auto branch_end = data.branch_end;
   static constexpr auto next_branch = data.next_branch;
   static constexpr auto branch_max_length = data.branch_max_length;
+  static constexpr auto branch_pure_star = data.branch_pure_star;
   static constexpr auto has_alternatives_from = data.has_alternatives_from;
   static constexpr auto fixed_prefix_length = data.fixed_prefix_length;
 };
@@ -15401,7 +15415,7 @@ template <FrozenString PAT>
               if (rr.matched) {
                 if (partial) {
                   consider(rr.pos);
-                  if (rr.pos == match_start) {
+                  if (rr.pos == match_start && wildcard_plan<PAT>::branch_pure_star[branch]) {
                     break;
                   }
                 } else {
