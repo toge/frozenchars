@@ -444,6 +444,156 @@ TEST_CASE("wildcard_find_all: character sets") {
   REQUIRE(i == 3);
 }
 
+TEST_CASE("wildcard_find: shortest non-empty match with empty/ordered alternatives") {
+  auto const empty_first = wildcard_find<"(|a)">("a");
+  REQUIRE(empty_first.has_value());
+  REQUIRE(*empty_first == "a");
+
+  auto const star_empty = wildcard_find<"*(|a)">("a");
+  REQUIRE(star_empty.has_value());
+  REQUIRE(*star_empty == "a");
+
+  auto const longer_first = wildcard_find<"(ab|a)">("ab");
+  REQUIRE(longer_first.has_value());
+  REQUIRE(*longer_first == "a");
+}
+
+TEST_CASE("wildcard_find: alternatives after consumed prefix keep shortest match") {
+  constexpr auto a = wildcard_find<"a(|b)">("ab");
+  static_assert(a.has_value() && *a == "a");
+  REQUIRE(a.has_value());
+  REQUIRE(*a == "a");
+  constexpr auto b = wildcard_find<"a(b|)">("ab");
+  static_assert(b.has_value() && *b == "a");
+  REQUIRE(b.has_value());
+  REQUIRE(*b == "a");
+  constexpr auto c = wildcard_find<"(a|b)(|c)">("ac");
+  static_assert(c.has_value() && *c == "a");
+  REQUIRE(c.has_value());
+  REQUIRE(*c == "a");
+  constexpr auto d = wildcard_find<"(|a)(|b)">("ab");
+  static_assert(d.has_value() && *d == "a");
+  REQUIRE(d.has_value());
+  REQUIRE(*d == "a");
+  auto const all = std::array<std::string_view, 2>{"a", "a"};
+  auto i = 0uz;
+  for (auto sv : wildcard_find_all<"a(|a)">("aa")) {
+    REQUIRE(sv == all[i++]);
+  }
+  REQUIRE(i == all.size());
+}
+
+TEST_CASE("wildcard_find: star alternatives choose shortest overall end") {
+  constexpr auto a = wildcard_find<"*(abc|b)">("abc");
+  static_assert(a.has_value() && *a == "ab");
+  REQUIRE(a.has_value());
+  REQUIRE(*a == "ab");
+  constexpr auto b = wildcard_find<"*a(abcd|b)">("aabcd");
+  static_assert(b.has_value() && *b == "aab");
+  REQUIRE(b.has_value());
+  REQUIRE(*b == "aab");
+  constexpr auto leading_miss = wildcard_find<"*(|a)">("ba");
+  static_assert(leading_miss.has_value() && *leading_miss == "a");
+  REQUIRE(leading_miss.has_value());
+  REQUIRE(*leading_miss == "a");
+  REQUIRE_FALSE(wildcard_find<"*(|a)">("b").has_value());
+  constexpr auto grouped_star = wildcard_find<"(*)">("hello");
+  static_assert(!grouped_star.has_value());
+  REQUIRE_FALSE(grouped_star.has_value());
+  constexpr auto many_stars = wildcard_find<"*a*a*a*a*a*a*a*a*a*ab">("aaaaaaaaaaaaaaaaaaaaaaaaaaaaab");
+  static_assert(many_stars.has_value() && many_stars->size() == 30);
+  REQUIRE(many_stars.has_value());
+  REQUIRE(many_stars->size() == 30);
+  constexpr auto nested_empty = wildcard_find<"((|a))">("a");
+  static_assert(nested_empty.has_value() && *nested_empty == "a");
+  REQUIRE(nested_empty.has_value());
+  REQUIRE(*nested_empty == "a");
+  constexpr auto nested_empty_tail = wildcard_find<"((a|))">("a");
+  static_assert(nested_empty_tail.has_value() && *nested_empty_tail == "a");
+  REQUIRE(nested_empty_tail.has_value());
+  REQUIRE(*nested_empty_tail == "a");
+  constexpr auto nested_branch = wildcard_find<"((|a)|ab)">("ab");
+  static_assert(nested_branch.has_value() && *nested_branch == "a");
+  REQUIRE(nested_branch.has_value());
+  REQUIRE(*nested_branch == "a");
+  constexpr auto nested_seq = wildcard_find<"((|a)(|b))">("ab");
+  static_assert(nested_seq.has_value() && *nested_seq == "a");
+  REQUIRE(nested_seq.has_value());
+  REQUIRE(*nested_seq == "a");
+  constexpr auto grouped_star_suffix = wildcard_find<"(*)*">("hello");
+  static_assert(!grouped_star_suffix.has_value());
+  REQUIRE_FALSE(grouped_star_suffix.has_value());
+  constexpr auto grouped_two_stars = wildcard_find<"(*)(*)">("hello");
+  static_assert(!grouped_two_stars.has_value());
+  REQUIRE_FALSE(grouped_two_stars.has_value());
+  constexpr auto grouped_star_empty_suffix = wildcard_find<"(*)(|a)">("b");
+  static_assert(!grouped_star_empty_suffix.has_value());
+  REQUIRE_FALSE(grouped_star_empty_suffix.has_value());
+  constexpr auto grouped_star_alt = wildcard_find<"(*)(|a)">("ba");
+  static_assert(grouped_star_alt.has_value() && *grouped_star_alt == "a");
+  REQUIRE(grouped_star_alt.has_value());
+  REQUIRE(*grouped_star_alt == "a");
+  auto const nested_suffix = wildcard_find<"((|a))(|c)">("a");
+  REQUIRE(nested_suffix.has_value());
+  REQUIRE(*nested_suffix == "a");
+  auto const nested_suffix_b = wildcard_find<"((|a))(|b)">("ab");
+  REQUIRE(nested_suffix_b.has_value());
+  REQUIRE(*nested_suffix_b == "a");
+  auto const nested_star_suffix = wildcard_find<"((|a))*">("a");
+  REQUIRE(nested_star_suffix.has_value());
+  REQUIRE(*nested_star_suffix == "a");
+  auto const nested_seq_suffix = wildcard_find<"((|a)(|b))(|c)">("ab");
+  REQUIRE(nested_seq_suffix.has_value());
+  REQUIRE(*nested_seq_suffix == "a");
+  auto const nested_star_alt_suffix = wildcard_find<"((*|a))(|b)">("ab");
+  REQUIRE(nested_star_alt_suffix.has_value());
+  REQUIRE(*nested_star_alt_suffix == "a");
+  auto const nested_star_alt_miss = wildcard_find<"((*|a))(|b)">("xb");
+  REQUIRE(nested_star_alt_miss.has_value());
+  REQUIRE(*nested_star_alt_miss == "b");
+  auto const nested_star_alt_none = wildcard_find<"((*|a))(|b)">("x");
+  REQUIRE_FALSE(nested_star_alt_none.has_value());
+  auto const nested_star_alone = wildcard_find<"((a|*))*">("x");
+  REQUIRE_FALSE(nested_star_alone.has_value());
+  auto const nested_optional_star = wildcard_find<"((|a)*)(|b)">("xb");
+  REQUIRE(nested_optional_star.has_value());
+  REQUIRE(*nested_optional_star == "b");
+  auto const nested_optional_star_none = wildcard_find<"((|a)*)*">("x");
+  REQUIRE_FALSE(nested_optional_star_none.has_value());
+  auto const nonempty_shortest = wildcard_find<"(a|ab)(bcd|c)">("abcd");
+  REQUIRE(nonempty_shortest.has_value());
+  REQUIRE(*nonempty_shortest == "abc");
+  auto const nested_nonempty_shortest = wildcard_find<"((a|ab)(bcd|c))">("abcd");
+  REQUIRE(nested_nonempty_shortest.has_value());
+  REQUIRE(*nested_nonempty_shortest == "abc");
+  REQUIRE_FALSE(wildcard_find<"*(|ab)">("a").has_value());
+  auto const star_empty_alt = wildcard_find<"*(|ab)">("ab");
+  REQUIRE(star_empty_alt.has_value());
+  REQUIRE(*star_empty_alt == "ab");
+  auto const star_empty_tail = wildcard_find<"*(ab|)">("ab");
+  REQUIRE(star_empty_tail.has_value());
+  REQUIRE(*star_empty_tail == "ab");
+  auto const grouped_star_empty_alt = wildcard_find<"(*)(|ab)">("ab");
+  REQUIRE(grouped_star_empty_alt.has_value());
+  REQUIRE(*grouped_star_empty_alt == "ab");
+  auto const star_empty_alt_short = wildcard_find<"*(|abc|b)">("abc");
+  REQUIRE(star_empty_alt_short.has_value());
+  REQUIRE(*star_empty_alt_short == "ab");
+  REQUIRE(wildcard_match<"((a|b)*)c">("abc"));
+  REQUIRE_FALSE(wildcard_match<"((a|b)*)c">("ab"));
+  REQUIRE_FALSE(wildcard_match<"((a|b)*)c">("abcx"));
+  REQUIRE(wildcard_match<"(a*)(b*)c">("aabbc"));
+  REQUIRE_FALSE(wildcard_match<"(a*)(b*)c">("aabb"));
+  REQUIRE(wildcard_match<"((|a)*)(|b)">("ab"));
+  auto const long_text = std::string(120, 'a') + "b";
+  auto const long_literal = wildcard_find<"*a*a*a*a*a*a*a*a*a*ab">(long_text);
+  REQUIRE(long_literal.has_value());
+  REQUIRE(long_literal->size() == long_text.size());
+  auto const long_class = wildcard_find<"*[a]*[a]*[a]*[a]*[a]*[a]*[a]*[a]*[a]*ab">(long_text);
+  REQUIRE(long_class.has_value());
+  REQUIRE(long_class->size() == long_text.size());
+}
+
 TEST_CASE("wildcard_find: leading star alternatives skip empty current-start match") {
   auto const r = wildcard_find<"*(a|)">(std::string_view{"ba"});
   REQUIRE(r.has_value());
