@@ -315,7 +315,7 @@ constexpr auto point_hash = hash_combine(fnv1a("x"), fnv1a("y"));
 
 - C++23（`consteval`, NTTP, `std::to_chars` など）
 - 対応コンパイラ: GCC 14 / 15 / 16、Clang 19〜22、AppleClang、MSVC、Emscripten、wasi-sdk
-- テスト環境: Fedora 41 / 43 / 44、macOS、Windows（CI で検証）
+- テスト環境: Fedora 41 / 43 / 44 / 45、macOS、Windows（CI で検証）
 - ヘッダオンリー — ビルド済みバイナリ不要
 
 ## WASI環境対応
