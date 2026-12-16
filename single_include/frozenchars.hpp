@@ -14894,8 +14894,6 @@ private:
     std::array<size_t, PAT.size()> first_branch{};
     std::array<size_t, PAT.size()> branch_end{};
     std::array<size_t, PAT.size()> next_branch{};
-    std::array<size_t, PAT.size()> branch_max_length{};
-    std::array<bool, PAT.size()> branch_pure_star{};
     std::array<bool, PAT.size() + 1uz> has_alternatives_from{};
     size_t fixed_prefix_length = 0;
   };
@@ -15009,22 +15007,6 @@ private:
 
       auto branch_start = i + 1uz;
       auto depth = 0;
-      auto has_star = false;
-
-      auto const store_branch = [&](size_t start, size_t end) {
-        data.branch_end[start] = end;
-        // '*' を含まない分岐ではパターン 1 文字が高々テキスト 1 文字に対応する
-        data.branch_max_length[start] = has_star ? NO_LIMIT : end - start;
-        auto pure_star = true;
-        for (auto j = start; j < end; ++j) {
-          auto const c = PAT.data()[j];
-          if (c != '*' && c != '(' && c != ')' && c != '|') {
-            pure_star = false;
-            break;
-          }
-        }
-        data.branch_pure_star[start] = pure_star;
-      };
 
       for (auto j = branch_start; j < close; ++j) {
         auto const bc = PAT.data()[j];
@@ -15039,10 +15021,6 @@ private:
             continue;
           }
         }
-        if (bc == '*') {
-          has_star = true;
-          continue;
-        }
         if (bc == '(') {
           ++depth;
           continue;
@@ -15052,14 +15030,13 @@ private:
           continue;
         }
         if (bc == '|' && depth == 0) {
-          store_branch(branch_start, j);
+          data.branch_end[branch_start] = j;
           data.next_branch[branch_start] = j + 1;
           branch_start = j + 1;
-          has_star = false;
         }
       }
 
-      store_branch(branch_start, close);
+      data.branch_end[branch_start] = close;
       data.next_branch[branch_start] = PAT.size();
     }
 
@@ -15074,9 +15051,6 @@ private:
     return data;
   }
 
-  /// @brief 分岐の最大マッチ長に上限がない（'*' を含む）ことを示す値
-  static constexpr auto NO_LIMIT = static_cast<size_t>(-1);
-
   static constexpr auto data = make_metadata();  // 事前計算済みメタデータ
 
 public:
@@ -15088,8 +15062,6 @@ public:
   static constexpr auto first_branch = data.first_branch;
   static constexpr auto branch_end = data.branch_end;
   static constexpr auto next_branch = data.next_branch;
-  static constexpr auto branch_max_length = data.branch_max_length;
-  static constexpr auto branch_pure_star = data.branch_pure_star;
   static constexpr auto has_alternatives_from = data.has_alternatives_from;
   static constexpr auto fixed_prefix_length = data.fixed_prefix_length;
 };
@@ -15248,6 +15220,15 @@ struct wildcard_memo {
 };
 
 /**
+ * @brief グループ分岐の後続パターンを引き継ぐ継続スタック
+ */
+struct match_continuation {
+  size_t pi;
+  size_t pi_end;
+  match_continuation const* next;
+};
+
+/**
  * @brief パターン範囲に対して再帰的ワイルドカードマッチングを実行する（メモなし）
  *
  * @tparam PAT パターン文字列（FrozenString NTTP）
@@ -15260,56 +15241,105 @@ struct wildcard_memo {
  * @return match_result1
  */
 template <FrozenString PAT>
-[[nodiscard]] constexpr match_result wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, wildcard_memo<PAT>* memo, size_t match_start = 0) noexcept {
-  while (pi < pi_end) {
-    auto c = PAT.data()[pi];
+[[nodiscard]] constexpr match_result wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, wildcard_memo<PAT>* memo, size_t match_start = 0,
+                                                             match_continuation const* cont = nullptr) noexcept {
+  for (;;) {
+    while (pi < pi_end) {
+      auto c = PAT.data()[pi];
 
-    // Escape: match next char literally
-    if (c == '\\') {
-      if (pi + 1 >= pi_end) return {false, ti};
-      ++pi;
-      if (ti >= text.size() || text[ti] != PAT.data()[pi]) return {false, ti};
-      ++ti;
-      ++pi;
-      continue;
-    }
-
-    // Star: match any sequence (including empty)
-    if (c == '*') {
-      while (pi < pi_end && PAT.data()[pi] == '*') ++pi;
-
-      // Fast path: no remaining pattern after * — always matches.
-      if (pi == pi_end) {
-        if (partial) return {true, ti};
-        return {true, text.size()};
+      // Escape: match next char literally
+      if (c == '\\') {
+        if (pi + 1 >= pi_end)
+          return {false, ti};
+        ++pi;
+        if (ti >= text.size() || text[ti] != PAT.data()[pi])
+          return {false, ti};
+        ++ti;
+        ++pi;
+        continue;
       }
 
-      // Fast path: if the remaining pattern starts with a literal chunk,
-      // use std::string_view::find() to skip non-matching text positions.
-      // libstdc++'s find() is SIMD-optimized, making this much faster than
-      // backtracking character by character through long strings.
-      auto lit_start = pi;
-      auto lit_end = pi;
-      while (lit_end < pi_end && PAT.data()[lit_end] != '*' && PAT.data()[lit_end] != '?' &&
-              PAT.data()[lit_end] != '[' && PAT.data()[lit_end] != '(' &&
-              PAT.data()[lit_end] != '\\') {
-        ++lit_end;
-      }
+      // Star: match any sequence (including empty)
+      if (c == '*') {
+        while (pi < pi_end && PAT.data()[pi] == '*')
+          ++pi;
 
-      auto const remain_has_alternatives = wildcard_plan<PAT>::has_alternatives_from[pi];
-      if (lit_start < lit_end) {
-        auto lit_sv = std::string_view{PAT.data() + lit_start, lit_end - lit_start};
+        // Fast path: no remaining pattern after * — always matches.
+        if (pi == pi_end) {
+          if (cont != nullptr) {
+            auto const next = cont;
+            auto const remain_has_alternatives = wildcard_plan<PAT>::has_alternatives_from[pi];
+            auto best_found = false;
+            auto best_pos = 0uz;
+            for (auto i = ti; i <= text.size(); ++i) {
+              if (partial && best_found && i >= best_pos)
+                break;
+              auto r = wildcard_match_impl<PAT>(text, i, next->pi, next->pi_end, partial, memo, match_start, next->next);
+              if (!r.matched)
+                continue;
+              if (!partial || !remain_has_alternatives)
+                return r;
+              if (r.pos == match_start)
+                return r;
+              if (!best_found || r.pos < best_pos) {
+                best_found = true;
+                best_pos = r.pos;
+              }
+            }
+            if (partial && best_found)
+              return {true, best_pos};
+            return {false, ti};
+          }
+          if (partial)
+            return {true, ti};
+          return {true, text.size()};
+        }
+
+        // Fast path: if the remaining pattern starts with a literal chunk,
+        // use std::string_view::find() to skip non-matching text positions.
+        // libstdc++'s find() is SIMD-optimized, making this much faster than
+        // backtracking character by character through long strings.
+        auto lit_start = pi;
+        auto lit_end = pi;
+        while (lit_end < pi_end && PAT.data()[lit_end] != '*' && PAT.data()[lit_end] != '?' && PAT.data()[lit_end] != '[' && PAT.data()[lit_end] != '(' && PAT.data()[lit_end] != '\\') {
+          ++lit_end;
+        }
+
+        auto const remain_has_alternatives = wildcard_plan<PAT>::has_alternatives_from[pi];
+        if (lit_start < lit_end) {
+          auto lit_sv = std::string_view{PAT.data() + lit_start, lit_end - lit_start};
+          auto best_found = false;
+          auto best_pos = 0uz;
+          for (auto found = text.find(lit_sv, ti); found != std::string_view::npos; found = text.find(lit_sv, found + 1)) {
+            if (partial && best_found && found + lit_sv.size() >= best_pos)
+              break;
+            auto r = wildcard_match_impl<PAT>(text, found + lit_sv.size(), lit_end, pi_end, partial, memo, match_start, cont);
+            if (!r.matched)
+              continue;
+            if (!partial || !remain_has_alternatives)
+              return r;
+            if (!best_found || r.pos < best_pos) {
+              best_found = true;
+              best_pos = r.pos;
+            }
+          }
+          if (partial && best_found)
+            return {true, best_pos};
+          return {false, ti};
+        }
+
+        // Fallback: full backtracking for complex cases (? [ ( \ after *)
         auto best_found = false;
         auto best_pos = 0uz;
-        for (auto found = text.find(lit_sv, ti);
-              found != std::string_view::npos;
-              found = text.find(lit_sv, found + 1)) {
-          if (partial && best_found && found + lit_sv.size() >= best_pos)
+        for (auto i = ti; i <= text.size(); ++i) {
+          if (partial && best_found && i >= best_pos)
             break;
-          auto r = wildcard_match_impl<PAT>(text, found + lit_sv.size(), lit_end, pi_end, partial, memo, match_start);
+          auto r = wildcard_match_impl<PAT>(text, i, pi, pi_end, partial, memo, match_start, cont);
           if (!r.matched)
             continue;
           if (!partial || !remain_has_alternatives)
+            return r;
+          if (r.pos == match_start)
             return r;
           if (!best_found || r.pos < best_pos) {
             best_found = true;
@@ -15321,121 +15351,83 @@ template <FrozenString PAT>
         return {false, ti};
       }
 
-      // Fallback: full backtracking for complex cases (? [ ( \ after *)
-      auto best_found = false;
-      auto best_pos = 0uz;
-      for (auto i = ti; i <= text.size(); ++i) {
-        if (partial && best_found && i >= best_pos)
-          break;
-        auto r = wildcard_match_impl<PAT>(text, i, pi, pi_end, partial, memo, match_start);
-        if (!r.matched)
-          continue;
-        if (!partial || !remain_has_alternatives)
-          return r;
-        if (r.pos == match_start)
-          return r;
-        if (!best_found || r.pos < best_pos) {
-          best_found = true;
-          best_pos = r.pos;
-        }
-      }
-      if (partial && best_found)
-        return {true, best_pos};
-      return {false, ti};
-    }
-
-    // Question: match any single character
-    if (c == '?') {
-      if (ti >= text.size()) return {false, ti};
-      ++ti;
-      ++pi;
-      continue;
-    }
-
-    // Set: [abc], [!abc], [a-z], [-abc], [abc-], [a\\-z]
-    if (c == '[') {
-      auto const close = wildcard_plan<PAT>::close_brackets[pi];
-      if (close < pi_end) {
-        if (ti >= text.size()) return {false, ti};
-        auto const tc = static_cast<unsigned char>(text[ti]);
-        auto const in_set = wildcard_plan<PAT>::char_class_tables[pi][tc];
-        if (!in_set) return {false, ti};
-
+      // Question: match any single character
+      if (c == '?') {
+        if (ti >= text.size())
+          return {false, ti};
         ++ti;
-        pi = close + 1;
+        ++pi;
         continue;
       }
-      // Not a valid set; fall through to literal match for '['
-    }
 
-    // Alternative: (branch1|branch2|...)
-    if (c == '(') {
-      auto const close = wildcard_plan<PAT>::close_parens[pi];
-      if (close < pi_end) {
-        auto after_alt = close + 1uz;
+      // Set: [abc], [!abc], [a-z], [-abc], [abc-], [a\\-z]
+      if (c == '[') {
+        auto const close = wildcard_plan<PAT>::close_brackets[pi];
+        if (close < pi_end) {
+          if (ti >= text.size())
+            return {false, ti};
+          auto const tc = static_cast<unsigned char>(text[ti]);
+          auto const in_set = wildcard_plan<PAT>::char_class_tables[pi][tc];
+          if (!in_set)
+            return {false, ti};
 
-        // 分岐内の '*' や入れ子の分岐は複数の終了位置を取り得るため、
-        // 分岐が text[ti, e) に完全一致する e をすべて試してから後続を照合する。
-        // ponytail: '*' を含む分岐は終了位置ごとに分岐を照合し直すため O(n^2)。遅い場合は分岐ごとのメモ化を追加する
-        auto best_pos = ti;
-        auto found = false;
-        auto best_nonempty = false;
-        auto const consider = [&](size_t pos) {
-          auto const nonempty = pos > match_start;
-          if (!found || (nonempty && !best_nonempty) || (nonempty == best_nonempty && pos < best_pos)) {
-            best_pos = pos;
-            found = true;
-            best_nonempty = nonempty;
-          }
-        };
-        for (auto branch = wildcard_plan<PAT>::first_branch[pi];
-             branch != wildcard_plan<PAT>::NO_BRANCH;
-             branch = wildcard_plan<PAT>::next_branch[branch]) {
-          auto const branch_end = wildcard_plan<PAT>::branch_end[branch];
-          if (partial && after_alt >= pi_end) {
-            auto const br = wildcard_match_impl<PAT>(text, ti, branch, branch_end, true, memo, match_start);
-            if (br.matched) {
-              consider(br.pos);
+          ++ti;
+          pi = close + 1;
+          continue;
+        }
+        // Not a valid set; fall through to literal match for '['
+      }
+
+      // Alternative: (branch1|branch2|...)
+      if (c == '(') {
+        auto const close = wildcard_plan<PAT>::close_parens[pi];
+        if (close < pi_end) {
+          auto const after_alt = close + 1uz;
+          auto const suffix = match_continuation{after_alt, pi_end, cont};
+          auto const* const suffix_cont = after_alt < pi_end ? &suffix : cont;
+
+          auto best_pos = ti;
+          auto found = false;
+          auto best_nonempty = false;
+          auto const consider = [&](size_t pos) {
+            auto const nonempty = pos > match_start;
+            if (!found || (nonempty && !best_nonempty) || (nonempty == best_nonempty && pos < best_pos)) {
+              best_pos = pos;
+              found = true;
+              best_nonempty = nonempty;
             }
-            continue;
-          }
-          auto const max_len = wildcard_plan<PAT>::branch_max_length[branch];
-          auto const last = (max_len >= text.size() - ti) ? text.size() : ti + max_len;
-          for (auto e = ti; e <= last; ++e) {
-            // 分岐の照合範囲は pi_end != PAT.size() のためメモには記録されず、切り詰めたテキストでも安全
-            auto const br = wildcard_match_impl<PAT>(text.substr(0, e), ti, branch, branch_end, false, memo, match_start);
+          };
+          for (auto branch = wildcard_plan<PAT>::first_branch[pi]; branch != wildcard_plan<PAT>::NO_BRANCH; branch = wildcard_plan<PAT>::next_branch[branch]) {
+            auto const branch_end = wildcard_plan<PAT>::branch_end[branch];
+            auto const br = wildcard_match_impl<PAT>(text, ti, branch, branch_end, partial, memo, match_start, suffix_cont);
             if (!br.matched)
               continue;
-            if (after_alt >= pi_end) {
-              if (e == text.size()) {
-                return {true, e};
-              }
-            } else {
-              auto const rr = wildcard_match_impl<PAT>(text, e, after_alt, pi_end, partial, memo, match_start);
-              if (rr.matched) {
-                if (partial) {
-                  consider(rr.pos);
-                  if (rr.pos == match_start && wildcard_plan<PAT>::branch_pure_star[branch]) {
-                    break;
-                  }
-                } else {
-                  return rr;
-                }
-              }
-            }
+            if (!partial)
+              return br;
+            consider(br.pos);
           }
+          if (partial && found)
+            return {true, best_pos};
+          return {false, ti};
         }
-        if (partial && found)
-          return {true, best_pos};
-        return {false, ti};
+        // Not a valid alternative; fall through to literal match for '('
       }
-      // Not a valid alternative; fall through to literal match for '('
+
+      // Literal character
+      if (ti >= text.size() || text[ti] != c)
+        return {false, ti};
+      ++ti;
+      ++pi;
     }
 
-    // Literal character
-    if (ti >= text.size() || text[ti] != c) return {false, ti};
-    ++ti;
-    ++pi;
+    if (cont != nullptr) {
+      auto const next = cont;
+      pi = next->pi;
+      pi_end = next->pi_end;
+      cont = next->next;
+      continue;
+    }
+    break;
   }
 
   if (partial) return {true, ti};
@@ -15465,15 +15457,16 @@ template <FrozenString PAT>
  * @return match_result1
  */
 template <FrozenString PAT>
-[[nodiscard]] constexpr match_result wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false, wildcard_memo<PAT>* memo = nullptr,
-                                                         size_t match_start = 0) noexcept {
-  if (memo != nullptr) {
+[[nodiscard]] constexpr match_result wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false, wildcard_memo<PAT>* memo = nullptr, size_t match_start = 0,
+                                                         match_continuation const* cont = nullptr) noexcept {
+  auto const use_memo = memo != nullptr && cont == nullptr;
+  if (use_memo) {
     if (auto const cached = memo->get(ti, pi, pi_end, partial)) {
       return *cached;
     }
   }
-  auto const result = wildcard_match_uncached<PAT>(text, ti, pi, pi_end, partial, memo, match_start);
-  if (memo != nullptr) {
+  auto const result = wildcard_match_uncached<PAT>(text, ti, pi, pi_end, partial, memo, match_start, cont);
+  if (use_memo) {
     memo->store(ti, pi, pi_end, partial, result);
   }
   return result;
