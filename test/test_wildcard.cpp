@@ -504,6 +504,42 @@ TEST_CASE("wildcard_find: star alternatives choose shortest overall end") {
   static_assert(many_stars.has_value() && many_stars->size() == 30);
   REQUIRE(many_stars.has_value());
   REQUIRE(many_stars->size() == 30);
+  constexpr auto nested_empty = wildcard_find<"((|a))">("a");
+  static_assert(nested_empty.has_value() && *nested_empty == "a");
+  REQUIRE(nested_empty.has_value());
+  REQUIRE(*nested_empty == "a");
+  constexpr auto nested_empty_tail = wildcard_find<"((a|))">("a");
+  static_assert(nested_empty_tail.has_value() && *nested_empty_tail == "a");
+  REQUIRE(nested_empty_tail.has_value());
+  REQUIRE(*nested_empty_tail == "a");
+  constexpr auto nested_branch = wildcard_find<"((|a)|ab)">("ab");
+  static_assert(nested_branch.has_value() && *nested_branch == "a");
+  REQUIRE(nested_branch.has_value());
+  REQUIRE(*nested_branch == "a");
+  constexpr auto nested_seq = wildcard_find<"((|a)(|b))">("ab");
+  static_assert(nested_seq.has_value() && *nested_seq == "a");
+  REQUIRE(nested_seq.has_value());
+  REQUIRE(*nested_seq == "a");
+  constexpr auto grouped_star_suffix = wildcard_find<"(*)*">("hello");
+  static_assert(!grouped_star_suffix.has_value());
+  REQUIRE_FALSE(grouped_star_suffix.has_value());
+  constexpr auto grouped_two_stars = wildcard_find<"(*)(*)">("hello");
+  static_assert(!grouped_two_stars.has_value());
+  REQUIRE_FALSE(grouped_two_stars.has_value());
+  constexpr auto grouped_star_empty_suffix = wildcard_find<"(*)(|a)">("b");
+  static_assert(!grouped_star_empty_suffix.has_value());
+  REQUIRE_FALSE(grouped_star_empty_suffix.has_value());
+  constexpr auto grouped_star_alt = wildcard_find<"(*)(|a)">("ba");
+  static_assert(grouped_star_alt.has_value() && *grouped_star_alt == "a");
+  REQUIRE(grouped_star_alt.has_value());
+  REQUIRE(*grouped_star_alt == "a");
+  auto const long_text = std::string(120, 'a') + "b";
+  auto const long_literal = wildcard_find<"*a*a*a*a*a*a*a*a*a*ab">(long_text);
+  REQUIRE(long_literal.has_value());
+  REQUIRE(long_literal->size() == long_text.size());
+  auto const long_class = wildcard_find<"*[a]*[a]*[a]*[a]*[a]*[a]*[a]*[a]*[a]*ab">(long_text);
+  REQUIRE(long_class.has_value());
+  REQUIRE(long_class->size() == long_text.size());
 }
 
 TEST_CASE("wildcard_find: leading star alternatives skip empty current-start match") {

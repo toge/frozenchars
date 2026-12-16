@@ -86,6 +86,7 @@ private:
     std::array<size_t, PAT.size()> branch_end{};
     std::array<size_t, PAT.size()> next_branch{};
     std::array<size_t, PAT.size()> branch_max_length{};
+    std::array<bool, PAT.size() + 1uz> has_alternatives_from{};
     size_t fixed_prefix_length = 0;
   };
 
@@ -126,6 +127,12 @@ private:
       if (PAT.data()[i] == '(') {
         data.close_parens[i] = find_matching_close_paren<PAT>(i);
       }
+    }
+
+    data.has_alternatives_from[PAT.size()] = false;
+    for (auto i = PAT.size(); i > 0; --i) {
+      auto const idx = i - 1;
+      data.has_alternatives_from[idx] = (PAT.data()[idx] == '(' && data.close_parens[idx] < PAT.size()) || data.has_alternatives_from[i];
     }
 
     for (auto i = 0uz; i < PAT.size(); ++i) {
@@ -260,6 +267,7 @@ public:
   static constexpr auto branch_end = data.branch_end;
   static constexpr auto next_branch = data.next_branch;
   static constexpr auto branch_max_length = data.branch_max_length;
+  static constexpr auto has_alternatives_from = data.has_alternatives_from;
   static constexpr auto fixed_prefix_length = data.fixed_prefix_length;
 };
 
@@ -465,6 +473,7 @@ template <FrozenString PAT>
         ++lit_end;
       }
 
+      auto const remain_has_alternatives = wildcard_plan<PAT>::has_alternatives_from[pi];
       if (lit_start < lit_end) {
         auto lit_sv = std::string_view{PAT.data() + lit_start, lit_end - lit_start};
         auto best_found = false;
@@ -477,7 +486,7 @@ template <FrozenString PAT>
           auto r = wildcard_match_impl<PAT>(text, found + lit_sv.size(), lit_end, pi_end, partial, memo, match_start);
           if (!r.matched)
             continue;
-          if (!partial)
+          if (!partial || !remain_has_alternatives)
             return r;
           if (!best_found || r.pos < best_pos) {
             best_found = true;
@@ -498,7 +507,7 @@ template <FrozenString PAT>
         auto r = wildcard_match_impl<PAT>(text, i, pi, pi_end, partial, memo, match_start);
         if (!r.matched)
           continue;
-        if (!partial)
+        if (!partial || !remain_has_alternatives)
           return r;
         if (r.pos == match_start)
           return r;
@@ -559,18 +568,23 @@ template <FrozenString PAT>
         for (auto branch = wildcard_plan<PAT>::first_branch[pi];
              branch != wildcard_plan<PAT>::NO_BRANCH;
              branch = wildcard_plan<PAT>::next_branch[branch]) {
+          auto const branch_end = wildcard_plan<PAT>::branch_end[branch];
+          if (partial && after_alt >= pi_end) {
+            auto const br = wildcard_match_impl<PAT>(text, ti, branch, branch_end, true, memo, match_start);
+            if (br.matched) {
+              consider(br.pos);
+            }
+            continue;
+          }
           auto const max_len = wildcard_plan<PAT>::branch_max_length[branch];
           auto const last = (max_len >= text.size() - ti) ? text.size() : ti + max_len;
           for (auto e = ti; e <= last; ++e) {
             // 分岐の照合範囲は pi_end != PAT.size() のためメモには記録されず、切り詰めたテキストでも安全
-            auto const br = wildcard_match_impl<PAT>(text.substr(0, e), ti, branch, wildcard_plan<PAT>::branch_end[branch], false, memo, match_start);
+            auto const br = wildcard_match_impl<PAT>(text.substr(0, e), ti, branch, branch_end, false, memo, match_start);
             if (!br.matched)
               continue;
             if (after_alt >= pi_end) {
-              if (partial) {
-                consider(e);
-                break;
-              } else if (e == text.size()) {
+              if (e == text.size()) {
                 return {true, e};
               }
             } else {
@@ -578,6 +592,9 @@ template <FrozenString PAT>
               if (rr.matched) {
                 if (partial) {
                   consider(rr.pos);
+                  if (rr.pos == match_start) {
+                    break;
+                  }
                 } else {
                   return rr;
                 }
