@@ -566,12 +566,12 @@ TEST_CASE("wildcard_find: star alternatives choose shortest overall end") {
   auto const nested_nonempty_shortest = wildcard_find<"((a|ab)(bcd|c))">("abcd");
   REQUIRE(nested_nonempty_shortest.has_value());
   REQUIRE(*nested_nonempty_shortest == "abc");
-  static_assert(wildcard_match<"((a|b)*)c">("abc"));
-  static_assert(!wildcard_match<"((a|b)*)c">("ab"));
-  static_assert(!wildcard_match<"((a|b)*)c">("abcx"));
-  static_assert(wildcard_match<"(a*)(b*)c">("aabbc"));
-  static_assert(!wildcard_match<"(a*)(b*)c">("aabb"));
-  static_assert(wildcard_match<"((|a)*)(|b)">("ab"));
+  REQUIRE(wildcard_match<"((a|b)*)c">("abc"));
+  REQUIRE_FALSE(wildcard_match<"((a|b)*)c">("ab"));
+  REQUIRE_FALSE(wildcard_match<"((a|b)*)c">("abcx"));
+  REQUIRE(wildcard_match<"(a*)(b*)c">("aabbc"));
+  REQUIRE_FALSE(wildcard_match<"(a*)(b*)c">("aabb"));
+  REQUIRE(wildcard_match<"((|a)*)(|b)">("ab"));
   auto const long_text = std::string(120, 'a') + "b";
   auto const long_literal = wildcard_find<"*a*a*a*a*a*a*a*a*a*ab">(long_text);
   REQUIRE(long_literal.has_value());
