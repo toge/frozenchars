@@ -6,17 +6,37 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-16
+
 ### Changed
 
 - Glaze 連携 (`glaze_frozen_map.hpp`): `frozen_map` の JSON 書き出しが一時 `std::map` を確保しなくなった。キーは宣言順で出力され（0.9.0 はアルファベット順）、`glz::opts::skip_null_members`（既定 `true`）に従って null 値のキーを省略する。ムーブオンリーの値型も書き出せる。
 - ビルド設定 (`CMakeLists.txt`): `BUILD_TEST` の既定値とテストサブディレクトリの追加はトップレベルビルド時だけ有効。警告オプション（`-Wall` など）はトップレベルビルド時のみ追加し、`add_subdirectory` で取り込む利用側には伝播しない。
+- `build_timestamp()` (`log.hpp`): `__DATE__` / `__TIME__` をローカル時刻として扱い、末尾に `Z` を付けない 19 文字の日時に変更した（0.9.0 は UTC 扱いの 20 文字）。`format_iso_datetime` は従来どおり `Z` 付き。`compilation_timestamp()` もローカル時刻を保持することをドキュメントに明記した。
+- `FROZENCHARS_CONSTEVAL_FAIL` / 実行時の前提条件違反 (`config.hpp`): 例外有効ビルドでも `throw` せず、メッセージを stderr に出力して `std::abort()` する挙動に統一した。
+- `frozen_format`: 未対応の型指定子・引数型の不一致・余分な指定子・空の精度・代替形式 (`#`) をコンパイルエラーに変更した。
+- Glaze 連携 (`glaze_frozen_map.hpp`): `glz::unescape_json_key` の戻り値型を `std::optional<std::string_view>` からステータス付きの `unescape_json_key_result` に変更した（直接利用している場合はソース非互換）。
+- ビルドスクリプト (`build.sh`, `test.sh`): リポジトリに追加した。`bash build.sh [static]` で triplet と出力ディレクトリを切り替え、`bash test.sh [build_dir]` でテストを実行する。既存の `CXXFLAGS` などを保持し、`VCPKG_TARGET_TRIPLET` を CMake に明示的に渡す。
 
 ### Fixed
 
 - `frozen_format`: `long long` の最小値を `{}` でフォーマットすると符号付き整数オーバーフロー（未定義動作）になっていた。空文字列に `:c` を指定すると範囲外読み出しになっていた。`__cpp_lib_constexpr_format` の判定前に `<version>` を include する。
-- `frozen_map`: ルックアップテーブル／CHD のシード探索が 16 刻みで候補を飛ばしていたため、衝突ゼロのシードが存在しても見つからずコンパイルに失敗することがあった。キー長がすべて一意な場合はテーブル構築を省略する。
+- `frozen_map`: ルックアップテーブル／CHD のシード探索が 16 刻みで候補を飛ばしていたため、衝突ゼロのシードが存在しても見つからずコンパイルに失敗することがあった。キー長がすべて一意な場合はテーブル構築を省略する。シード探索をビットセット化し、ルックアップテーブルの負荷率を 1/16 に下げて 64 キーでも定数評価の上限内に収まるようにした。
 - Glaze 連携 (`glaze_frozen_map.hpp`): JSON キーの不正なエスケープ（`"\x61"` など）は、キーが内部デコード用バッファを超えても `syntax_error` として拒否する。書き出しは固定サイズバッファの容量超過を `buffer_overflow` として返し、Glaze の `opening_handled` / `closing_handled` オプションを反映する。
+- Glaze 連携 (`glaze_frozen_map.hpp`): エスケープキー用バッファを `max_key_length` から算出し、エスケープを含まないキーではデコード用バッファを確保しない。生の JSON キーの制御文字を拒否し、`validate_utf8` オプションに従って UTF-8 を検証する。
 - `hash_combine`: 64bit 環境では 64bit の黄金比定数を使用する（ハッシュ値は変わる）。
+- `frozen_format`: 浮動小数点の丸めを `double` の正確な 10 進展開で判定し、`std::format` と同じ最近接偶数丸めに一致させた（境界値の出力が変わる）。`F` / `E` / `G` で指数と非有限値も含めて正しく大文字化する。`0` フラグと明示アラインメントを併用したときは 0 埋めしない。
+- `frozen_format`: 未対応の引数型（`requires { arg.sv(); }` も `std::string_view(arg)` も成立しない型）を型指定子なしでもコンパイルエラーにする。定数評価時の診断を `consteval_fail` に統一する。
+- `detail::to_dec_chars`: `std::to_chars` 非対応環境のフォールバックで `LLONG_MIN` の符号反転が未定義動作になっていた。符号なし変換で安全に扱い、未使用のバッファを生成しない。
+- `parse_number`: 実行時パスが `++1` や `+-1` のような連続した符号を受理していた。`std::errc::invalid_argument` を返すようにした。
+- `word_wrap`: 幅ちょうどの位置にある既存の改行を二重に出力していた問題を修正した。
+- `arrow_proxy`: コピー／ムーブ時に参照メンバが元のオブジェクトを指したままになっていた。新しい `ref_v` に再バインドするようにし、代入演算子を削除した。
+- `wildcard_match` / `wildcard_find`: 空の分岐（`(|a)`、`(a|)`、`(a||b)`）・入れ子グループ・`*` の後続パターン・代替の試行順で一致結果が誤っていた。`wildcard_find` は空分岐や代替順序でも最短の非空マッチを返す。`*` のバックトラックをメモ化し、成功結果のキャッシュと非 `*` パターンでのメモ確保省略により計算量を安定させた。
+- `wildcard_match` / `wildcard_find`: 文字集合内の記号をグループ構文として扱わず、`frozen_regex` への委譲時は文字クラス内のエスケープ・符号付き／符号なし `char` の比較・連続ハイフンを検証するよう修正した。
+- `minify_html`: HTML コメント除去時に空白を挿入せず、`<style>` 内の CSS 文字列リテラル・HTML コメント・バックスラッシュエスケープ・エスケープ済み構文文字・未閉じ文字列の改行・閉じタグ直前の空白を保護する。自己閉じタグで出力が膨張しないようにした。
+- `minify_yaml`: 引用符の開始判定、エスケープ改行と CRLF、複数行引用符スカラー／キーの状態・インデント・空行・行末、プレーンスカラーの継続行、フローコレクションと明示的キー・値・単独 `:` 行、コンパクトマッピングと連続指示子、タグ・verbatim タグ・プロパティ `!<`、閉じノード状態を修正した。
+- `remove_regex_comment`: 文字クラス先頭の `]` と POSIX 文字クラス（collating / equivalence を含む）の扱いを修正した。
+- CI (`.github/workflows/ci.yml`): GCC 16 のマトリクスを Fedora 45 に変更し、README と AGENTS.md の記載を合わせた。
 
 ## [0.9.0] - 2026-11-19
 
@@ -189,7 +209,8 @@
 
 - 一部機能に既知の不具合が残存しています（詳細は Issue を参照）。
 
-[Unreleased]: https://github.com/toge/frozenchars/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/toge/frozenchars/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/toge/frozenchars/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/toge/frozenchars/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/toge/frozenchars/compare/v0.8.1...v0.8.2
 [0.8.0]: https://github.com/toge/frozenchars/compare/v0.7.0...v0.8.0
