@@ -15179,7 +15179,7 @@ inline constexpr bool wildcard_has_star_v = []() consteval {
  * @brief バックトレッキングの成功・失敗状態を記録するメモ
  *
  * `*` の後ろに `?` / `[` / `(` / `\` が続くパターンでは、素朴なバックトレッキングは
- * `*` の個数に対して指数的に増える。このメモは (テキスト位置, パターン位置, partial) の
+ * `*` の個数に対して指数的に増える。このメモは (テキスト位置, パターン位置) の
  * 結果を記録し、同じ状態の再計算を省略する（メモ化により O(text × pattern) に収まる）。
  *
  * 記録対象はパターン全体（pi_end == PAT.size()）に限定し、テキスト長も上限を設ける。
@@ -15207,7 +15207,6 @@ struct wildcard_memo {
    * @param ti テキスト位置
    * @param pi パターン位置
    * @param pi_end パターン範囲の終端（パターン全体以外では記録しない）
-   * @param partial 途中までFuelするモードか
    * @return 記録済みなら結果。未計算または記録対象外なら nullopt
    */
   [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end) const noexcept -> std::optional<match_result> {
@@ -15296,8 +15295,12 @@ template <FrozenString PAT>
             for (auto i = ti; i <= text.size(); ++i) {
               if (partial && best_found && i >= best_pos)
                 break;
-              auto r = wildcard_match_impl<PAT>(text, i, next->pi, next->pi_end, partial, memo, match_start, next->next);
+              auto const next_match_start = (partial && ti == match_start && i > ti) ? i : match_start;
+              auto const child_memo = next_match_start == match_start ? memo : nullptr;
+              auto r = wildcard_match_impl<PAT>(text, i, next->pi, next->pi_end, partial, child_memo, next_match_start, next->next);
               if (!r.matched)
+                continue;
+              if (partial && ti == match_start && i > ti && r.pos == i)
                 continue;
               if (!partial || !remain_has_alternatives)
                 return r;
@@ -15356,8 +15359,12 @@ template <FrozenString PAT>
         for (auto i = ti; i <= text.size(); ++i) {
           if (partial && best_found && i >= best_pos)
             break;
-          auto r = wildcard_match_impl<PAT>(text, i, pi, pi_end, partial, memo, match_start, cont);
+          auto const next_match_start = (partial && ti == match_start && i > ti) ? i : match_start;
+          auto const child_memo = next_match_start == match_start ? memo : nullptr;
+          auto r = wildcard_match_impl<PAT>(text, i, pi, pi_end, partial, child_memo, next_match_start, cont);
           if (!r.matched)
+            continue;
+          if (partial && ti == match_start && i > ti && r.pos == i)
             continue;
           if (!partial || !remain_has_alternatives)
             return r;
