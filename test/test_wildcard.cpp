@@ -621,8 +621,28 @@ TEST_CASE("wildcard_find_all: alternatives") {
 TEST_CASE("wildcard: character class escapes and ranges match across paths") {
   static_assert(wildcard_match<"[\\q]*">("q"));
   static_assert(wildcard_match<"[\\q]">("q"));
+  static_assert(!wildcard_match<"[\\q]">("\\"));
   static_assert(wildcard_match<"[z-aa]*">("a"));
   static_assert(wildcard_match<"[z-aa]">("a"));
+  static_assert(!wildcard_match<"[z-aa]">("z"));
+  static_assert(!wildcard_match<"[z-aa]">("m"));
+  static_assert(detail::wildcard_to_regex_helper<"[\\--a]">::can_delegate);
+  static_assert(wildcard_match<"[\\--a]">("a"));
+  static_assert(wildcard_match<"[\\--a]">("-"));
+  static_assert(detail::wildcard_to_regex_helper<"[A-\\]]">::can_delegate);
+  static_assert(wildcard_match<"[A-\\]]">("A"));
+  static_assert(detail::wildcard_to_regex_helper<"[\\^a]">::can_delegate);
+  static_assert(wildcard_match<"[\\^a]">("^"));
+  static_assert(wildcard_match<"[\\^a]">("a"));
+  static_assert(!wildcard_match<"[\\^a]">("b"));
+  static_assert(!detail::wildcard_to_regex_helper<"[a-\x80]">::can_delegate);
+  static_assert(wildcard_match<"[a-\x80]*">("a"));
+  static_assert(wildcard_match<"[a-\x80]*">("\x80"));
+  static_assert(wildcard_match<"[a-\x80]">("a"));
+  static_assert(!detail::wildcard_to_regex_helper<"[\x80-a]">::can_delegate);
+  static_assert(!detail::wildcard_to_regex_helper<"[a-b--e]">::can_delegate);
+  static_assert(!wildcard_match<"[a-b--e]*">("0"));
+  static_assert(!wildcard_match<"[a-b--e]">("0"));
 }
 
 TEST_CASE("wildcard: [!...] negation matches punctuation (no regex delegation)") {
