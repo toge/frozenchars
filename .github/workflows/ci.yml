@@ -14,10 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # gcc 16 : Fedora 44
+        # gcc 16 : Fedora 45
         # gcc 15 : Fedora 43
         # gcc 14 : Fedora 41
-        fedora_version: ["44", "43", "41"]
+        fedora_version: ["45", "43", "41"]
 
     # 定義したバージョンを動的にコンテナへ割り当て
     container: fedora:${{ matrix.fedora_version }}
