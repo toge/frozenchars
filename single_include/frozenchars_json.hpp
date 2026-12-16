@@ -14815,6 +14815,8 @@ private:
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -15162,6 +15164,18 @@ struct wildcard_to_regex_helper {
 };
 
 /**
+ * @brief パターンに `*` が含まれるか
+ */
+template <FrozenString PAT>
+inline constexpr bool wildcard_has_star_v = []() consteval {
+  for (auto i = 0uz; i < PAT.size(); ++i) {
+    if (PAT.data()[i] == '*')
+      return true;
+  }
+  return false;
+}();
+
+/**
  * @brief バックトレッキングの成功・失敗状態を記録するメモ
  *
  * `*` の後ろに `?` / `[` / `(` / `\` が続くパターンでは、素朴なバックトレッキングは
@@ -15179,13 +15193,14 @@ struct wildcard_memo {
   static constexpr size_t k_stride = PAT.size() + 1uz;
   /// メモ化するテキスト位置の上限
   static constexpr size_t k_text_cap = (2048uz / k_stride) > 64uz ? 2048uz / k_stride : 64uz;
-  static constexpr size_t k_unknown = 0uz;
-  static constexpr size_t k_failed = 1uz;
-  static constexpr size_t k_success_bias = 2uz;
+  static constexpr std::uint32_t k_unknown = 0u;
+  static constexpr std::uint32_t k_failed = 1u;
+  static constexpr std::uint32_t k_success_bias = 2u;
+  static constexpr size_t k_max_pos = static_cast<size_t>(std::numeric_limits<std::uint32_t>::max()) - k_success_bias;
   /// 0 = 未計算, 1 = 失敗, 2 以上 = 成功時の終了位置 + 2
-  std::array<size_t, k_stride * k_text_cap * 2uz> states{};
+  std::array<std::uint32_t, k_stride * k_text_cap> states{};
 
-  [[nodiscard]] constexpr auto index(size_t ti, size_t pi, bool partial) const noexcept -> size_t { return ((partial ? k_text_cap : 0uz) + ti) * k_stride + pi; }
+  [[nodiscard]] constexpr auto index(size_t ti, size_t pi) const noexcept -> size_t { return ti * k_stride + pi; }
 
   /**
    * @brief 状態に対応する記録済みの結果を取得する
@@ -15195,28 +15210,34 @@ struct wildcard_memo {
    * @param partial 途中までFuelするモードか
    * @return 記録済みなら結果。未計算または記録対象外なら nullopt
    */
-  [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end, bool partial) const noexcept -> std::optional<match_result> {
+  [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end) const noexcept -> std::optional<match_result> {
     if (pi_end != PAT.size() || ti >= k_text_cap) {
       return std::nullopt;
     }
-    auto const value = states[index(ti, pi, partial)];
+    auto const value = states[index(ti, pi)];
     if (value == k_unknown) {
       return std::nullopt;
     }
     if (value == k_failed) {
       return match_result{false, ti};
     }
-    return match_result{true, value - k_success_bias};
+    return match_result{true, static_cast<size_t>(value - k_success_bias)};
   }
 
   /**
    * @brief 状態に対応する結果を記録する
    */
-  constexpr void store(size_t ti, size_t pi, size_t pi_end, bool partial, match_result result) noexcept {
+  constexpr void store(size_t ti, size_t pi, size_t pi_end, match_result result) noexcept {
     if (pi_end != PAT.size() || ti >= k_text_cap) {
       return;
     }
-    states[index(ti, pi, partial)] = result.matched ? result.pos + k_success_bias : k_failed;
+    if (result.matched) {
+      if (result.pos <= k_max_pos) {
+        states[index(ti, pi)] = static_cast<std::uint32_t>(result.pos + k_success_bias);
+      }
+    } else {
+      states[index(ti, pi)] = k_failed;
+    }
   }
 };
 
@@ -15462,15 +15483,28 @@ template <FrozenString PAT>
                                                          match_continuation const* cont = nullptr) noexcept {
   auto const use_memo = memo != nullptr && cont == nullptr;
   if (use_memo) {
-    if (auto const cached = memo->get(ti, pi, pi_end, partial)) {
+    if (auto const cached = memo->get(ti, pi, pi_end)) {
       return *cached;
     }
   }
   auto const result = wildcard_match_uncached<PAT>(text, ti, pi, pi_end, partial, memo, match_start, cont);
   if (use_memo) {
-    memo->store(ti, pi, pi_end, partial, result);
+    memo->store(ti, pi, pi_end, result);
   }
   return result;
+}
+
+/**
+ * @brief トップレベルのマッチングを実行し、`*` がある場合のみメモを確保する
+ */
+template <FrozenString PAT>
+[[nodiscard]] constexpr match_result wildcard_match_top(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, size_t match_start) noexcept {
+  if constexpr (wildcard_has_star_v<PAT>) {
+    auto memo = wildcard_memo<PAT>{};
+    return wildcard_match_impl<PAT>(text, ti, pi, pi_end, partial, &memo, match_start);
+  } else {
+    return wildcard_match_impl<PAT>(text, ti, pi, pi_end, partial, nullptr, match_start);
+  }
 }
 
 /**
@@ -15543,8 +15577,7 @@ struct find_result {
 template <FrozenString PAT>
 [[nodiscard]] constexpr auto wildcard_find_shortest_match_from(std::string_view text, size_t start) noexcept
   -> std::optional<find_result> {
-  auto memo = wildcard_memo<PAT>{};
-  auto const r = wildcard_match_impl<PAT>(text, start, 0, PAT.size(), true, &memo, start);
+  auto const r = wildcard_match_top<PAT>(text, start, 0, PAT.size(), true, start);
   if (r.matched && r.pos > start) {
     return find_result{start, r.pos};
   }
@@ -15792,12 +15825,10 @@ template <FrozenString PAT>
       middle = text.substr(0, text.size() - suff_len);
     }
 
-    auto memo = detail::wildcard_memo<PAT>{};
-    return detail::wildcard_match_impl<PAT>(middle, pref_len, pref_len, suff_start, false, &memo).matched;
+    return detail::wildcard_match_top<PAT>(middle, pref_len, pref_len, suff_start, false, 0).matched;
   }
 
-  auto memo = detail::wildcard_memo<PAT>{};
-  return detail::wildcard_match_impl<PAT>(text, 0, 0, PAT.size(), false, &memo).matched;
+  return detail::wildcard_match_top<PAT>(text, 0, 0, PAT.size(), false, 0).matched;
 }
 
 /**
