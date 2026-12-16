@@ -418,6 +418,64 @@ static_assert(requires(IntPerfectMap& map, IntPerfectMap const& cmap) {
   { cmap.count("timeout") } -> std::same_as<IntPerfectMap::size_type>;
 });
 
+TEST_CASE("frozen_map 64 same-length keys compile and lookup", "[frozen_map]") {
+  using Map =
+      frozen_map<int, "k000"_fs, "k001"_fs, "k002"_fs, "k003"_fs, "k004"_fs, "k005"_fs, "k006"_fs, "k007"_fs, "k008"_fs, "k009"_fs, "k010"_fs, "k011"_fs, "k012"_fs, "k013"_fs, "k014"_fs, "k015"_fs,
+                 "k016"_fs, "k017"_fs, "k018"_fs, "k019"_fs, "k020"_fs, "k021"_fs, "k022"_fs, "k023"_fs, "k024"_fs, "k025"_fs, "k026"_fs, "k027"_fs, "k028"_fs, "k029"_fs, "k030"_fs, "k031"_fs,
+                 "k032"_fs, "k033"_fs, "k034"_fs, "k035"_fs, "k036"_fs, "k037"_fs, "k038"_fs, "k039"_fs, "k040"_fs, "k041"_fs, "k042"_fs, "k043"_fs, "k044"_fs, "k045"_fs, "k046"_fs, "k047"_fs,
+                 "k048"_fs, "k049"_fs, "k050"_fs, "k051"_fs, "k052"_fs, "k053"_fs, "k054"_fs, "k055"_fs, "k056"_fs, "k057"_fs, "k058"_fs, "k059"_fs, "k060"_fs, "k061"_fs, "k062"_fs, "k063"_fs>;
+  constexpr Map map = [] {
+    auto values = std::array<int, 64>{};
+    for (auto i = 0uz; i < values.size(); ++i)
+      values[i] = static_cast<int>(i);
+    return Map{values};
+  }();
+  auto constexpr all_found = [&] {
+    for (auto i = 0uz; i < Map::size(); ++i) {
+      auto const key = Map::keys_in_declaration_order()[i];
+      auto const it = map.find(key);
+      if (it == map.end() || it->value != static_cast<int>(i))
+        return false;
+    }
+    return true;
+  }();
+  STATIC_CHECK(all_found);
+  REQUIRE(all_found);
+  for (auto i = 0uz; i < Map::size(); ++i) {
+    auto const key = Map::keys_in_declaration_order()[i];
+    REQUIRE(map.at(key).has_value());
+    REQUIRE(map.at(key)->get() == static_cast<int>(i));
+  }
+  REQUIRE_FALSE(map.contains("k064"));
+  REQUIRE_FALSE(map.contains("k00"));
+  REQUIRE_FALSE(map.contains("k0000"));
+  REQUIRE(map.at("k064").error() == std::errc::invalid_argument);
+}
+
+TEST_CASE("frozen_map 64 16-byte same-length keys compile and lookup", "[frozen_map]") {
+  using Map =
+      frozen_map<int, "bbbbbbbbbbbb_000"_fs, "bbbbbbbbbbbb_001"_fs, "bbbbbbbbbbbb_002"_fs, "bbbbbbbbbbbb_003"_fs, "bbbbbbbbbbbb_004"_fs, "bbbbbbbbbbbb_005"_fs, "bbbbbbbbbbbb_006"_fs,
+                 "bbbbbbbbbbbb_007"_fs, "bbbbbbbbbbbb_008"_fs, "bbbbbbbbbbbb_009"_fs, "bbbbbbbbbbbb_010"_fs, "bbbbbbbbbbbb_011"_fs, "bbbbbbbbbbbb_012"_fs, "bbbbbbbbbbbb_013"_fs, "bbbbbbbbbbbb_014"_fs,
+                 "bbbbbbbbbbbb_015"_fs, "bbbbbbbbbbbb_016"_fs, "bbbbbbbbbbbb_017"_fs, "bbbbbbbbbbbb_018"_fs, "bbbbbbbbbbbb_019"_fs, "bbbbbbbbbbbb_020"_fs, "bbbbbbbbbbbb_021"_fs, "bbbbbbbbbbbb_022"_fs,
+                 "bbbbbbbbbbbb_023"_fs, "bbbbbbbbbbbb_024"_fs, "bbbbbbbbbbbb_025"_fs, "bbbbbbbbbbbb_026"_fs, "bbbbbbbbbbbb_027"_fs, "bbbbbbbbbbbb_028"_fs, "bbbbbbbbbbbb_029"_fs, "bbbbbbbbbbbb_030"_fs,
+                 "bbbbbbbbbbbb_031"_fs, "bbbbbbbbbbbb_032"_fs, "bbbbbbbbbbbb_033"_fs, "bbbbbbbbbbbb_034"_fs, "bbbbbbbbbbbb_035"_fs, "bbbbbbbbbbbb_036"_fs, "bbbbbbbbbbbb_037"_fs, "bbbbbbbbbbbb_038"_fs,
+                 "bbbbbbbbbbbb_039"_fs, "bbbbbbbbbbbb_040"_fs, "bbbbbbbbbbbb_041"_fs, "bbbbbbbbbbbb_042"_fs, "bbbbbbbbbbbb_043"_fs, "bbbbbbbbbbbb_044"_fs, "bbbbbbbbbbbb_045"_fs, "bbbbbbbbbbbb_046"_fs,
+                 "bbbbbbbbbbbb_047"_fs, "bbbbbbbbbbbb_048"_fs, "bbbbbbbbbbbb_049"_fs, "bbbbbbbbbbbb_050"_fs, "bbbbbbbbbbbb_051"_fs, "bbbbbbbbbbbb_052"_fs, "bbbbbbbbbbbb_053"_fs, "bbbbbbbbbbbb_054"_fs,
+                 "bbbbbbbbbbbb_055"_fs, "bbbbbbbbbbbb_056"_fs, "bbbbbbbbbbbb_057"_fs, "bbbbbbbbbbbb_058"_fs, "bbbbbbbbbbbb_059"_fs, "bbbbbbbbbbbb_060"_fs, "bbbbbbbbbbbb_061"_fs, "bbbbbbbbbbbb_062"_fs,
+                 "bbbbbbbbbbbb_063"_fs>;
+  constexpr Map map = [] {
+    auto values = std::array<int, 64>{};
+    for (auto i = 0uz; i < values.size(); ++i)
+      values[i] = static_cast<int>(i);
+    return Map{values};
+  }();
+  STATIC_CHECK(map.at("bbbbbbbbbbbb_000")->get() == 0);
+  STATIC_CHECK(map.at("bbbbbbbbbbbb_063")->get() == 63);
+  REQUIRE(map.at("bbbbbbbbbbbb_031")->get() == 31);
+  REQUIRE_FALSE(map.contains("bbbbbbbbbbbb_064"));
+  REQUIRE(map.at("bbbbbbbbbbbb_064").error() == std::errc::invalid_argument);
+}
+
 TEST_CASE("frozen_map iterators model random_access_iterator", "[frozen_map]") {
   using Map = frozen_map<int, "timeout"_fs, "retry"_fs>;
   static_assert(std::forward_iterator<Map::iterator>);
