@@ -459,16 +459,20 @@ TEST_CASE("wildcard_find: shortest non-empty match with empty/ordered alternativ
 }
 
 TEST_CASE("wildcard_find: alternatives after consumed prefix keep shortest match") {
-  auto const a = wildcard_find<"a(|b)">("ab");
+  constexpr auto a = wildcard_find<"a(|b)">("ab");
+  static_assert(a.has_value() && *a == "a");
   REQUIRE(a.has_value());
   REQUIRE(*a == "a");
-  auto const b = wildcard_find<"a(b|)">("ab");
+  constexpr auto b = wildcard_find<"a(b|)">("ab");
+  static_assert(b.has_value() && *b == "a");
   REQUIRE(b.has_value());
   REQUIRE(*b == "a");
-  auto const c = wildcard_find<"(a|b)(|c)">("ac");
+  constexpr auto c = wildcard_find<"(a|b)(|c)">("ac");
+  static_assert(c.has_value() && *c == "a");
   REQUIRE(c.has_value());
   REQUIRE(*c == "a");
-  auto const d = wildcard_find<"(|a)(|b)">("ab");
+  constexpr auto d = wildcard_find<"(|a)(|b)">("ab");
+  static_assert(d.has_value() && *d == "a");
   REQUIRE(d.has_value());
   REQUIRE(*d == "a");
   auto const all = std::array<std::string_view, 2>{"a", "a"};
@@ -480,12 +484,26 @@ TEST_CASE("wildcard_find: alternatives after consumed prefix keep shortest match
 }
 
 TEST_CASE("wildcard_find: star alternatives choose shortest overall end") {
-  auto const a = wildcard_find<"*(abc|b)">("abc");
+  constexpr auto a = wildcard_find<"*(abc|b)">("abc");
+  static_assert(a.has_value() && *a == "ab");
   REQUIRE(a.has_value());
   REQUIRE(*a == "ab");
-  auto const b = wildcard_find<"*a(abcd|b)">("aabcd");
+  constexpr auto b = wildcard_find<"*a(abcd|b)">("aabcd");
+  static_assert(b.has_value() && *b == "aab");
   REQUIRE(b.has_value());
   REQUIRE(*b == "aab");
+  constexpr auto leading_miss = wildcard_find<"*(|a)">("ba");
+  static_assert(leading_miss.has_value() && *leading_miss == "a");
+  REQUIRE(leading_miss.has_value());
+  REQUIRE(*leading_miss == "a");
+  REQUIRE_FALSE(wildcard_find<"*(|a)">("b").has_value());
+  constexpr auto grouped_star = wildcard_find<"(*)">("hello");
+  static_assert(!grouped_star.has_value());
+  REQUIRE_FALSE(grouped_star.has_value());
+  constexpr auto many_stars = wildcard_find<"*a*a*a*a*a*a*a*a*a*ab">("aaaaaaaaaaaaaaaaaaaaaaaaaaaaab");
+  static_assert(many_stars.has_value() && many_stars->size() == 30);
+  REQUIRE(many_stars.has_value());
+  REQUIRE(many_stars->size() == 30);
 }
 
 TEST_CASE("wildcard_find: leading star alternatives skip empty current-start match") {

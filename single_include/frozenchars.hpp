@@ -15167,14 +15167,14 @@ struct wildcard_to_regex_helper {
 };
 
 /**
- * @brief バックトレッキングで「失敗した状態」を記録するメモ
+ * @brief バックトレッキングの成功・失敗状態を記録するメモ
  *
- * `*` の後ろに `?` / `[` / `(` / `\\` が続くパターンでは、素朴なバックトレッキングは
+ * `*` の後ろに `?` / `[` / `(` / `\` が続くパターンでは、素朴なバックトレッキングは
  * `*` の個数に対して指数的に増える。このメモは (テキスト位置, パターン位置, partial) の
- * 失敗状態を記録し、同じ状態の再計算を省略する（メモ化により O(text × pattern) に収まる）。
+ * 結果を記録し、同じ状態の再計算を省略する（メモ化により O(text × pattern) に収まる）。
  *
- * メモリ使用量を抑えるため、記録対象はパターン全体（pi_end == PAT.size()）に
- * 限定し、テキスト長も上限を設ける。上限を超えた状態はメモ化しない（正確性は保たれる）。
+ * 記録対象はパターン全体（pi_end == PAT.size()）に限定し、テキスト長も上限を設ける。
+ * 上限を超えた状態はメモ化しない（正確性は保たれる）。
  *
  * @tparam PAT パターン文字列（FrozenString NTTP）
  */
@@ -15182,24 +15182,46 @@ template <FrozenString PAT>
 struct wildcard_memo {
   /// パターン位置（+ 終端）の数
   static constexpr size_t k_stride = PAT.size() + 1uz;
-  /// メモ化するテキスト位置の上限（使用メモリは約 5KB に収める）
+  /// メモ化するテキスト位置の上限
   static constexpr size_t k_text_cap = (2048uz / k_stride) > 64uz ? 2048uz / k_stride : 64uz;
-  /// 記録済みなら true
-  std::array<bool, k_stride * k_text_cap * 2uz> failed{};
+  static constexpr size_t k_unknown = 0uz;
+  static constexpr size_t k_failed = 1uz;
+  static constexpr size_t k_success_bias = 2uz;
+  /// 0 = 未計算, 1 = 失敗, 2 以上 = 成功時の終了位置 + 2
+  std::array<size_t, k_stride * k_text_cap * 2uz> states{};
+
+  [[nodiscard]] constexpr auto index(size_t ti, size_t pi, bool partial) const noexcept -> size_t { return ((partial ? k_text_cap : 0uz) + ti) * k_stride + pi; }
 
   /**
-   * @brief 状態に対応する記録先を取得する
+   * @brief 状態に対応する記録済みの結果を取得する
    * @param ti テキスト位置
    * @param pi パターン位置
    * @param pi_end パターン範囲の終端（パターン全体以外では記録しない）
    * @param partial 途中までFuelするモードか
-   * @return 記録先のポインタ。記録対象外なら nullptr
+   * @return 記録済みなら結果。未計算または記録対象外なら nullopt
    */
-  [[nodiscard]] constexpr auto at(size_t ti, size_t pi, size_t pi_end, bool partial) noexcept -> bool* {
+  [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end, bool partial) const noexcept -> std::optional<match_result> {
     if (pi_end != PAT.size() || ti >= k_text_cap) {
-      return nullptr;
+      return std::nullopt;
     }
-    return &failed[((partial ? k_text_cap : 0uz) + ti) * k_stride + pi];
+    auto const value = states[index(ti, pi, partial)];
+    if (value == k_unknown) {
+      return std::nullopt;
+    }
+    if (value == k_failed) {
+      return match_result{false, ti};
+    }
+    return match_result{true, value - k_success_bias};
+  }
+
+  /**
+   * @brief 状態に対応する結果を記録する
+   */
+  constexpr void store(size_t ti, size_t pi, size_t pi_end, bool partial, match_result result) noexcept {
+    if (pi_end != PAT.size() || ti >= k_text_cap) {
+      return;
+    }
+    states[index(ti, pi, partial)] = result.matched ? result.pos + k_success_bias : k_failed;
   }
 };
 
@@ -15265,8 +15287,6 @@ template <FrozenString PAT>
           if (!r.matched)
             continue;
           if (!partial)
-            return r;
-          if (r.pos == match_start)
             return r;
           if (!best_found || r.pos < best_pos) {
             best_found = true;
@@ -15358,6 +15378,7 @@ template <FrozenString PAT>
             if (after_alt >= pi_end) {
               if (partial) {
                 consider(e);
+                break;
               } else if (e == text.size()) {
                 return {true, e};
               }
@@ -15401,7 +15422,7 @@ template <FrozenString PAT>
  * - `[!abc]` : セット外の任意の1文字
  * - `(ab|cd)` : alternatives（このうちいずれかにマッチ）
  *
- * memo が渡された場合、失敗した (ti, pi) を記録して再計算を省略する。
+ * memo が渡された場合、計算済みの (ti, pi) の結果を記録して再計算を省略する。
  *
  * @tparam PAT パターン文字列（FrozenString NTTP）
  * @param text 対象テキスト
@@ -15416,15 +15437,13 @@ template <FrozenString PAT>
 [[nodiscard]] constexpr match_result wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false, wildcard_memo<PAT>* memo = nullptr,
                                                          size_t match_start = 0) noexcept {
   if (memo != nullptr) {
-    if (auto* const slot = memo->at(ti, pi, pi_end, partial); slot != nullptr && *slot) {
-      return {false, ti};
+    if (auto const cached = memo->get(ti, pi, pi_end, partial)) {
+      return *cached;
     }
   }
   auto const result = wildcard_match_uncached<PAT>(text, ti, pi, pi_end, partial, memo, match_start);
-  if (memo != nullptr && !result.matched) {
-    if (auto* const slot = memo->at(ti, pi, pi_end, partial); slot != nullptr) {
-      *slot = true;
-    }
+  if (memo != nullptr) {
+    memo->store(ti, pi, pi_end, partial, result);
   }
   return result;
 }
