@@ -15083,7 +15083,7 @@ public:
  *
  * パターンに * や ? が含まれず、かつ frozen_regex で扱える構文のみで構成されている場合に
  * can_delegate == true となる。その場合 regex_pattern は frozen_regex にそのまま渡せる
- * 文字列（[! → [^ に変換済み）を保持する。
+ * 文字列を保持する。
  */
 template <FrozenString PAT>
 struct wildcard_to_regex_helper {
@@ -15180,37 +15180,12 @@ struct wildcard_to_regex_helper {
     return paren_depth == 0;
   }();
 
-  /** @brief frozen_regex に渡すパターン（[! → [^ 変換済み） */
+  /** @brief frozen_regex に渡すパターン */
   static constexpr FrozenString<PAT.size() + 1> regex_pattern = []() consteval {
     FrozenString<PAT.size() + 1> fs;
     fs.length = PAT.size();
     for (auto i = 0uz; i < PAT.size(); ++i) {
-      auto c = PAT.data()[i];
-      if (c == '\\') {
-        fs.buffer[i] = c;
-        if (i + 1 < PAT.size()) {
-          fs.buffer[i + 1] = PAT.data()[i + 1];
-          ++i;
-        }
-        continue;
-      }
-      // [! → [^ に変換（[ が \\ エスケープされていない場合のみ）
-      if (c == '!' && i > 0 && PAT.data()[i - 1] == '[') {
-        bool bracket_escaped = false;
-        if (i >= 2 && PAT.data()[i - 2] == '\\') {
-          auto count = 0uz;
-          auto j = i - 2;
-          while (PAT.data()[j] == '\\') {
-            ++count;
-            if (j == 0) break;
-            --j;
-          }
-          bracket_escaped = (count % 2 == 1);
-        }
-        fs.buffer[i] = bracket_escaped ? '!' : '^';
-        continue;
-      }
-      fs.buffer[i] = c;
+      fs.buffer[i] = PAT.data()[i];
     }
     fs.buffer[PAT.size()] = '\0';
     return fs;

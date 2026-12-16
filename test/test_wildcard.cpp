@@ -1,5 +1,7 @@
 #include "catch2/catch_all.hpp"
 
+#include <type_traits>
+
 #include "frozenchars/string.hpp"
 #include "frozenchars/literals.hpp"
 #include "frozenchars/wildcard.hpp"
@@ -635,10 +637,17 @@ TEST_CASE("wildcard: character class escapes and ranges match across paths") {
   static_assert(wildcard_match<"[\\^a]">("^"));
   static_assert(wildcard_match<"[\\^a]">("a"));
   static_assert(!wildcard_match<"[\\^a]">("b"));
-  static_assert(!detail::wildcard_to_regex_helper<"[a-\x80]">::can_delegate);
+  static_assert(std::is_signed_v<char> == !detail::wildcard_to_regex_helper<"[a-\x80]">::can_delegate);
   static_assert(wildcard_match<"[a-\x80]*">("a"));
   static_assert(wildcard_match<"[a-\x80]*">("\x80"));
   static_assert(wildcard_match<"[a-\x80]">("a"));
+  static_assert(wildcard_match<"[a-\x80]">("\x80"));
+  static_assert(detail::wildcard_to_regex_helper<"[[!]">::can_delegate);
+  static_assert(wildcard_match<"[[!]*">("!"));
+  static_assert(wildcard_match<"[[!]">("!"));
+  static_assert(wildcard_match<"[[!]">("["));
+  static_assert(!wildcard_match<"[[!]*">("^"));
+  static_assert(!wildcard_match<"[[!]">("^"));
   static_assert(!detail::wildcard_to_regex_helper<"[\x80-a]">::can_delegate);
   static_assert(!detail::wildcard_to_regex_helper<"[a-b--e]">::can_delegate);
   static_assert(!wildcard_match<"[a-b--e]*">("0"));
