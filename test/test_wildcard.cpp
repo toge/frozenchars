@@ -458,6 +458,36 @@ TEST_CASE("wildcard_find: shortest non-empty match with empty/ordered alternativ
   REQUIRE(*longer_first == "a");
 }
 
+TEST_CASE("wildcard_find: alternatives after consumed prefix keep shortest match") {
+  auto const a = wildcard_find<"a(|b)">("ab");
+  REQUIRE(a.has_value());
+  REQUIRE(*a == "a");
+  auto const b = wildcard_find<"a(b|)">("ab");
+  REQUIRE(b.has_value());
+  REQUIRE(*b == "a");
+  auto const c = wildcard_find<"(a|b)(|c)">("ac");
+  REQUIRE(c.has_value());
+  REQUIRE(*c == "a");
+  auto const d = wildcard_find<"(|a)(|b)">("ab");
+  REQUIRE(d.has_value());
+  REQUIRE(*d == "a");
+  auto const all = std::array<std::string_view, 2>{"a", "a"};
+  auto i = 0uz;
+  for (auto sv : wildcard_find_all<"a(|a)">("aa")) {
+    REQUIRE(sv == all[i++]);
+  }
+  REQUIRE(i == all.size());
+}
+
+TEST_CASE("wildcard_find: star alternatives choose shortest overall end") {
+  auto const a = wildcard_find<"*(abc|b)">("abc");
+  REQUIRE(a.has_value());
+  REQUIRE(*a == "ab");
+  auto const b = wildcard_find<"*a(abcd|b)">("aabcd");
+  REQUIRE(b.has_value());
+  REQUIRE(*b == "aab");
+}
+
 TEST_CASE("wildcard_find: leading star alternatives skip empty current-start match") {
   auto const r = wildcard_find<"*(a|)">(std::string_view{"ba"});
   REQUIRE(r.has_value());

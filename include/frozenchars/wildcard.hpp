@@ -407,9 +407,7 @@ struct wildcard_memo {
  * @return match_result1
  */
 template <FrozenString PAT>
-[[nodiscard]] constexpr match_result
-wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial,
-                        wildcard_memo<PAT>* memo) noexcept {
+[[nodiscard]] constexpr match_result wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, wildcard_memo<PAT>* memo, size_t match_start = 0) noexcept {
   while (pi < pi_end) {
     auto c = PAT.data()[pi];
 
@@ -447,20 +445,50 @@ wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_e
 
       if (lit_start < lit_end) {
         auto lit_sv = std::string_view{PAT.data() + lit_start, lit_end - lit_start};
+        auto best_found = false;
+        auto best_pos = 0uz;
         for (auto found = text.find(lit_sv, ti);
               found != std::string_view::npos;
               found = text.find(lit_sv, found + 1)) {
-          auto r = wildcard_match_impl<PAT>(text, found + lit_sv.size(), lit_end, pi_end, partial, memo);
-          if (r.matched) return r;
+          if (partial && best_found && found + lit_sv.size() >= best_pos)
+            break;
+          auto r = wildcard_match_impl<PAT>(text, found + lit_sv.size(), lit_end, pi_end, partial, memo, match_start);
+          if (!r.matched)
+            continue;
+          if (!partial)
+            return r;
+          if (r.pos == match_start)
+            return r;
+          if (!best_found || r.pos < best_pos) {
+            best_found = true;
+            best_pos = r.pos;
+          }
         }
+        if (partial && best_found)
+          return {true, best_pos};
         return {false, ti};
       }
 
       // Fallback: full backtracking for complex cases (? [ ( \ after *)
+      auto best_found = false;
+      auto best_pos = 0uz;
       for (auto i = ti; i <= text.size(); ++i) {
-        auto r = wildcard_match_impl<PAT>(text, i, pi, pi_end, partial, memo);
-        if (r.matched) return r;
+        if (partial && best_found && i >= best_pos)
+          break;
+        auto r = wildcard_match_impl<PAT>(text, i, pi, pi_end, partial, memo, match_start);
+        if (!r.matched)
+          continue;
+        if (!partial)
+          return r;
+        if (r.pos == match_start)
+          return r;
+        if (!best_found || r.pos < best_pos) {
+          best_found = true;
+          best_pos = r.pos;
+        }
       }
+      if (partial && best_found)
+        return {true, best_pos};
       return {false, ti};
     }
 
@@ -501,7 +529,7 @@ wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_e
         auto found = false;
         auto best_nonempty = false;
         auto const consider = [&](size_t pos) {
-          auto const nonempty = pos > ti;
+          auto const nonempty = pos > match_start;
           if (!found || (nonempty && !best_nonempty) || (nonempty == best_nonempty && pos < best_pos)) {
             best_pos = pos;
             found = true;
@@ -515,7 +543,7 @@ wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_e
           auto const last = (max_len >= text.size() - ti) ? text.size() : ti + max_len;
           for (auto e = ti; e <= last; ++e) {
             // 分岐の照合範囲は pi_end != PAT.size() のためメモには記録されず、切り詰めたテキストでも安全
-            auto const br = wildcard_match_impl<PAT>(text.substr(0, e), ti, branch, wildcard_plan<PAT>::branch_end[branch], false, memo);
+            auto const br = wildcard_match_impl<PAT>(text.substr(0, e), ti, branch, wildcard_plan<PAT>::branch_end[branch], false, memo, match_start);
             if (!br.matched)
               continue;
             if (after_alt >= pi_end) {
@@ -525,7 +553,7 @@ wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_e
                 return {true, e};
               }
             } else {
-              auto const rr = wildcard_match_impl<PAT>(text, e, after_alt, pi_end, partial, memo);
+              auto const rr = wildcard_match_impl<PAT>(text, e, after_alt, pi_end, partial, memo, match_start);
               if (rr.matched) {
                 if (partial) {
                   consider(rr.pos);
@@ -576,15 +604,14 @@ wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_e
  * @return match_result1
  */
 template <FrozenString PAT>
-[[nodiscard]] constexpr match_result
-wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false,
-                    wildcard_memo<PAT>* memo = nullptr) noexcept {
+[[nodiscard]] constexpr match_result wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false, wildcard_memo<PAT>* memo = nullptr,
+                                                         size_t match_start = 0) noexcept {
   if (memo != nullptr) {
     if (auto* const slot = memo->at(ti, pi, pi_end, partial); slot != nullptr && *slot) {
       return {false, ti};
     }
   }
-  auto const result = wildcard_match_uncached<PAT>(text, ti, pi, pi_end, partial, memo);
+  auto const result = wildcard_match_uncached<PAT>(text, ti, pi, pi_end, partial, memo, match_start);
   if (memo != nullptr && !result.matched) {
     if (auto* const slot = memo->at(ti, pi, pi_end, partial); slot != nullptr) {
       *slot = true;
@@ -664,7 +691,7 @@ template <FrozenString PAT>
 [[nodiscard]] constexpr auto wildcard_find_shortest_match_from(std::string_view text, size_t start) noexcept
   -> std::optional<find_result> {
   auto memo = wildcard_memo<PAT>{};
-  auto const r = wildcard_match_impl<PAT>(text, start, 0, PAT.size(), true, &memo);
+  auto const r = wildcard_match_impl<PAT>(text, start, 0, PAT.size(), true, &memo, start);
   if (r.matched && r.pos > start) {
     return find_result{start, r.pos};
   }
