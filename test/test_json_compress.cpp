@@ -52,9 +52,49 @@ TEST_CASE("crush_compress pipeline", "[json][pipeline]") {
 }
 
 TEST_CASE("crush_compress empty", "[json][pipeline]") {
-  constexpr auto result = frozenchars::json::crush_compress<R"({})"_fs>();
+  constexpr auto input = R"({})"_fs;
+  constexpr auto result = frozenchars::json::crush_compress<input>();
+  constexpr auto expected = frozenchars::json::crush<frozenchars::json::compress<input>()>();
+  STATIC_CHECK(result.buffer.size() == result.length + 1);
+  STATIC_CHECK(result.buffer[result.length] == '\0');
+  STATIC_CHECK(result.sv() == expected.sv());
   CHECK(result.sv().back() == '_');
 }
+
+TEST_CASE("crush_compress exact buffer size and content", "[json][pipeline]") {
+  constexpr auto input = R"({"a":"value","b":"value","c":"value","d":42})"_fs;
+  constexpr auto result = frozenchars::json::crush_compress<input>();
+  constexpr auto expected = frozenchars::json::crush<frozenchars::json::compress<input>()>();
+  // 戻り値型のバッファ長は終端 '\0' を含めた実際の出力長に一致する
+  STATIC_CHECK(result.buffer.size() == result.length + 1);
+  STATIC_CHECK(result.buffer.size() == expected.buffer.size());
+  STATIC_CHECK(result.sv() == expected.sv());
+  STATIC_CHECK(frozenchars::json::decompress<frozenchars::json::uncrush<result>()>().sv() == R"({"a":"value","b":"value","c":"value","d":42})");
+}
+
+TEST_CASE("crush_compress NUL termination on large and multibyte input", "[json][pipeline]") {
+  constexpr auto input =
+      R"({"k0":"value-0","k1":"value-1","k2":"value-2","k3":"value-3","k4":"value-4","k5":"value-5","k6":"value-6","k7":"value-0","k8":"value-1","k9":"value-2","k10":"value-3","k11":"value-4"})"_fs;
+  constexpr auto result = frozenchars::json::crush_compress<input>();
+  STATIC_CHECK(result.buffer.size() == result.length + 1);
+  STATIC_CHECK(result.buffer[result.length] == '\0');
+  STATIC_CHECK(result.sv() == frozenchars::json::crush<frozenchars::json::compress<input>()>().sv());
+
+  constexpr auto emoji = R"({"a":"😀","b":"😀","c":"😀"})"_fs;
+  constexpr auto emoji_result = frozenchars::json::crush_compress<emoji>();
+  STATIC_CHECK(emoji_result.buffer.size() == emoji_result.length + 1);
+  STATIC_CHECK(emoji_result.buffer[emoji_result.length] == '\0');
+  STATIC_CHECK(emoji_result.sv() == frozenchars::json::crush<frozenchars::json::compress<emoji>()>().sv());
+  STATIC_CHECK(frozenchars::json::decompress<frozenchars::json::uncrush<emoji_result>()>().sv() == emoji.sv());
+}
+
+namespace {
+template <auto S>
+concept can_crush_compress = requires { frozenchars::json::crush_compress<S>(); };
+} // namespace
+
+static_assert(!can_crush_compress<""_fs>);
+static_assert(!can_crush_compress<"{bad}"_fs>);
 
 TEST_CASE("decompress roundtrip", "[json][compress]") {
   // 意味的に同一（空白は正規化される）
