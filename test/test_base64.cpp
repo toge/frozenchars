@@ -95,6 +95,18 @@ TEST_CASE("Base64 decode") {
     static_assert(decoded.sv() == "ABC");
     REQUIRE(decoded.sv() == "ABC");
   }
+
+  SECTION("argument version accepts short tails") {
+    auto constexpr d1 = base64_decode("Zg"_fs);
+    auto constexpr d2 = base64_decode("Zg="_fs);
+    auto constexpr d3 = base64_decode("Zg=="_fs);
+    static_assert(d1.sv() == "f");
+    static_assert(d2.sv() == "f");
+    static_assert(d3.sv() == "f");
+    REQUIRE(d1.sv() == "f");
+    REQUIRE(d2.sv() == "f");
+    REQUIRE(d3.sv() == "f");
+  }
 }
 
 TEST_CASE("Base64 pipe adaptors") {
