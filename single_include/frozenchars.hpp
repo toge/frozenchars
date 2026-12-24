@@ -16258,9 +16258,10 @@ struct format_spec {
     int w = 0;
     while (i < end && data[i] >= '0' && data[i] <= '9') {
       w = w * 10 + (data[i] - '0');
+      if (w > 9999)
+        w = 9999; // ループ内で飽和させ符号付きオーバーフローを防ぐ
       ++i;
     }
-    if (w > 9999) w = 9999;  // 幅の上限（巨大な幅によるバッファ確保の暴走を防ぐ）
     spec.width = w;
   }
 
@@ -16272,9 +16273,10 @@ struct format_spec {
     int p = 0;
     while (i < end && data[i] >= '0' && data[i] <= '9') {
       p = p * 10 + (data[i] - '0');
+      if (p > 9999)
+        p = 9999; // 同上
       ++i;
     }
-    if (p > 9999) p = 9999;  // 精度の上限（同上）
     spec.precision = p;
   }
 
