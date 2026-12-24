@@ -121,6 +121,27 @@ TEST_CASE("remove_range_comments") {
   REQUIRE(res_pipe.sv() == "a  b  d");
 }
 
+TEST_CASE("remove_range_comments with empty sequences") {
+  auto constexpr src = "a /* block\ncomment */ b /* c */ d"_fs;
+
+  // 開始・終了シーケンスが空の場合は何も削除しない
+  auto constexpr both_empty = remove_range_comments(src, "", "");
+  static_assert(both_empty.sv() == src.sv());
+  REQUIRE(both_empty.sv() == src.sv());
+
+  auto constexpr start_empty = remove_range_comments(src, "", "*/");
+  static_assert(start_empty.sv() == src.sv());
+  REQUIRE(start_empty.sv() == src.sv());
+
+  auto constexpr end_empty = remove_range_comments(src, "/*", "");
+  static_assert(end_empty.sv() == src.sv());
+  REQUIRE(end_empty.sv() == src.sv());
+
+  auto constexpr empty_input = remove_range_comments(""_fs, "", "");
+  static_assert(empty_input.sv() == "");
+  REQUIRE(empty_input.sv() == "");
+}
+
 TEST_CASE("join_lines") {
   auto constexpr src = "line1\nline2 \n line3\nline4"_fs;
 
