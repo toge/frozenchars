@@ -399,6 +399,30 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME base64_decode_arg_invalid_padding
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/base64_decode_arg_invalid_padding.cpp
+  EXPECTED_TEXT "frozenchars: base64_decode: invalid Base64 input (padding exceeds data)"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME base64_decode_arg_double_pad_invalid
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/base64_decode_arg_double_pad_invalid.cpp
+  EXPECTED_TEXT "frozenchars: base64_decode: invalid Base64 input (padding exceeds data)"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME base64_decode_arg_data_after_padding
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/base64_decode_arg_data_after_padding.cpp
+  EXPECTED_TEXT "frozenchars: base64_decode: invalid Base64 input (data after padding)"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
   NAME unescape_c_surrogate
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/unescape_c_surrogate.cpp
   EXPECTED_TEXT "surrogate or out of range"

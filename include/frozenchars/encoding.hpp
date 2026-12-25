@@ -545,7 +545,7 @@ template <auto Str>
 
 /**
  * @brief 文字列をBase64デコードする
- * 不正な文字は無視されます。
+ * 不正な文字は無視されます。不正なパディングはコンパイルエラーになります。
  *
  * @tparam N 文字列の長さ (終端文字'\0'を含む)
  * @param str 対象文字列
@@ -553,6 +553,7 @@ template <auto Str>
  */
 template <size_t N>
 [[nodiscard]] auto consteval base64_decode(FrozenString<N> const& str) noexcept {
+  (void)detail::count_base64_decoded_size(str);
   auto res = FrozenString<N>{}; // デコード後は必ず元のサイズ以下になる
   auto const s = str.sv();
   auto offset = 0uz;
