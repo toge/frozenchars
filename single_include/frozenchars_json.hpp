@@ -2177,7 +2177,8 @@ template <typename T, size_t N>
     if (!has_digits || i < sv.size()) {
       return std::unexpected(std::errc::invalid_argument);
     }
-    T final_res = neg ? -res : res;
+    // 指数演算は非負のまま行い、符号は最後に反転する（負値では scale_up の上限判定が効かないため）
+    T final_res = res;
     if (exp != 0 && res != 0) {
       constexpr int max_exp10 = std::numeric_limits<T>::max_exponent10; // double: 308, float: 38
       constexpr int min_exp10 = std::numeric_limits<T>::min_exponent10; // double: -307, float: -37
@@ -2198,10 +2199,10 @@ template <typename T, size_t N>
       // std::from_chars と同じく、非ゼロの入力が 0 に丸められたら範囲外
       return std::unexpected(std::errc::result_out_of_range);
     }
-    if (final_res == std::numeric_limits<T>::infinity() || final_res == -std::numeric_limits<T>::infinity()) {
+    if (final_res == std::numeric_limits<T>::infinity()) {
       return std::unexpected(std::errc::result_out_of_range);
     }
-    return final_res;
+    return neg ? -final_res : final_res;
   } else {
     return std::unexpected(std::errc::invalid_argument);
   }
