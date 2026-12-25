@@ -314,6 +314,27 @@ TEST_CASE("frozen_format zero flag with leading-zero width", "[frozen_format]") 
   STATIC_CHECK(R9.sv().size() == 9999);
 }
 
+TEST_CASE("frozen_format huge width and precision saturate", "[frozen_format]") {
+  // 幅・精度は 9999 で飽和し、定数評価中の符号付きオーバーフローを防ぐ
+  constexpr auto wide = frozen_format<"{:99999999999}", 10000>(1);
+  static_assert(wide.sv().size() == 9999);
+  REQUIRE(wide.sv().size() == 9999);
+  REQUIRE(wide.sv().ends_with("1"));
+
+  constexpr auto precise = frozen_format<"{:.99999999999f}", 10002>(1.0);
+  static_assert(precise.sv().size() == 10001);
+  REQUIRE(precise.sv().size() == 10001);
+  REQUIRE(precise.sv().starts_with("1."));
+  REQUIRE(precise.sv().ends_with("00"));
+
+  constexpr std::string_view huge_width = "{:99999999999}";
+  constexpr auto spec_w = detail::parse_spec(huge_width.data(), huge_width.size(), 0, huge_width.size() - 1);
+  static_assert(spec_w.width == 9999);
+  constexpr std::string_view huge_precision = "{:.99999999999f}";
+  constexpr auto spec_p = detail::parse_spec(huge_precision.data(), huge_precision.size(), 0, huge_precision.size() - 1);
+  static_assert(spec_p.precision == 9999 && spec_p.type == 'f');
+}
+
 TEST_CASE("frozen_format float rounding matches exact double value", "[frozen_format]") {
   // 最近接偶数丸めを倍精度の乗算結果ではなく入力 double の正確な 10 進値で判定する
   REQUIRE(frozen_format<"{:.2f}"_fs>(0.005).sv() == "0.01");

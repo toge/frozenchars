@@ -16537,9 +16537,10 @@ struct format_spec {
     int p = 0;
     while (i < end && data[i] >= '0' && data[i] <= '9') {
       p = p * 10 + (data[i] - '0');
+      if (p > 9999)
+        p = 9999; // 同上
       ++i;
     }
-    if (p > 9999) p = 9999;  // 精度の上限（同上）
     spec.precision = p;
   }
 
