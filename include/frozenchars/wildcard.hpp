@@ -260,11 +260,113 @@ public:
 };
 
 /**
+ * @brief frozen_regex 委譲時の展開文字列数上限
+ * @details GCC / Clang / MSVC の既定 constexpr 上限内で列挙できる値に抑え、
+ *          超過分は O(パターン長) のネイティブマッチャへフォールバックする。
+ */
+inline constexpr size_t WILDCARD_REGEX_MAX_STRINGS = 128;
+
+/**
+ * @brief frozen_regex へ委譲した場合の展開文字列数を上限付きで数えるヘルパ
+ *
+ * 構文自体は wildcard_to_regex_helper::can_delegate で検証済みであることを前提とし、
+ * 上限を超えた分は上限 + 1 で飽和させてオーバーフローを防ぐ。
+ * 非委譲パターンでは評価しないため、static constexpr メンバではなく関数として提供する。
+ */
+template <FrozenString PAT>
+struct wildcard_regex_expansion_counter {
+  static constexpr size_t LIMIT = WILDCARD_REGEX_MAX_STRINGS;
+  static constexpr size_t OVERFLOW_SENTINEL = LIMIT + 1uz;
+
+  struct counted {
+    size_t pos;
+    size_t count;
+  };
+
+  [[nodiscard]] static constexpr size_t multiply(size_t a, size_t b) noexcept {
+    if (a == 0 || b == 0)
+      return 0;
+    return a > LIMIT || b > LIMIT || a > LIMIT / b ? OVERFLOW_SENTINEL : a * b;
+  }
+
+  [[nodiscard]] static constexpr size_t add(size_t a, size_t b) noexcept { return a > LIMIT || b > LIMIT - a ? OVERFLOW_SENTINEL : a + b; }
+
+  [[nodiscard]] static consteval std::pair<unsigned char, size_t> read_class_char(size_t pos, size_t close) noexcept {
+    if (PAT.data()[pos] == '\\' && pos + 1 < close) {
+      return {static_cast<unsigned char>(PAT.data()[pos + 1]), pos + 2};
+    }
+    return {static_cast<unsigned char>(PAT.data()[pos]), pos + 1};
+  }
+
+  [[nodiscard]] static consteval counted count_class(size_t pos) noexcept {
+    auto const close = find_matching_close_bracket<PAT>(pos);
+    if (close >= PAT.size() || close == pos + 1uz) {
+      return {close + 1uz, OVERFLOW_SENTINEL};
+    }
+    auto total = 0uz;
+    for (auto j = pos + 1uz; j < close;) {
+      auto const [c1, next] = read_class_char(j, close);
+      if (next + 1uz < close && PAT.data()[next] == '-') {
+        auto const [c2, after_range] = read_class_char(next + 1uz, close);
+        if (c1 <= c2) {
+          total = add(total, static_cast<size_t>(c2) - static_cast<size_t>(c1) + 1uz);
+        } else {
+          total = OVERFLOW_SENTINEL;
+        }
+        j = after_range;
+      } else {
+        total = add(total, 1uz);
+        j = next;
+      }
+    }
+    return {close + 1uz, total};
+  }
+
+  [[nodiscard]] static consteval counted count_concat(size_t pos) noexcept {
+    auto total = 1uz;
+    while (pos < PAT.size()) {
+      auto const c = PAT.data()[pos];
+      if (c == '|' || c == ')')
+        break;
+      auto count = 1uz;
+      if (c == '[') {
+        auto const cls = count_class(pos);
+        count = cls.count;
+        pos = cls.pos;
+      } else if (c == '(') {
+        auto const inner = count_alt(pos + 1uz);
+        count = inner.count;
+        pos = inner.pos + 1uz;
+      } else if (c == '\\') {
+        pos += 2uz;
+      } else {
+        ++pos;
+      }
+      total = multiply(total, count);
+    }
+    return {pos, total};
+  }
+
+  [[nodiscard]] static consteval counted count_alt(size_t pos) noexcept {
+    auto total = 0uz;
+    for (;;) {
+      auto const part = count_concat(pos);
+      total = add(total, part.count);
+      pos = part.pos;
+      if (pos >= PAT.size() || PAT.data()[pos] != '|')
+        break;
+      ++pos;
+    }
+    return {pos, total};
+  }
+};
+
+/**
  * @brief wildcard パターンを frozen_regex に委譲するためのヘルパ
  *
- * パターンに * や ? が含まれず、かつ frozen_regex で扱える構文のみで構成されている場合に
- * can_delegate == true となる。その場合 regex_pattern は frozen_regex にそのまま渡せる
- * 文字列を保持する。
+ * パターンに * や ? が含まれず、かつ frozen_regex で扱える構文のみで構成され、
+ * 展開文字列数が上限以内の場合に can_delegate == true となる。
+ * その場合 regex_pattern は frozen_regex にそのまま渡せる文字列を保持する。
  */
 template <FrozenString PAT>
 struct wildcard_to_regex_helper {
@@ -358,7 +460,7 @@ struct wildcard_to_regex_helper {
       }
       if (c == '|' && paren_depth == 0) return false;
     }
-    return paren_depth == 0;
+    return paren_depth == 0 && wildcard_regex_expansion_counter<PAT>::count_alt(0).count <= WILDCARD_REGEX_MAX_STRINGS;
   }();
 
   /** @brief frozen_regex に渡すパターン */
@@ -970,7 +1072,7 @@ template <FrozenString PAT>
   // frozen_regex 委譲: * と ? を含まないパターンは frozen_regex で二分探索
   if constexpr (detail::wildcard_to_regex_helper<PAT>::can_delegate) {
     constexpr auto regex_pat = detail::wildcard_to_regex_helper<PAT>::regex_pattern;
-    return frozen_regex<regex_pat>::contains(text);
+    return frozen_regex<regex_pat, detail::WILDCARD_REGEX_MAX_STRINGS>::contains(text);
   }
 
   constexpr auto is_simple_glob = []() consteval {
