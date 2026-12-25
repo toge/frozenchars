@@ -16461,6 +16461,9 @@ struct format_spec {
 /**
  * @brief フォーマット指定子文字列を解析する
  *
+ * @details ゼロフラグに続く先頭ゼロ付き幅（"{:005d}" 等）は独自拡張として受理する。
+ *          std::format では不正なため、標準準拠が必要な場合は frozen_std_format を用いる。
+ *
  * @param data フォーマット文字列全体へのポインタ
  * @param len フォーマット文字列の長さ（現在は未使用）
  * @param start 解析開始位置（'{' の位置）
@@ -16511,13 +16514,19 @@ struct format_spec {
 
   if (i < end && data[i] == '0') { spec.zero = true; ++i; }
 
-  if (i < end && data[i] >= '1' && data[i] <= '9') {
+  // 独自拡張: ゼロフラグの後ろに続く先頭ゼロも幅の桁として読む（std::format は拒否する）
+  if (i < end && data[i] >= '0' && data[i] <= '9') {
     int w = 0;
     while (i < end && data[i] >= '0' && data[i] <= '9') {
       w = w * 10 + (data[i] - '0');
+      if (w > 9999) {
+        w = 9999; // ループ内で飽和させ符号付きオーバーフローを防ぐ
+      }
       ++i;
     }
-    if (w > 9999) w = 9999;  // 幅の上限（巨大な幅によるバッファ確保の暴走を防ぐ）
+    if (w == 0) {
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_format: width must be non-zero");
+    }
     spec.width = w;
   }
 

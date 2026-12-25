@@ -529,6 +529,13 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME frozen_format_zero_width
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_zero_width.cpp
+  EXPECTED_TEXT "frozen_format: width must be non-zero"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
   NAME frozen_format_arg_type_mismatch_int
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_arg_type_mismatch_int.cpp
   EXPECTED_TEXT "frozen_format: unsupported format type for argument"
