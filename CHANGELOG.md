@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-25
+
+### Fixed
+
+- `parse_number`（コンパイル時パス）: 負数の指数演算で `scale_up` の上限判定が効かず、`"-10e308"` / `"-10e38"` などが定数式エラーになっていた。非負の値で指数演算してから符号を反転し、`std::errc::result_out_of_range` を返す。
+- `minify_html`: 未終端の属性引用符で `size_t` のアンダーフローと範囲外読み取りが起きていた。閉じ引用符が無い場合は引用符なしとして末尾までそのまま出力する。
+- `remove_range_comments`: `start_seq` / `end_seq` に空文字列を渡すと無限ループしていた。いずれかが空の場合は入力をそのまま返す。
+- `frozen_map_entry` / `kv`: `std::tuple_size` / `std::tuple_element` のみ特殊化され `get<I>` が無く、構造化束縛や `make_frozen_map` への受け渡しがコンパイルエラーになっていた。4 つの値カテゴリの `get<I>()` と `tuple_size` / `tuple_element` の特殊化を追加し、`kv` の `tuple_element<0>` を実メンバ型 `FrozenString<N>` に合わせた（参照値型の維持・SFINAE 制約・`detail/frozen_map_entry.hpp` 単独 include 対応を含む）。
+- `frozen_format`: ゼロフラグに続く先頭ゼロ付き幅（例 `"{:005d}"` → `"00042"`）を独自拡張として受理する（`std::format` では不正なため、厳密な標準準拠が必要な場合は `frozen_std_format` を利用）。幅がすべて `'0'` の指定（例 `"{:00d}"`）は `frozen_format: width must be non-zero` で拒否する。
+- `frozen_format`: `parse_spec` の幅・精度パースで上限クランプがループ外にあり、`"{:99999999999}"` や `"{:.99999999999f}"` で符号付き整数オーバーフローが起きていた。ループ内で 9999 に飽和させる。
+- `base64_decode`（引数版）: `"="` / `"=="` / `"AB=CD"` のような不正パディングを黙って受理していた。NTTP 版と同じ検証を行いコンパイルエラーにする。
+- `wildcard_match` / `wildcard_find`: `*`/`?` を含まないパターンの `frozen_regex` 委譲で展開数上限を検査せず、`"[a-z][a-z][a-z]"` のような有効なパターンがコンパイルエラーになっていた。展開数が委譲上限（128）を超える場合は O(パターン長) のネイティブマッチャへフォールバックし、非委譲パターンで展開数カウンタが実体化されないようにした。
+- `json::crush_compress`: 出力長を `Input.length * 64 + 32` で過大見積りし、境界チェックなしで NUL 終端を書き込んでいた。出力長から正確な `FrozenString<N>` を返し、境界超過をコンパイルエラーにする。
+
 ## [0.10.0] - 2026-12-16
 
 ### Changed
@@ -209,7 +223,8 @@
 
 - 一部機能に既知の不具合が残存しています（詳細は Issue を参照）。
 
-[Unreleased]: https://github.com/toge/frozenchars/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/toge/frozenchars/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/toge/frozenchars/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/toge/frozenchars/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/toge/frozenchars/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/toge/frozenchars/compare/v0.8.1...v0.8.2
