@@ -6160,6 +6160,9 @@ template <size_t N>
  */
 template <size_t N>
 [[nodiscard]] auto consteval remove_range_comments(FrozenString<N> const& str, std::string_view start_seq, std::string_view end_seq) noexcept {
+  if (start_seq.empty() || end_seq.empty()) {
+    return str;
+  }
   auto res = FrozenString<N>{};
   auto offset = 0uz;
   auto i = 0uz;
