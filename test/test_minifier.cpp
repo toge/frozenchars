@@ -333,6 +333,25 @@ TEST_CASE("minify_html - 空属性値", "[minifier]")
   REQUIRE(html_empty_attr.sv() == "<div class id=x>text</div>");
 }
 
+TEST_CASE("minify_html - 未終端の属性引用符でアンダーフローしない", "[minifier][regression]") {
+  // 閉じ引用符が無くても constexpr 評価が成立し、範囲外読み取りを起こさない
+  auto constexpr unclosed = minify_html("<a b=\""_fs);
+  static_assert(unclosed.sv() == "<a b=\"");
+  REQUIRE(unclosed.sv() == "<a b=\"");
+
+  auto constexpr script_type_unclosed = minify_html("<script type=\""_fs);
+  static_assert(script_type_unclosed.sv() == "<script type=\"");
+  REQUIRE(script_type_unclosed.sv() == "<script type=\"");
+
+  auto constexpr script_unclosed = minify_html("<script type=\"text/javascript"_fs);
+  static_assert(script_unclosed.sv() == "<script type=\"text/javascript");
+  REQUIRE(script_unclosed.sv() == "<script type=\"text/javascript");
+
+  auto constexpr single_unclosed = minify_html("<div class='x"_fs);
+  static_assert(single_unclosed.sv() == "<div class='x");
+  REQUIRE(single_unclosed.sv() == "<div class='x");
+}
+
 TEST_CASE("minify_html - Mustache/injamm テンプレートタグ保護", "[minifier]")
 {
   // 前後に空白（改行）を含むタグ: 内部に空白混入せずタグが完全に残る

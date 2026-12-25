@@ -716,3 +716,78 @@ TEST_CASE("wildcard_match - グループ内の '*' と後続の照合", "[wildca
   REQUIRE(wildcard_match<"(a*)b"_fs>(std::string_view{"aXXb"}));
   REQUIRE(wildcard_find<"(a*)b"_fs>(std::string_view{"zzaXbzz"}).has_value());
 }
+
+TEST_CASE("wildcard: large expansions without * or ? use native matcher") {
+  // 展開数が委譲上限 WILDCARD_REGEX_MAX_STRINGS=128 を超えるパターン
+  constexpr auto triple_class = "[a-z][a-z][a-z]"_fs;
+  constexpr auto thirteen_alts = "(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)"_fs;
+  constexpr auto seven_alts = "(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)"_fs;
+  constexpr auto eight_alts = "(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)"_fs;
+
+  STATIC_REQUIRE_FALSE(detail::wildcard_to_regex_helper<triple_class>::can_delegate);
+  STATIC_REQUIRE_FALSE(detail::wildcard_to_regex_helper<thirteen_alts>::can_delegate);
+  STATIC_REQUIRE(detail::wildcard_to_regex_helper<seven_alts>::can_delegate);
+  STATIC_REQUIRE_FALSE(detail::wildcard_to_regex_helper<eight_alts>::can_delegate);
+
+  // 上限ちょうどは frozen_regex 委譲、上限 + 1 はネイティブマッチャ
+  STATIC_REQUIRE(detail::wildcard_regex_expansion_counter<seven_alts>::count_alt(0).count == 128uz);
+  STATIC_REQUIRE(detail::wildcard_regex_expansion_counter<eight_alts>::count_alt(0).count == 129uz);
+  static_assert(wildcard_match<seven_alts>("aaaaaaa"));
+  static_assert(wildcard_match<seven_alts>("abababa"));
+  static_assert(!wildcard_match<seven_alts>("ccccccc"));
+  static_assert(wildcard_match<eight_alts>("aaaaaaaa"));
+  static_assert(!wildcard_match<eight_alts>("cccccccc"));
+
+  static_assert(wildcard_match<triple_class>("abc"));
+  static_assert(wildcard_match<triple_class>("zzz"));
+  static_assert(!wildcard_match<triple_class>("ab"));
+  static_assert(!wildcard_match<triple_class>("abcd"));
+  static_assert(!wildcard_match<triple_class>("aBc"));
+
+  REQUIRE(wildcard_match<triple_class>("abc"));
+  REQUIRE_FALSE(wildcard_match<triple_class>("aBc"));
+  REQUIRE(wildcard_match<thirteen_alts>("aaaaaaaaaaaaa"));
+  REQUIRE(wildcard_match<thirteen_alts>("ababababababa"));
+  REQUIRE_FALSE(wildcard_match<thirteen_alts>("aaaaaaaaaaaa"));
+  REQUIRE_FALSE(wildcard_match<thirteen_alts>("aaaaaaaaaaaaB"));
+
+  // 加算の飽和・プレフィックス付きフォールバック・文字クラス内エスケープ範囲
+  constexpr auto sum_overflow = "(a|(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b))"_fs;
+  STATIC_REQUIRE(detail::wildcard_regex_expansion_counter<sum_overflow>::count_alt(0).count == 129uz);
+  STATIC_REQUIRE_FALSE(detail::wildcard_to_regex_helper<sum_overflow>::can_delegate);
+  static_assert(wildcard_match<sum_overflow>("aaaaaaa"));
+  static_assert(!wildcard_match<sum_overflow>("ccccccc"));
+  constexpr auto prefixed = "foo[a-z][a-z][a-z]"_fs;
+  STATIC_REQUIRE_FALSE(detail::wildcard_to_regex_helper<prefixed>::can_delegate);
+  static_assert(wildcard_match<prefixed>("fooabc"));
+  static_assert(!wildcard_match<prefixed>("barabc"));
+  constexpr auto escaped_class = R"([\--z][\--z])"_fs;
+  STATIC_REQUIRE_FALSE(detail::wildcard_to_regex_helper<escaped_class>::can_delegate);
+  static_assert(wildcard_match<escaped_class>("az"));
+  static_assert(!wildcard_match<escaped_class>("!!"));
+
+  // 複合文字クラス・ネスト構造の展開数
+  STATIC_REQUIRE(detail::wildcard_regex_expansion_counter<"[a-z0-9]"_fs>::count_alt(0).count == 36uz);
+  STATIC_REQUIRE(detail::wildcard_regex_expansion_counter<"[a-b-c]"_fs>::count_alt(0).count == 4uz);
+  STATIC_REQUIRE(detail::wildcard_regex_expansion_counter<"((a|b)(c|d)|e)"_fs>::count_alt(0).count == 5uz);
+}
+
+namespace {
+// 非委譲パターンで展開数カウンタが実体化されないことの回帰テスト用
+template <size_t N>
+[[nodiscard]] consteval auto star_with_unclosed_parens() {
+  FrozenString<N + 2> pat{};
+  pat.buffer[0] = '*';
+  for (size_t i = 0; i < N; ++i) {
+    pat.buffer[i + 1] = '(';
+  }
+  pat.length = N + 1;
+  return pat;
+}
+} // namespace
+
+TEST_CASE("wildcard: many unclosed parens do not instantiate expansion counter") {
+  constexpr auto pat = star_with_unclosed_parens<260>();
+  STATIC_REQUIRE_FALSE(detail::wildcard_to_regex_helper<pat>::can_delegate);
+  static_assert(wildcard_match<pat>(std::string_view{pat.buffer.data() + 1, 260}));
+}

@@ -276,6 +276,44 @@ TEST_CASE("frozen_format Capacity", "[frozen_format]") {
   }
 }
 
+TEST_CASE("frozen_format zero flag with leading-zero width", "[frozen_format]") {
+  // 独自拡張: ゼロフラグに続く '0' は幅の桁として扱う（"{:005d}" はゼロ埋め幅 5）
+  constexpr auto R1 = frozen_format<"{:005d}"_fs>(42);
+  static_assert(R1.sv() == "00042");
+  REQUIRE(R1.sv() == "00042");
+
+  constexpr auto R2 = frozen_format<"{:0005d}"_fs>(-42);
+  static_assert(R2.sv() == "-0042");
+  REQUIRE(R2.sv() == "-0042");
+
+  constexpr auto R3 = frozen_format<"{:005}"_fs>(123456);
+  static_assert(R3.sv() == "123456");
+  REQUIRE(R3.sv() == "123456");
+
+  constexpr auto R4 = frozen_format<"{:+005d}"_fs>(42);
+  static_assert(R4.sv() == "+0042");
+  REQUIRE(R4.sv() == "+0042");
+
+  constexpr auto R5 = frozen_format<"{:008x}"_fs>(255);
+  static_assert(R5.sv() == "000000ff");
+  REQUIRE(R5.sv() == "000000ff");
+
+  constexpr auto R6 = frozen_format<"{:008.2f}"_fs>(3.14);
+  static_assert(R6.sv() == "00003.14");
+  REQUIRE(R6.sv() == "00003.14");
+
+  constexpr auto R7 = frozen_format<"{:<005d}"_fs>(42);
+  static_assert(R7.sv() == "42   ");
+  REQUIRE(R7.sv() == "42   ");
+
+  constexpr auto R8 = frozen_format<"{:0>005d}"_fs>(42);
+  static_assert(R8.sv() == "00042");
+  REQUIRE(R8.sv() == "00042");
+
+  constexpr auto R9 = frozen_format<"{:009999999999999d}"_fs, 10000>(42);
+  STATIC_CHECK(R9.sv().size() == 9999);
+}
+
 TEST_CASE("frozen_format huge width and precision saturate", "[frozen_format]") {
   // 幅・精度は 9999 で飽和し、定数評価中の符号付きオーバーフローを防ぐ
   constexpr auto wide = frozen_format<"{:99999999999}", 10000>(1);

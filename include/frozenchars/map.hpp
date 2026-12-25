@@ -1011,6 +1011,74 @@ struct kv {
 template <std::size_t N, typename V> kv(char const (&)[N], V) -> kv<N, V>;  // 型推論ガイド
 
 /**
+ * @brief kv の指定位置の要素を取得する（構造化束縛・ADL 用）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam N キー文字列長（終端含む）
+ * @tparam V 値の型
+ * @param entry 左辺値の kv
+ * @return decltype(auto) 該当要素への参照
+ */
+template <std::size_t I, std::size_t N, typename V>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(kv<N, V>& entry) noexcept {
+  if constexpr (I == 0)
+    return (entry.key);
+  else
+    return (entry.value);
+}
+
+/**
+ * @brief kv の指定位置の要素を取得する（const 左辺値版）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam N キー文字列長（終端含む）
+ * @tparam V 値の型
+ * @param entry const 左辺値の kv
+ * @return decltype(auto) 該当要素への const 参照
+ */
+template <std::size_t I, std::size_t N, typename V>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(kv<N, V> const& entry) noexcept {
+  if constexpr (I == 0)
+    return (entry.key);
+  else
+    return (entry.value);
+}
+
+/**
+ * @brief kv の指定位置の要素を取得する（右辺値版）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam N キー文字列長（終端含む）
+ * @tparam V 値の型
+ * @param entry 右辺値の kv
+ * @return decltype(auto) 該当要素への参照（値型はムーブ、参照型は参照を維持）
+ */
+template <std::size_t I, std::size_t N, typename V>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(kv<N, V>&& entry) noexcept {
+  if constexpr (I == 0)
+    return std::move(entry.key);
+  else
+    return std::forward<V>(entry.value);
+}
+
+/**
+ * @brief kv の指定位置の要素を取得する（const 右辺値版）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam N キー文字列長（終端含む）
+ * @tparam V 値の型
+ * @param entry const 右辺値の kv
+ * @return decltype(auto) 該当要素への const 参照（参照型は参照を維持）
+ */
+template <std::size_t I, std::size_t N, typename V>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(kv<N, V> const&& entry) noexcept {
+  if constexpr (I == 0)
+    return std::move(entry.key);
+  else
+    return static_cast<V const&&>(entry.value);
+}
+
+/**
  * @brief kv リテラル群から frozen_map を構築する（コンパイル時、キーは型から抽出）
  *
  * @tparam T 値の型
@@ -1026,20 +1094,15 @@ constexpr auto make_frozen_map_kv() -> frozen_map<T, KVs.key...> {
 
 namespace std {
 
-/// @brief frozen_map_entry を 2 要素の tuple-like として扱うための特殊化
-template <typename T>
-struct tuple_size<frozenchars::frozen_map_entry<T>> : std::integral_constant<std::size_t, 2> {};
-
-/// @brief frozen_map_entry の指定位置の型（0=キー, 1=値）
-template <std::size_t I, typename T>
-struct tuple_element<I, frozenchars::frozen_map_entry<T>> { using type = std::conditional_t<I == 0, std::string_view, T>; };
-
 /// @brief kv を 2 要素の tuple-like として扱うための特殊化
 template <std::size_t N, typename V>
 struct tuple_size<frozenchars::kv<N, V>> : std::integral_constant<std::size_t, 2> {};
 
 /// @brief kv の指定位置の型（0=キー, 1=値）
 template <std::size_t I, std::size_t N, typename V>
-struct tuple_element<I, frozenchars::kv<N, V>> { using type = std::conditional_t<I == 0, std::string_view, V>; };
+  requires(I < 2)
+struct tuple_element<I, frozenchars::kv<N, V>> {
+  using type = std::conditional_t<I == 0, frozenchars::FrozenString<N>, V>;
+};
 
 } // namespace std

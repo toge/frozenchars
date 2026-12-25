@@ -2177,7 +2177,8 @@ template <typename T, size_t N>
     if (!has_digits || i < sv.size()) {
       return std::unexpected(std::errc::invalid_argument);
     }
-    T final_res = neg ? -res : res;
+    // 指数演算は非負のまま行い、符号は最後に反転する（負値では scale_up の上限判定が効かないため）
+    T final_res = res;
     if (exp != 0 && res != 0) {
       constexpr int max_exp10 = std::numeric_limits<T>::max_exponent10; // double: 308, float: 38
       constexpr int min_exp10 = std::numeric_limits<T>::min_exponent10; // double: -307, float: -37
@@ -2198,10 +2199,10 @@ template <typename T, size_t N>
       // std::from_chars と同じく、非ゼロの入力が 0 に丸められたら範囲外
       return std::unexpected(std::errc::result_out_of_range);
     }
-    if (final_res == std::numeric_limits<T>::infinity() || final_res == -std::numeric_limits<T>::infinity()) {
+    if (final_res == std::numeric_limits<T>::infinity()) {
       return std::unexpected(std::errc::result_out_of_range);
     }
-    return final_res;
+    return neg ? -final_res : final_res;
   } else {
     return std::unexpected(std::errc::invalid_argument);
   }
@@ -6159,6 +6160,9 @@ template <size_t N>
  */
 template <size_t N>
 [[nodiscard]] auto consteval remove_range_comments(FrozenString<N> const& str, std::string_view start_seq, std::string_view end_seq) noexcept {
+  if (start_seq.empty() || end_seq.empty()) {
+    return str;
+  }
   auto res = FrozenString<N>{};
   auto offset = 0uz;
   auto i = 0uz;
@@ -7692,6 +7696,9 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
       }
       if (val_end < len) {
         ++val_end;
+      } else {
+        // 閉じ引用符が無い場合は引用符なしとして末尾までそのまま扱う
+        val_quote = '\0';
       }
     } else {
       while (val_end < len && !is_markup_space(buf[val_end]) && buf[val_end] != '>') {
@@ -10558,7 +10565,7 @@ template <auto Str>
 
 /**
  * @brief 文字列をBase64デコードする
- * 不正な文字は無視されます。
+ * 不正な文字は無視されます。不正なパディングはコンパイルエラーになります。
  *
  * @tparam N 文字列の長さ (終端文字'\0'を含む)
  * @param str 対象文字列
@@ -10566,6 +10573,7 @@ template <auto Str>
  */
 template <size_t N>
 [[nodiscard]] auto consteval base64_decode(FrozenString<N> const& str) noexcept {
+  (void)detail::count_base64_decoded_size(str);
   auto res = FrozenString<N>{}; // デコード後は必ず元のサイズ以下になる
   auto const s = str.sv();
   auto offset = 0uz;
@@ -11806,7 +11814,11 @@ template <class... Args>
 
 // ---- begin frozenchars/detail/frozen_map_entry.hpp ----
 
+#include <cstddef>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 
 namespace frozenchars {
 
@@ -11823,7 +11835,86 @@ struct frozen_map_entry {
   T value;               // 対応する値
 };
 
+/**
+ * @brief frozen_map_entry の指定位置の要素を取得する（構造化束縛・ADL 用）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam T 値の型
+ * @param entry 左辺値のエントリ
+ * @return decltype(auto) 該当要素への参照
+ */
+template <std::size_t I, typename T>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(frozen_map_entry<T>& entry) noexcept {
+  if constexpr (I == 0)
+    return (entry.key);
+  else
+    return (entry.value);
+}
+
+/**
+ * @brief frozen_map_entry の指定位置の要素を取得する（const 左辺値版）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam T 値の型
+ * @param entry const 左辺値のエントリ
+ * @return decltype(auto) 該当要素への const 参照
+ */
+template <std::size_t I, typename T>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(frozen_map_entry<T> const& entry) noexcept {
+  if constexpr (I == 0)
+    return (entry.key);
+  else
+    return (entry.value);
+}
+
+/**
+ * @brief frozen_map_entry の指定位置の要素を取得する（右辺値版）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam T 値の型
+ * @param entry 右辺値のエントリ
+ * @return decltype(auto) 該当要素への参照（値型はムーブ、参照型は参照を維持）
+ */
+template <std::size_t I, typename T>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(frozen_map_entry<T>&& entry) noexcept {
+  if constexpr (I == 0)
+    return std::move(entry.key);
+  else
+    return std::forward<T>(entry.value);
+}
+
+/**
+ * @brief frozen_map_entry の指定位置の要素を取得する（const 右辺値版）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam T 値の型
+ * @param entry const 右辺値のエントリ
+ * @return decltype(auto) 該当要素への const 参照（参照型は参照を維持）
+ */
+template <std::size_t I, typename T>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(frozen_map_entry<T> const&& entry) noexcept {
+  if constexpr (I == 0)
+    return std::move(entry.key);
+  else
+    return static_cast<T const&&>(entry.value);
+}
+
 } // namespace frozenchars
+
+namespace std {
+
+/// @brief frozen_map_entry を 2 要素の tuple-like として扱うための特殊化
+template <typename T>
+struct tuple_size<frozenchars::frozen_map_entry<T>> : integral_constant<size_t, 2> {};
+
+/// @brief frozen_map_entry の指定位置の型（0=キー, 1=値）
+template <size_t I, typename T>
+  requires(I < 2)
+struct tuple_element<I, frozenchars::frozen_map_entry<T>> {
+  using type = conditional_t<I == 0, string_view, T>;
+};
+
+} // namespace std
 // ---- end frozenchars/detail/frozen_map_entry.hpp ----
 // ---- begin frozenchars/detail/indexed_iterator.hpp ----
 
@@ -12943,6 +13034,74 @@ struct kv {
 template <std::size_t N, typename V> kv(char const (&)[N], V) -> kv<N, V>;  // 型推論ガイド
 
 /**
+ * @brief kv の指定位置の要素を取得する（構造化束縛・ADL 用）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam N キー文字列長（終端含む）
+ * @tparam V 値の型
+ * @param entry 左辺値の kv
+ * @return decltype(auto) 該当要素への参照
+ */
+template <std::size_t I, std::size_t N, typename V>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(kv<N, V>& entry) noexcept {
+  if constexpr (I == 0)
+    return (entry.key);
+  else
+    return (entry.value);
+}
+
+/**
+ * @brief kv の指定位置の要素を取得する（const 左辺値版）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam N キー文字列長（終端含む）
+ * @tparam V 値の型
+ * @param entry const 左辺値の kv
+ * @return decltype(auto) 該当要素への const 参照
+ */
+template <std::size_t I, std::size_t N, typename V>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(kv<N, V> const& entry) noexcept {
+  if constexpr (I == 0)
+    return (entry.key);
+  else
+    return (entry.value);
+}
+
+/**
+ * @brief kv の指定位置の要素を取得する（右辺値版）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam N キー文字列長（終端含む）
+ * @tparam V 値の型
+ * @param entry 右辺値の kv
+ * @return decltype(auto) 該当要素への参照（値型はムーブ、参照型は参照を維持）
+ */
+template <std::size_t I, std::size_t N, typename V>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(kv<N, V>&& entry) noexcept {
+  if constexpr (I == 0)
+    return std::move(entry.key);
+  else
+    return std::forward<V>(entry.value);
+}
+
+/**
+ * @brief kv の指定位置の要素を取得する（const 右辺値版）
+ * @tparam I 取得位置（0=キー, 1=値）
+ * @tparam N キー文字列長（終端含む）
+ * @tparam V 値の型
+ * @param entry const 右辺値の kv
+ * @return decltype(auto) 該当要素への const 参照（参照型は参照を維持）
+ */
+template <std::size_t I, std::size_t N, typename V>
+  requires(I < 2)
+[[nodiscard]] constexpr decltype(auto) get(kv<N, V> const&& entry) noexcept {
+  if constexpr (I == 0)
+    return std::move(entry.key);
+  else
+    return static_cast<V const&&>(entry.value);
+}
+
+/**
  * @brief kv リテラル群から frozen_map を構築する（コンパイル時、キーは型から抽出）
  *
  * @tparam T 値の型
@@ -12958,21 +13117,16 @@ constexpr auto make_frozen_map_kv() -> frozen_map<T, KVs.key...> {
 
 namespace std {
 
-/// @brief frozen_map_entry を 2 要素の tuple-like として扱うための特殊化
-template <typename T>
-struct tuple_size<frozenchars::frozen_map_entry<T>> : std::integral_constant<std::size_t, 2> {};
-
-/// @brief frozen_map_entry の指定位置の型（0=キー, 1=値）
-template <std::size_t I, typename T>
-struct tuple_element<I, frozenchars::frozen_map_entry<T>> { using type = std::conditional_t<I == 0, std::string_view, T>; };
-
 /// @brief kv を 2 要素の tuple-like として扱うための特殊化
 template <std::size_t N, typename V>
 struct tuple_size<frozenchars::kv<N, V>> : std::integral_constant<std::size_t, 2> {};
 
 /// @brief kv の指定位置の型（0=キー, 1=値）
 template <std::size_t I, std::size_t N, typename V>
-struct tuple_element<I, frozenchars::kv<N, V>> { using type = std::conditional_t<I == 0, std::string_view, V>; };
+  requires(I < 2)
+struct tuple_element<I, frozenchars::kv<N, V>> {
+  using type = std::conditional_t<I == 0, frozenchars::FrozenString<N>, V>;
+};
 
 } // namespace std
 // ---- end frozenchars/map.hpp ----
@@ -15079,11 +15233,113 @@ public:
 };
 
 /**
+ * @brief frozen_regex 委譲時の展開文字列数上限
+ * @details GCC / Clang / MSVC の既定 constexpr 上限内で列挙できる値に抑え、
+ *          超過分は O(パターン長) のネイティブマッチャへフォールバックする。
+ */
+inline constexpr size_t WILDCARD_REGEX_MAX_STRINGS = 128;
+
+/**
+ * @brief frozen_regex へ委譲した場合の展開文字列数を上限付きで数えるヘルパ
+ *
+ * 構文自体は wildcard_to_regex_helper::can_delegate で検証済みであることを前提とし、
+ * 上限を超えた分は上限 + 1 で飽和させてオーバーフローを防ぐ。
+ * 非委譲パターンでは評価しないため、static constexpr メンバではなく関数として提供する。
+ */
+template <FrozenString PAT>
+struct wildcard_regex_expansion_counter {
+  static constexpr size_t LIMIT = WILDCARD_REGEX_MAX_STRINGS;
+  static constexpr size_t OVERFLOW_SENTINEL = LIMIT + 1uz;
+
+  struct counted {
+    size_t pos;
+    size_t count;
+  };
+
+  [[nodiscard]] static constexpr size_t multiply(size_t a, size_t b) noexcept {
+    if (a == 0 || b == 0)
+      return 0;
+    return a > LIMIT || b > LIMIT || a > LIMIT / b ? OVERFLOW_SENTINEL : a * b;
+  }
+
+  [[nodiscard]] static constexpr size_t add(size_t a, size_t b) noexcept { return a > LIMIT || b > LIMIT - a ? OVERFLOW_SENTINEL : a + b; }
+
+  [[nodiscard]] static consteval std::pair<unsigned char, size_t> read_class_char(size_t pos, size_t close) noexcept {
+    if (PAT.data()[pos] == '\\' && pos + 1 < close) {
+      return {static_cast<unsigned char>(PAT.data()[pos + 1]), pos + 2};
+    }
+    return {static_cast<unsigned char>(PAT.data()[pos]), pos + 1};
+  }
+
+  [[nodiscard]] static consteval counted count_class(size_t pos) noexcept {
+    auto const close = find_matching_close_bracket<PAT>(pos);
+    if (close >= PAT.size() || close == pos + 1uz) {
+      return {close + 1uz, OVERFLOW_SENTINEL};
+    }
+    auto total = 0uz;
+    for (auto j = pos + 1uz; j < close;) {
+      auto const [c1, next] = read_class_char(j, close);
+      if (next + 1uz < close && PAT.data()[next] == '-') {
+        auto const [c2, after_range] = read_class_char(next + 1uz, close);
+        if (c1 <= c2) {
+          total = add(total, static_cast<size_t>(c2) - static_cast<size_t>(c1) + 1uz);
+        } else {
+          total = OVERFLOW_SENTINEL;
+        }
+        j = after_range;
+      } else {
+        total = add(total, 1uz);
+        j = next;
+      }
+    }
+    return {close + 1uz, total};
+  }
+
+  [[nodiscard]] static consteval counted count_concat(size_t pos) noexcept {
+    auto total = 1uz;
+    while (pos < PAT.size()) {
+      auto const c = PAT.data()[pos];
+      if (c == '|' || c == ')')
+        break;
+      auto count = 1uz;
+      if (c == '[') {
+        auto const cls = count_class(pos);
+        count = cls.count;
+        pos = cls.pos;
+      } else if (c == '(') {
+        auto const inner = count_alt(pos + 1uz);
+        count = inner.count;
+        pos = inner.pos + 1uz;
+      } else if (c == '\\') {
+        pos += 2uz;
+      } else {
+        ++pos;
+      }
+      total = multiply(total, count);
+    }
+    return {pos, total};
+  }
+
+  [[nodiscard]] static consteval counted count_alt(size_t pos) noexcept {
+    auto total = 0uz;
+    for (;;) {
+      auto const part = count_concat(pos);
+      total = add(total, part.count);
+      pos = part.pos;
+      if (pos >= PAT.size() || PAT.data()[pos] != '|')
+        break;
+      ++pos;
+    }
+    return {pos, total};
+  }
+};
+
+/**
  * @brief wildcard パターンを frozen_regex に委譲するためのヘルパ
  *
- * パターンに * や ? が含まれず、かつ frozen_regex で扱える構文のみで構成されている場合に
- * can_delegate == true となる。その場合 regex_pattern は frozen_regex にそのまま渡せる
- * 文字列を保持する。
+ * パターンに * や ? が含まれず、かつ frozen_regex で扱える構文のみで構成され、
+ * 展開文字列数が上限以内の場合に can_delegate == true となる。
+ * その場合 regex_pattern は frozen_regex にそのまま渡せる文字列を保持する。
  */
 template <FrozenString PAT>
 struct wildcard_to_regex_helper {
@@ -15177,7 +15433,7 @@ struct wildcard_to_regex_helper {
       }
       if (c == '|' && paren_depth == 0) return false;
     }
-    return paren_depth == 0;
+    return paren_depth == 0 && wildcard_regex_expansion_counter<PAT>::count_alt(0).count <= WILDCARD_REGEX_MAX_STRINGS;
   }();
 
   /** @brief frozen_regex に渡すパターン */
@@ -15789,7 +16045,7 @@ template <FrozenString PAT>
   // frozen_regex 委譲: * と ? を含まないパターンは frozen_regex で二分探索
   if constexpr (detail::wildcard_to_regex_helper<PAT>::can_delegate) {
     constexpr auto regex_pat = detail::wildcard_to_regex_helper<PAT>::regex_pattern;
-    return frozen_regex<regex_pat>::contains(text);
+    return frozen_regex<regex_pat, detail::WILDCARD_REGEX_MAX_STRINGS>::contains(text);
   }
 
   constexpr auto is_simple_glob = []() consteval {
@@ -16205,6 +16461,9 @@ struct format_spec {
 /**
  * @brief フォーマット指定子文字列を解析する
  *
+ * @details ゼロフラグに続く先頭ゼロ付き幅（"{:005d}" 等）は独自拡張として受理する。
+ *          std::format では不正なため、標準準拠が必要な場合は frozen_std_format を用いる。
+ *
  * @param data フォーマット文字列全体へのポインタ
  * @param len フォーマット文字列の長さ（現在は未使用）
  * @param start 解析開始位置（'{' の位置）
@@ -16255,13 +16514,18 @@ struct format_spec {
 
   if (i < end && data[i] == '0') { spec.zero = true; ++i; }
 
-  if (i < end && data[i] >= '1' && data[i] <= '9') {
+  // 独自拡張: ゼロフラグの後ろに続く先頭ゼロも幅の桁として読む（std::format は拒否する）
+  if (i < end && data[i] >= '0' && data[i] <= '9') {
     int w = 0;
     while (i < end && data[i] >= '0' && data[i] <= '9') {
       w = w * 10 + (data[i] - '0');
-      if (w > 9999)
+      if (w > 9999) {
         w = 9999; // ループ内で飽和させ符号付きオーバーフローを防ぐ
+      }
       ++i;
+    }
+    if (w == 0) {
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_format: width must be non-zero");
     }
     spec.width = w;
   }
@@ -20666,6 +20930,55 @@ template <FrozenString Input>
   return decompress_to_string(Input.sv()).size() + 1;
 }
 
+/**
+ * @brief compress → crush を連続適用した UTF-8 文字列をコンパイル時に算出する
+ *
+ * @tparam Input 入力の FrozenString
+ * @return std::string crush_compress の出力文字列
+ */
+template <FrozenString Input>
+[[nodiscard]] consteval auto crush_compress_to_string() -> std::string {
+  static_assert(frozenchars::detail::is_valid_utf8_string(Input.sv()), "frozenchars: json::crush_compress: invalid UTF-8");
+
+  // まず構造圧縮（重複値をテーブル参照へ）
+  auto const parsed = *frozenchars::json::detail::parse_json(Input.sv());
+  auto const compressed_str = frozenchars::json::detail::compress_to_string(parsed);
+
+  // 続けて JSON-Crush 圧縮：UTF-16変換→デリミタ除去→swap→js_crush
+  auto u16 = *frozenchars::json::detail::utf8_to_utf16(compressed_str);
+  {
+    std::u16string filtered;
+    filtered.reserve(u16.size());
+    for (auto c : u16) {
+      if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) {
+        filtered.push_back(c);
+      }
+    }
+    u16 = std::move(filtered);
+  }
+  auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(u16, true);
+  auto const crush_result = frozenchars::json::detail::js_crush_utf16<char16_t>(swapped);
+  // 圧縮本体に分割文字列をデリミタ区切りで連結し、末尾に終端記号 '_' を付加
+  auto output_u16 = crush_result.crushed;
+  if (!crush_result.split.empty()) {
+    output_u16.push_back(frozenchars::json::detail::JSON_CRUSH_DELIMITER);
+    output_u16.append(crush_result.split);
+  }
+  output_u16.push_back(u'_');
+  return *frozenchars::json::detail::utf16_to_utf8(output_u16);
+}
+
+/**
+ * @brief crush_compress 後の出力に必要なバッファ長をコンパイル時に算出する
+ *
+ * @tparam Input 入力の FrozenString
+ * @return size_t 終端 '\0' を含む必要バッファ長
+ */
+template <FrozenString Input>
+[[nodiscard]] consteval auto crush_compressed_size() -> size_t {
+  return crush_compress_to_string<Input>().size() + 1;
+}
+
 } // namespace detail
 
 /**
@@ -20716,42 +21029,24 @@ template <FrozenString Input>
  * @brief JSON をコンパイル時に構造圧縮したうえで JSON-Crush 圧縮する
  *
  * @tparam Input 圧縮対象の JSON 文字列（FrozenString、非空）
- * @return FrozenString<N> compress → crush を連続適用した結果（N は入力長から推定）
+ * @return FrozenString<N> compress → crush を連続適用した結果（N は自動決定）
  * @details まず compress で値テーブル化し、その結果を UTF-16 変換・swap・js_crush で
- * さらに圧縮する。戻り値バッファ長は入力長に基づく上限見積り（length*64+32）を用いる。
+ * さらに圧縮する。戻り値バッファ長は crush_compressed_size で正確に算出する。
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto crush_compress() {
-  static_assert(frozenchars::detail::is_valid_utf8_string(Input.sv()), "frozenchars: json::crush_compress: invalid UTF-8");
-
-  // まず構造圧縮（重複値をテーブル参照へ）
-  auto const parsed = *frozenchars::json::detail::parse_json(Input.sv());
-  auto const compressed_str = frozenchars::json::detail::compress_to_string(parsed);
-
-  // 続けて JSON-Crush 圧縮：UTF-16変換→デリミタ除去→swap→js_crush
-  auto u16 = *frozenchars::json::detail::utf8_to_utf16(compressed_str);
-  {
-    std::u16string filtered;
-    filtered.reserve(u16.size());
-    for (auto c : u16) if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) filtered.push_back(c);
-    u16 = std::move(filtered);
+[[nodiscard]] consteval auto crush_compress() -> FrozenString<detail::crush_compressed_size<Input>()> {
+  // 戻り値型から N を取得し、サイズ算出の再評価を避ける
+  using result_t = decltype(crush_compress<Input>());
+  constexpr auto N = std::tuple_size_v<decltype(result_t::buffer)>;
+  auto const output_u8 = detail::crush_compress_to_string<Input>();
+  // N は出力長から算出する。境界超過は consteval 評価時点でコンパイルエラーになる
+  if (output_u8.size() >= N) {
+    std::unreachable();
   }
-  auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(u16, true);
-  auto const crush_result = frozenchars::json::detail::js_crush_utf16<char16_t>(swapped);
-  // 圧縮本体に分割文字列をデリミタ区切りで連結し、末尾に終端記号 '_' を付加
-  auto output_u16 = crush_result.crushed;
-  if (!crush_result.split.empty()) {
-    output_u16.push_back(frozenchars::json::detail::JSON_CRUSH_DELIMITER);
-    output_u16.append(crush_result.split);
-  }
-  output_u16.push_back(u'_');
-  auto const output_u8 = *frozenchars::json::detail::utf16_to_utf8(output_u16);
 
-  // 入力長から必要バッファ長を上限見積りし、FrozenString へコピー
-  constexpr auto N = Input.length * 64 + 32;
-  auto res = FrozenString<N>{};
-  for (size_t i = 0; i < output_u8.size() && i < N - 1; ++i) {
+  auto res = result_t{};
+  for (size_t i = 0; i < output_u8.size(); ++i) {
     res.buffer[i] = output_u8[i];
   }
   res.buffer[output_u8.size()] = '\0';

@@ -32,6 +32,11 @@ static_assert(parse_number<double>("1e-320"_fs).has_value());
 static_assert(parse_number<float>("1e38"_fs).has_value());
 static_assert(parse_number<double>("1e309"_fs).error() == std::errc::result_out_of_range);
 static_assert(parse_number<float>("1e39"_fs).error() == std::errc::result_out_of_range);
+// 負数の指数オーバーフローもコンパイル時に検出する
+static_assert(parse_number<double>("-1e309"_fs).error() == std::errc::result_out_of_range);
+static_assert(parse_number<double>("-10e308"_fs).error() == std::errc::result_out_of_range);
+static_assert(parse_number<float>("-1e39"_fs).error() == std::errc::result_out_of_range);
+static_assert(parse_number<float>("-10e38"_fs).error() == std::errc::result_out_of_range);
 // 小数部が 18 桁を超えても有効桁を落とさない（小数点位置のずれの回帰）
 static_assert(*parse_number<double>("3.14159265358979323846"_fs) == 3.14159265358979323846);
 static_assert(*parse_number<double>("0.1234567890123456789"_fs) == 0.1234567890123456789);
@@ -119,5 +124,13 @@ TEST_CASE("parse_number float exponent range", "[parse_number]") {
     auto const f = parse_number<float>("1e39"_fs);
     REQUIRE_FALSE(f.has_value());
     REQUIRE(f.error() == std::errc::result_out_of_range);
+
+    auto const dn = parse_number<double>("-10e308"_fs);
+    REQUIRE_FALSE(dn.has_value());
+    REQUIRE(dn.error() == std::errc::result_out_of_range);
+
+    auto const fn = parse_number<float>("-10e38"_fs);
+    REQUIRE_FALSE(fn.has_value());
+    REQUIRE(fn.error() == std::errc::result_out_of_range);
   }
 }

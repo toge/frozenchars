@@ -511,6 +511,9 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
       }
       if (val_end < len) {
         ++val_end;
+      } else {
+        // 閉じ引用符が無い場合は引用符なしとして末尾までそのまま扱う
+        val_quote = '\0';
       }
     } else {
       while (val_end < len && !is_markup_space(buf[val_end]) && buf[val_end] != '>') {

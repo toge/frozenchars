@@ -1650,6 +1650,10 @@ auto constexpr v = "  abcdef  " | fops::trim | fops::toupper | fops::substr(0, 3
 `frozen_format<"format string"_fs>(args...)` は `std::format` 互換の構文でコンパイル時に文字列を生成します。
 戻り値は `FrozenString<4096>`（固定最大バッファ、`.sv()` で実際の内容を取得）。
 
+> **NOTE**: 独自拡張として、ゼロフラグに続く先頭ゼロ付きの幅指定（例: `"{:005d}"` → `"00042"`）を受理します。
+> `std::format` ではこの書式はエラーとなるため、厳密な標準準拠が必要な場合は `frozen_std_format` を利用してください。
+> 幅がすべて `'0'` の指定（例: `"{:00d}"`）はコンパイルエラーになります。
+
 ```cpp
 #include "frozenchars.hpp"
 using namespace frozenchars;

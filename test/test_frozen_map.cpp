@@ -744,6 +744,146 @@ TEST_CASE("frozen_map make_frozen_map accepts std::tuple entries", "[frozen_map]
   REQUIRE(map["retry"] == 5);
 }
 
+TEST_CASE("frozen_map_entry supports structured bindings and pair-like construction", "[frozen_map]") {
+  static_assert(std::same_as<decltype(get<0>(std::declval<frozen_map_entry<int>&>())), std::string_view&>);
+  static_assert(std::same_as<decltype(get<0>(std::declval<frozen_map_entry<int> const&>())), std::string_view const&>);
+  static_assert(std::same_as<decltype(get<0>(std::declval<frozen_map_entry<int>&&>())), std::string_view&&>);
+  static_assert(std::same_as<decltype(get<0>(std::declval<frozen_map_entry<int> const&&>())), std::string_view const&&>);
+  static_assert(std::same_as<decltype(get<1>(std::declval<frozen_map_entry<int>&>())), int&>);
+  static_assert(std::same_as<decltype(get<1>(std::declval<frozen_map_entry<int> const&>())), int const&>);
+  static_assert(std::same_as<decltype(get<1>(std::declval<frozen_map_entry<int>&&>())), int&&>);
+  static_assert(std::same_as<decltype(get<1>(std::declval<frozen_map_entry<int> const&&>())), int const&&>);
+
+  static_assert([] {
+    frozen_map_entry<int> entry{"a", 1};
+    auto [k, v] = entry;
+    return k == "a" && v == 1;
+  }());
+
+  frozen_map_entry<int> entry{"a", 1};
+  auto [k, v] = entry;
+  REQUIRE(k == "a");
+  REQUIRE(v == 1);
+
+  auto& [rk, rv] = entry;
+  rv = 42;
+  REQUIRE(rk == "a");
+  REQUIRE(entry.value == 42);
+
+  auto const& [ck, cv] = entry;
+  REQUIRE(ck == "a");
+  REQUIRE(cv == 42);
+
+  auto&& [mk, mv] = frozen_map_entry<int>{"b", 2};
+  REQUIRE(mk == "b");
+  REQUIRE(mv == 2);
+
+  auto const&& [cmk, cmv] = std::move(std::as_const(entry));
+  REQUIRE(cmk == "a");
+  REQUIRE(cmv == 42);
+
+  constexpr auto map = make_frozen_map<int, "a"_fs, "b"_fs>(frozen_map_entry<int>{"b", 2}, frozen_map_entry<int>{"a", 1});
+  static_assert(map["a"] == 1);
+  static_assert(map["b"] == 2);
+  REQUIRE(map["a"] == 1);
+  REQUIRE(map["b"] == 2);
+}
+
+TEST_CASE("kv supports structured bindings and pair-like construction", "[frozen_map]") {
+  static_assert(std::same_as<decltype(get<0>(std::declval<kv<2, int>&>())), FrozenString<2>&>);
+  static_assert(std::same_as<decltype(get<0>(std::declval<kv<2, int> const&>())), FrozenString<2> const&>);
+  static_assert(std::same_as<decltype(get<0>(std::declval<kv<2, int>&&>())), FrozenString<2>&&>);
+  static_assert(std::same_as<decltype(get<0>(std::declval<kv<2, int> const&&>())), FrozenString<2> const&&>);
+  static_assert(std::same_as<decltype(get<1>(std::declval<kv<2, int>&>())), int&>);
+  static_assert(std::same_as<decltype(get<1>(std::declval<kv<2, int> const&>())), int const&>);
+  static_assert(std::same_as<decltype(get<1>(std::declval<kv<2, int>&&>())), int&&>);
+  static_assert(std::same_as<decltype(get<1>(std::declval<kv<2, int> const&&>())), int const&&>);
+
+  static_assert([] {
+    kv entry{"a", 1};
+    auto [k, v] = entry;
+    return k == "a" && v == 1;
+  }());
+
+  kv entry{"a", 1};
+  auto [k, v] = entry;
+  REQUIRE(k == "a");
+  REQUIRE(v == 1);
+
+  auto& [rk, rv] = entry;
+  rv = 42;
+  REQUIRE(rk == "a");
+  REQUIRE(entry.value == 42);
+
+  auto const& [ck, cv] = entry;
+  REQUIRE(ck.sv() == "a");
+  REQUIRE(cv == 42);
+
+  auto const&& [kv_cmk, kv_cmv] = std::move(std::as_const(entry));
+  REQUIRE(kv_cmk.sv() == "a");
+  REQUIRE(kv_cmv == 42);
+
+  auto&& [mk, mv] = kv{"b", 2};
+  REQUIRE(mk.sv() == "b");
+  REQUIRE(mv == 2);
+
+  constexpr auto key_copy = get<0>(kv{"a", 1});
+  static_assert(key_copy.sv() == "a");
+
+  constexpr auto map = make_frozen_map<int, "a"_fs, "b"_fs>(kv{"b", 2}, kv{"a", 1});
+  static_assert(map["a"] == 1);
+  static_assert(map["b"] == 2);
+  REQUIRE(map["a"] == 1);
+  REQUIRE(map["b"] == 2);
+}
+
+namespace {
+template <typename E, std::size_t I>
+concept has_tuple_get = requires(E&& e) { get<I>(std::forward<E>(e)); };
+
+template <typename E, std::size_t I>
+concept has_tuple_element = requires { typename std::tuple_element<I, E>::type; };
+} // namespace
+
+TEST_CASE("frozen_map_entry and kv get preserve value categories and constrain index", "[frozen_map]") {
+  static_assert(has_tuple_get<frozen_map_entry<int>&, 0>);
+  static_assert(has_tuple_get<frozen_map_entry<int>&, 1>);
+  static_assert(!has_tuple_get<frozen_map_entry<int>&, 2>);
+  static_assert(has_tuple_get<kv<2, int>&, 0>);
+  static_assert(has_tuple_get<kv<2, int>&, 1>);
+  static_assert(!has_tuple_get<kv<2, int>&, 2>);
+
+  static_assert(has_tuple_element<frozen_map_entry<int>, 0>);
+  static_assert(has_tuple_element<frozen_map_entry<int>, 1>);
+  static_assert(!has_tuple_element<frozen_map_entry<int>, 2>);
+  static_assert(has_tuple_element<kv<2, int>, 0>);
+  static_assert(has_tuple_element<kv<2, int>, 1>);
+  static_assert(!has_tuple_element<kv<2, int>, 2>);
+
+  struct move_only {
+    int value;
+    constexpr move_only(int v) : value(v) {}
+    move_only(move_only const&) = delete;
+    constexpr move_only(move_only&&) = default;
+  };
+  auto&& [k1, v1] = frozen_map_entry<move_only>{"a", move_only{7}};
+  REQUIRE(k1 == "a");
+  REQUIRE(v1.value == 7);
+  constexpr auto move_map = make_frozen_map<move_only, "a"_fs>(frozen_map_entry<move_only>{"a", move_only{7}});
+  static_assert(move_map["a"].value == 7);
+
+  constexpr auto kv_move_map = make_frozen_map<move_only, "a"_fs>(kv{"a", move_only{8}});
+  static_assert(kv_move_map["a"].value == 8);
+
+  int external = 3;
+  static_assert(std::same_as<decltype(get<1>(std::declval<frozen_map_entry<int&> const&&>())), int&>);
+  auto&& [k2, v2] = frozen_map_entry<int&>{"b", external};
+  REQUIRE(k2 == "b");
+  REQUIRE(&v2 == &external);
+  v2 = 9;
+  REQUIRE(external == 9);
+}
+
 TEST_CASE("frozen_map make_frozen_map_kv builds from compile-time kv entries", "[frozen_map]") {
   auto map = make_frozen_map_kv<int,
     kv{"retry", 5},
