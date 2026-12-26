@@ -343,9 +343,9 @@ frozencharsは `<string>` / `<vector>` / `<map>` 等の hosted ヘッダを必�
 | `FrozenString::front()` / `back()` / `operator[]` の範囲外                  | チェックなし（事前条件。範囲外アクセスは未定義動作）              |
 | `json::validate_json` の不正 JSON                                           | `false` を返す                                                    |
 
-数値変換（`freeze(int)` / `parse_number` / `detail::to_dec_chars` 等）は `__STDC_HOSTED__ == 1 && __has_include(<charconv>)` で `<charconv>` の有無を判定し（`include/frozenchars/number_conv.hpp:8`、`detail/number_conv.hpp:6`）、無い環境では手動実装へフォールバックします。
+数値変換（`freeze(int)` / `parse_number` / `detail::to_dec_chars` 等）は `__STDC_HOSTED__ == 1 && __has_include(<charconv>)` で `<charconv>` の有無を判定し（`include/frozenchars/number_conv.hpp`、`include/frozenchars/detail/number_conv.hpp`）、無い環境では手動実装へフォールバックします。
 
-コンパイル時パス（`parse_number` を定数評価で呼ぶ場合）の浮動小数点変換は、`std::from_chars` と異なり正しい丸めを保証しません。結果は実行時パスと 1〜2 ulp 程度異なることがあります。厳密な値が必要な場合は実行時パスを使ってください。
+コンパイル時パス（`parse_number` を定数評価で呼ぶ場合）の浮動小数点変換は、10進文字列を厳密な有理数として解釈して多倍長整数で最近接偶数丸めするため、有限の10進文字列については実行時パス（`std::from_chars`）と結果が一致します。`inf` / `nan` はコンパイル時・実行時とも `std::errc::invalid_argument` を返します。2進浮動小数点型（最大 128 bit 仮数部）に対応します。
 
 `frozen_map` / `frozen_set` / `frozen_trie_map` など `<string>` / `<vector>` を使うコンテナ系は、`wasm32-wasip1` + `wasi-sdk` ではそのままビルドできます。
 CI の `linux-wasi-minimal` ジョブ（`.github/workflows/ci.yml`）は `wasi-sdk` の `wasm32-wasip1` で wasm 生成を、`smoke_no_exceptions` テストは hosted で `-fno-exceptions` ビルドを検証しています。
