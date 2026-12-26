@@ -307,18 +307,13 @@ template <typename T, size_t N>
     // 指数演算は非負のまま行い、符号は最後に反転する（負値では scale_up の上限判定が効かないため）
     T final_res = res;
     if (exp != 0 && res != 0) {
-      constexpr int max_exp10 = std::numeric_limits<T>::max_exponent10; // double: 308, float: 38
-      constexpr int min_exp10 = std::numeric_limits<T>::min_exponent10; // double: -307, float: -37
       if (exp > 0) {
-        if (exp > max_exp10 || !scale_up(final_res, exp)) {
+        if (!scale_up(final_res, exp)) {
           return std::unexpected(std::errc::result_out_of_range);
         }
       } else {
-        // サブノーマルを考慮して下限は min_exponent10 より少し下まで許す
-        if (-exp > -min_exp10 + 20) {
-          return std::unexpected(std::errc::result_out_of_range);
-        }
-        for (int k = 0; k < -exp; ++k)
+        // 0 に丸められた時点で打ち切る（サブノーマルも受理し、巨大な負指数で回し続けない）
+        for (int k = 0; k < -exp && final_res != 0; ++k)
           final_res /= T(10);
       }
     }
