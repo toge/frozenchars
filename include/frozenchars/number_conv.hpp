@@ -382,6 +382,10 @@ template <typename T, size_t N>
       if (ec == std::errc::result_out_of_range) {
         return std::unexpected(std::errc::result_out_of_range);
       }
+      // コンパイル時パスは inf/nan を解さないため、非有限値は同じく不正入力として扱う
+      if (result != result || result == std::numeric_limits<T>::infinity() || result == -std::numeric_limits<T>::infinity()) {
+        return std::unexpected(std::errc::invalid_argument);
+      }
       return result;
     }
 #endif // FROZENCHARS_HAS_CHARCONV
