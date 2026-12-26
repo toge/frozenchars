@@ -3,7 +3,9 @@
 
 #include "catch2/catch_all.hpp"
 
+#include <concepts>
 #include <limits>
+#include <type_traits>
 
 #include "frozenchars/concepts.hpp"
 #include "frozenchars/freeze.hpp"
@@ -27,6 +29,16 @@ TEST_CASE("Hex/Bin/Oct/Precision freeze yields expected string", "[freeze][conce
   STATIC_CHECK(freeze(Hex{0xABCD}).sv() == "abcd");
   STATIC_CHECK(freeze(Bin{5}).sv() == "101");
   STATIC_CHECK(freeze(Oct{8}).sv() == "10");
+  STATIC_CHECK(freeze(Hex{0xFFFFFFFFFFFFFFFFULL}).sv() == "ffffffffffffffff");
+  STATIC_CHECK(freeze(Bin{0xFFFFFFFFFFFFFFFFULL}).sv() == "1111111111111111111111111111111111111111111111111111111111111111");
+  STATIC_CHECK(freeze(Oct{0xFFFFFFFFFFFFFFFFULL}).sv() == "1777777777777777777777");
+  STATIC_CHECK(freeze(Hex{-1}).sv() == "ffffffffffffffff");
+  STATIC_CHECK(std::is_same_v<decltype(Hex{1}.value), unsigned long long>);
+  STATIC_CHECK(std::is_same_v<decltype(Bin{1}.value), unsigned long long>);
+  STATIC_CHECK(std::is_same_v<decltype(Oct{1}.value), unsigned long long>);
+  static_assert(!std::constructible_from<Hex, bool>);
+  static_assert(!std::constructible_from<Bin, bool>);
+  static_assert(!std::constructible_from<Oct, bool>);
   STATIC_CHECK(freeze(Precision{3.14, 2}).sv() == "3.14");
   // 二進誤差で切り捨てず四捨五入する
   STATIC_CHECK(freeze(Precision{0.57, 2}).sv() == "0.57");
