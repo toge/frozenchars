@@ -3,6 +3,7 @@
 #include "detail/crush_detail.hpp"
 #include "frozenchars/string.hpp"
 
+#include <array>
 #include <utility>
 
 namespace frozenchars::json {
@@ -49,14 +50,36 @@ template <FrozenString Input>
 }
 
 /**
- * @brief crush 後の出力に必要なバッファ長をコンパイル時に算出する
+ * @brief crush の出力を保持する固定長バッファ（コンパイル時評価のキャッシュ用）
  *
  * @tparam Input 入力の FrozenString
- * @return size_t 終端 '\0' を含む必要バッファ長
+ * @note JSON-Crush は入力を超えて大きくならないため、入力長に対する十分な上界を確保する。
  */
 template <FrozenString Input>
-[[nodiscard]] consteval auto crushed_size() -> size_t {
-  return crush_to_string<Input>().size() + 1;
+struct crush_buffer {
+  static constexpr size_t MAX_LENGTH = Input.buffer.size() * 8 + 64;
+  std::array<char, MAX_LENGTH> data{};
+  size_t length = 0;
+};
+
+/**
+ * @brief JSON 文字列を 1 回だけ crush して固定長バッファへ格納する
+ *
+ * @tparam Input 入力の FrozenString
+ * @return crush_buffer<Input> 圧縮結果と長さ
+ */
+template <FrozenString Input>
+[[nodiscard]] consteval auto crush_to_buffer() -> crush_buffer<Input> {
+  auto const s = crush_to_string<Input>();
+  crush_buffer<Input> out{};
+  if (s.size() >= out.data.size()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush: output exceeds internal buffer");
+  }
+  out.length = s.size();
+  for (size_t i = 0; i < s.size(); ++i) {
+    out.data[i] = s[i];
+  }
+  return out;
 }
 
 /**
@@ -122,22 +145,21 @@ template <FrozenString Input>
  * @brief JSON 文字列をコンパイル時に JSON-Crush 圧縮する
  *
  * @tparam Input 圧縮対象の JSON 文字列（FrozenString、非空）
- * @return FrozenString<N> 圧縮結果（N は crushed_size で自動決定）
+ * @return FrozenString<N> 圧縮結果（N は出力長から自動決定）
  * @details UTF-16 へ変換し、区切り用デリミタを除去したうえで構造文字の swap と
  * js_crush を適用する。分割文字列があればデリミタで連結し、末尾に '_' を付けて
  * UTF-8 に戻す。
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto crush() -> FrozenString<detail::crushed_size<Input>()> {
-  constexpr auto N = detail::crushed_size<Input>();
-  auto const output_u8 = detail::crush_to_string<Input>();
-  auto res = FrozenString<N>{};
-  for (size_t i = 0; i < output_u8.size(); ++i) {
-    res.buffer[i] = output_u8[i];
+[[nodiscard]] consteval auto crush() {
+  constexpr auto raw = detail::crush_to_buffer<Input>();
+  auto res = FrozenString<raw.length + 1>{};
+  for (size_t i = 0; i < raw.length; ++i) {
+    res.buffer[i] = raw.data[i];
   }
-  res.buffer[output_u8.size()] = '\0';
-  res.length = output_u8.size();
+  res.buffer[raw.length] = '\0';
+  res.length = raw.length;
   return res;
 }
 
@@ -150,7 +172,7 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto uncrush() -> FrozenString<detail::uncrushed_size<Input>()> {
+[[nodiscard]] consteval auto uncrush() {
   constexpr auto N = detail::uncrushed_size<Input>();
   auto const result = detail::uncrush_to_string(Input.sv());
   auto res = FrozenString<N>{};
