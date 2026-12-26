@@ -8,6 +8,33 @@
 
 namespace frozenchars {
 
+namespace detail {
+
+/**
+ * @brief 要素が tuple_size==2 の pair-like かを判定するコンセプト
+ */
+template <typename EntryLike>
+concept PairLikeEntry = requires {
+  typename std::tuple_size<std::remove_cvref_t<EntryLike>>::type;
+  requires std::tuple_size_v<std::remove_cvref_t<EntryLike>> == 2;
+};
+
+/**
+ * @brief pair-like 要素から指定位置の値を取得する（ADL 経由の get を使用）
+ *
+ * @tparam Index 取得する位置（0=キー, 1=値）
+ * @tparam EntryLike 要素の型
+ * @param entry 要素
+ * @return decltype(auto) 該当位置の値への参照
+ */
+template <std::size_t Index, typename EntryLike>
+constexpr decltype(auto) pair_like_get(EntryLike&& entry) {
+  using std::get;
+  return get<Index>(std::forward<EntryLike>(entry));
+}
+
+} // namespace detail
+
 /**
  * @brief 固定長マップ系がエントリを受け取る際に使う 1 要素（キーと値のペア）
  *

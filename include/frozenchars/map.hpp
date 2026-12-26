@@ -13,7 +13,6 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -22,7 +21,6 @@
 #include <system_error>
 #include <tuple>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 
 #include "string.hpp"
@@ -538,51 +536,23 @@ struct lookup_index {
   }
 };
 
-/**
- * @brief 要素が tuple_size==2 の pair-like かを判定するコンセプト
- */
-template <typename EntryLike>
-concept PairLikeEntry = requires {
-  typename std::tuple_size<std::remove_cvref_t<EntryLike>>::type;
-  requires std::tuple_size_v<std::remove_cvref_t<EntryLike>> == 2;
-};
-
-/**
- * @brief pair-like 要素から指定位置の値を取得する（ADL 経由の get を使用）
- *
- * @tparam Index 取得する位置（0=キー, 1=値）
- * @tparam EntryLike 要素の型
- * @param entry 要素
- * @return decltype(auto) 該当位置の値への参照
- */
-template <std::size_t Index, typename EntryLike>
-constexpr decltype(auto) pair_like_get(EntryLike&& entry) {
-  using std::get; return get<Index>(std::forward<EntryLike>(entry));
-}
-
-// std::map / std::unordered_map / std::array を判定する型特性
-template <typename T> struct is_std_map : std::false_type {};
-template <typename K, typename V, typename C, typename A> struct is_std_map<std::map<K, V, C, A>> : std::true_type {};
-template <typename T> inline constexpr bool is_std_map_v = is_std_map<std::remove_cvref_t<T>>::value;
-template <typename T> struct is_std_unordered_map : std::false_type {};
-template <typename K, typename V, typename H, typename P, typename A> struct is_std_unordered_map<std::unordered_map<K, V, H, P, A>> : std::true_type {};
-template <typename T> inline constexpr bool is_std_unordered_map_v = is_std_unordered_map<std::remove_cvref_t<T>>::value;
+// std::array を判定する型特性
 template <typename T> struct is_std_array : std::false_type {};
 template <typename T, std::size_t N> struct is_std_array<std::array<T, N>> : std::true_type {};
 template <typename T> inline constexpr bool is_std_array_v = is_std_array<std::remove_cvref_t<T>>::value;
 template <typename T> inline constexpr bool always_false_v = false;  // static_assert の文脈で常に false を与える（展開抑止）
 
 /**
- * @brief to() の変換先が連想コンテナ（std::map / std::unordered_map）かを判定する
+ * @brief to() の変換先が連想コンテナ（key_type / mapped_type / emplace を持つ型）かを判定する
  */
 template <typename Result, typename ValueArg>
-concept is_frozen_map_associative_result = (is_std_map_v<Result> || is_std_unordered_map_v<Result>) &&
-    std::default_initializable<std::remove_cvref_t<Result>> &&
-    std::constructible_from<typename std::remove_cvref_t<Result>::key_type, std::string_view> &&
-    std::constructible_from<typename std::remove_cvref_t<Result>::mapped_type, ValueArg> &&
-    requires(std::remove_cvref_t<Result>& result, typename std::remove_cvref_t<Result>::key_type key, typename std::remove_cvref_t<Result>::mapped_type value) {
-      result.emplace(std::move(key), std::move(value));
-    };
+concept is_frozen_map_associative_result = std::default_initializable<std::remove_cvref_t<Result>> && requires(std::remove_cvref_t<Result>& result, std::string_view key, ValueArg value) {
+  typename std::remove_cvref_t<Result>::key_type;
+  typename std::remove_cvref_t<Result>::mapped_type;
+  requires std::constructible_from<typename std::remove_cvref_t<Result>::key_type, std::string_view>;
+  requires std::constructible_from<typename std::remove_cvref_t<Result>::mapped_type, ValueArg>;
+  result.emplace(typename std::remove_cvref_t<Result>::key_type{key}, typename std::remove_cvref_t<Result>::mapped_type{std::forward<ValueArg>(value)});
+};
 
 /**
  * @brief is_frozen_map_associative_result のエイリアスコンセプト（公開名）
