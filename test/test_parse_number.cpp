@@ -37,6 +37,12 @@ static_assert(parse_number<double>("-1e309"_fs).error() == std::errc::result_out
 static_assert(parse_number<double>("-10e308"_fs).error() == std::errc::result_out_of_range);
 static_assert(parse_number<float>("-1e39"_fs).error() == std::errc::result_out_of_range);
 static_assert(parse_number<float>("-10e38"_fs).error() == std::errc::result_out_of_range);
+// 指数だけで範囲外判定せず仮数部の桁数と小数点位置を考慮する
+static_assert([] {
+  auto const v = parse_number<double>("0.01e309"_fs);
+  return v.has_value() && *v > 9.99e306 && *v < 1.001e307;
+}());
+static_assert(parse_number<double>("1000000000e-330"_fs).has_value());
 // 小数部が 18 桁を超えても有効桁を落とさない（小数点位置のずれの回帰）
 static_assert(*parse_number<double>("3.14159265358979323846"_fs) == 3.14159265358979323846);
 static_assert(*parse_number<double>("0.1234567890123456789"_fs) == 0.1234567890123456789);
