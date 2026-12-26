@@ -30,7 +30,18 @@ TEST_CASE("fnv1a hashing") {
   SECTION("FrozenString overload") {
     auto constexpr input = "hello"_fs;
     static_assert(fnv1a(input) == fnv1a("hello"));
+    static_assert(fnv1a<std::uint32_t>(input) == 0x4f9f2cabu);
+    static_assert(fnv1a<std::uint64_t>(input) == 0xa430d84680aabd0bull);
     REQUIRE(fnv1a(input) == fnv1a("hello"));
+    REQUIRE(fnv1a<std::uint32_t>(input) == 0x4f9f2cabu);
+  }
+
+  SECTION("SizeT constraints") {
+    static_assert(detail::fnv1a_size_type<std::uint32_t>);
+    static_assert(detail::fnv1a_size_type<std::uint64_t>);
+    static_assert(!detail::fnv1a_size_type<int>);
+    static_assert(!detail::fnv1a_size_type<bool>);
+    static_assert(!detail::fnv1a_size_type<std::uint16_t>);
   }
 }
 
