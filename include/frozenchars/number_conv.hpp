@@ -52,12 +52,6 @@ template <typename T, size_t N>
 
   // 整数型の場合は std::from_chars を使用して変換する
   if constexpr (std::integral<T>) {
-    if constexpr (std::unsigned_integral<T>) {
-      if (neg) {
-        return std::unexpected(std::errc::invalid_argument);
-      }
-    }
-
     int base = 10;
     if (sv.size() > start + 1 && sv[start] == '0') {
       if (sv.size() > start + 2 && (sv[start + 1] == 'x' || sv[start + 1] == 'X')) {
@@ -66,14 +60,30 @@ template <typename T, size_t N>
       } else if (sv.size() > start + 2 && (sv[start + 1] == 'b' || sv[start + 1] == 'B')) {
         base = 2;
         start += 2;
-      } else {
+      } else if (sv.size() > start + 2 && (sv[start + 1] == 'o' || sv[start + 1] == 'O')) {
         base = 8;
-        start += 1;
+        start += 2;
       }
     }
 
     if (start >= sv.size() && base != 10) {
       return std::unexpected(std::errc::invalid_argument);
+    }
+
+    if constexpr (std::unsigned_integral<T>) {
+      if (neg) {
+        // 符号なし型でも "-0" は 0 として受理し、負の非ゼロ値は不正入力とする
+        bool all_zero = true;
+        for (size_t j = start; j < sv.size(); ++j) {
+          if (sv[j] != '0') {
+            all_zero = false;
+            break;
+          }
+        }
+        if (!all_zero) {
+          return std::unexpected(std::errc::invalid_argument);
+        }
+      }
     }
 
 #if FROZENCHARS_HAS_CHARCONV == 0
