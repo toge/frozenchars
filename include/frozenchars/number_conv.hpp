@@ -47,6 +47,11 @@ struct big_uint {
     return *this;
   }
 
+  constexpr void ensure_capacity(size_t needed) noexcept {
+    if (needed > Limbs)
+      FROZENCHARS_CONSTEVAL_FAIL("frozenchars: detail::big_uint capacity exceeded");
+  }
+
   constexpr void trim() noexcept {
     while (size > 0 && limbs[size - 1] == 0)
       --size;
@@ -55,6 +60,7 @@ struct big_uint {
   constexpr void set_u64(std::uint64_t v) noexcept {
     size = 0;
     while (v != 0) {
+      ensure_capacity(size + 1);
       limbs[size++] = static_cast<std::uint32_t>(v);
       v >>= 32;
     }
@@ -64,8 +70,10 @@ struct big_uint {
     std::uint64_t carry = v;
     size_t i = 0;
     while (carry != 0) {
-      if (i == size)
+      if (i == size) {
+        ensure_capacity(size + 1);
         limbs[size++] = 0;
+      }
       auto const sum = static_cast<std::uint64_t>(limbs[i]) + carry;
       limbs[i] = static_cast<std::uint32_t>(sum);
       carry = sum >> 32;
@@ -84,8 +92,10 @@ struct big_uint {
       limbs[i] = static_cast<std::uint32_t>(cur);
       carry = cur >> 32;
     }
-    if (carry != 0)
+    if (carry != 0) {
+      ensure_capacity(size + 1);
       limbs[size++] = static_cast<std::uint32_t>(carry);
+    }
   }
 
   [[nodiscard]] constexpr auto bit_length() const noexcept -> size_t {
@@ -109,6 +119,7 @@ struct big_uint {
     std::uint32_t top_carry = 0;
     if (bit_shift != 0)
       top_carry = limbs[old_size - 1] >> (32 - bit_shift);
+    ensure_capacity(old_size + word_shift + (top_carry != 0 ? 1 : 0));
     for (size_t i = old_size; i-- > 0;) {
       auto out = limbs[i];
       if (bit_shift != 0) {
@@ -446,10 +457,36 @@ template <typename T, size_t N>
     constexpr int MIN_SUBNORMAL_EXP = MIN_EXPONENT - DIGITS; // double: -1074, float: -149
     constexpr int MIN_NORMAL_EXP = MIN_EXPONENT - 1;         // double: -1022, float: -126
     constexpr int MAX_BINARY_EXP = MAX_EXPONENT - 1;         // double: 1023, float: 127
+    // 最小サブノーマルの半分 (2^(min_subnormal-1)) の桁数。これより小さい値は 0 に丸まる
+    constexpr int MIN_DEC_EXP = [] {
+      constexpr int K = -MIN_SUBNORMAL_EXP + 1;
+      return -((K * 30103 + 99999) / 100000);
+    }();
+    constexpr int MAX_DEC_EXP = std::numeric_limits<T>::max_exponent10;
     // 厳密な2進浮動小数点の中間値は有限桁の10進小数で表せるため、それより十分多くの
     // 有効桁を残せば丸めの境界を正確に判定できる。以降の桁は sticky として扱う。
     constexpr int MAX_SIG_DIGITS = -MIN_SUBNORMAL_EXP + DIGITS + 16;
-    constexpr size_t BIG_LIMBS = static_cast<size_t>((4 * MAX_SIG_DIGITS + 2 * MAX_EXPONENT + 256 + 31) / 32);
+
+    // big_uint の必要容量の上界（すべて bit 単位）。
+    //   D_cap < 10^MAX_SIG_DIGITS               : log2(10) ≈ 3.322 bit/桁
+    //   scale10 = dec_exp + 1 - sig_count       : [MIN_DEC_EXP + 1 - MAX_SIG_DIGITS, MAX_DEC_EXP]
+    //   numerator = D_cap * 5^scale10 (正)      : log2(5) ≈ 2.322 bit/桁
+    //   denominator = 5^(-scale10) (負)
+    //   a/b は shift2 = scale10 - q だけ左シフトされ、q は最低 MIN_SUBNORMAL_EXP、
+    //   最高は 10^(MAX_DEC_EXP+1) 未満の2進指数から求まる値。
+    // さらに割り算の b << (qbits-1) と 2*remainder の余裕を +128 bit 確保する。
+    constexpr int MIN_SCALE10 = MIN_DEC_EXP + 1 - MAX_SIG_DIGITS;
+    constexpr int MAX_SCALE10 = MAX_DEC_EXP;
+    constexpr int Q_MAX = ((MAX_DEC_EXP + 1) * 3322 + 999) / 1000 - (DIGITS - 1);
+    constexpr int ABS_SCALE10_MAX = MAX_SCALE10 > -MIN_SCALE10 ? MAX_SCALE10 : -MIN_SCALE10;
+    constexpr int ABS_Q_MAX = Q_MAX > -MIN_SUBNORMAL_EXP ? Q_MAX : -MIN_SUBNORMAL_EXP;
+    constexpr size_t DIGITS_BITS = (static_cast<size_t>(MAX_SIG_DIGITS) * 3322 + 999) / 1000;
+    constexpr size_t NUMERATOR_BITS = DIGITS_BITS + (static_cast<size_t>(MAX_SCALE10) * 2322 + 999) / 1000;
+    constexpr size_t DENOMINATOR_BITS = (static_cast<size_t>(-MIN_SCALE10) * 2322 + 999) / 1000;
+    constexpr size_t BASE_BITS = NUMERATOR_BITS > DENOMINATOR_BITS ? NUMERATOR_BITS : DENOMINATOR_BITS;
+    constexpr size_t REQUIRED_BITS = BASE_BITS + static_cast<size_t>(ABS_SCALE10_MAX + ABS_Q_MAX) + 128;
+    constexpr size_t BIG_LIMBS = static_cast<size_t>((4 * MAX_SIG_DIGITS + 3 * MAX_EXPONENT + 512 + 31) / 32);
+    static_assert(BIG_LIMBS * 32 >= REQUIRED_BITS, "parse_number: big_uint capacity is insufficient for the worst-case bound");
     using Big = detail::big_uint<BIG_LIMBS>;
 
     std::array<char, static_cast<size_t>(MAX_SIG_DIGITS)> digits;
@@ -524,12 +561,6 @@ template <typename T, size_t N>
       --sig_count;
 
     long long const dec_exp = static_cast<long long>(total_sig_digits) - 1 + exponent_part - frac_digits;
-    // 最小サブノーマルの半分 (2^(min_subnormal-1)) の桁数。これより小さい値は 0 に丸まる
-    constexpr int MIN_DEC_EXP = [] {
-      constexpr int K = -MIN_SUBNORMAL_EXP + 1;
-      return -((K * 30103 + 99999) / 100000);
-    }();
-    constexpr int MAX_DEC_EXP = std::numeric_limits<T>::max_exponent10;
     if (dec_exp > MAX_DEC_EXP || dec_exp < MIN_DEC_EXP)
       return std::unexpected(std::errc::result_out_of_range);
 
