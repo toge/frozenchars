@@ -41,7 +41,6 @@ TEST_CASE("path::basename", "[path]") {
   STATIC_CHECK(basename("foo//"_fs).sv() == "foo");
   STATIC_CHECK(basename("a/b/"_fs).sv() == "b");
   STATIC_CHECK(basename("///"_fs).sv() == "/");
-  STATIC_CHECK(extension("foo.txt/"_fs).sv() == ".txt");
 }
 
 TEST_CASE("path::extension", "[path]") {
@@ -52,6 +51,7 @@ TEST_CASE("path::extension", "[path]") {
   STATIC_CHECK(extension(".gitignore"_fs).sv() == "");
   STATIC_CHECK(extension("/usr/bin/foo.tar.gz"_fs).sv() == ".gz");
   STATIC_CHECK(extension("noext"_fs).sv() == "");
+  STATIC_CHECK(extension("foo.txt/"_fs).sv() == ".txt");
 }
 
 TEST_CASE("path::stem", "[path]") {
@@ -62,6 +62,9 @@ TEST_CASE("path::stem", "[path]") {
   STATIC_CHECK(stem(".gitignore"_fs).sv() == ".gitignore");
   STATIC_CHECK(stem("/usr/bin/foo.tar.gz"_fs).sv() == "foo.tar");
   STATIC_CHECK(stem("noext"_fs).sv() == "noext");
+  STATIC_CHECK(stem("foo.txt/"_fs).sv() == "foo");
+  STATIC_CHECK(stem("/"_fs).sv() == "/");
+  STATIC_CHECK(stem("///"_fs).sv() == "/");
 }
 
 TEST_CASE("path::join", "[path]") {
@@ -74,10 +77,14 @@ TEST_CASE("path::join", "[path]") {
   STATIC_CHECK(join("a"_fs, ""_fs).sv() == "a");
   STATIC_CHECK(join(""_fs, "b"_fs).sv() == "b");
   STATIC_CHECK(join(""_fs, ""_fs).sv() == "");
+  STATIC_CHECK(join().sv() == "");
   // 末尾・内部の連続スラッシュを正規化する
   STATIC_CHECK(join("a///"_fs, "b"_fs).sv() == "a/b");
+  STATIC_CHECK(join("a///"_fs).sv() == "a/");
+  STATIC_CHECK(join("a//b"_fs, "c"_fs).sv() == "a/b/c");
   STATIC_CHECK(join("a//"_fs, "b//"_fs, "c"_fs).sv() == "a/b/c");
   STATIC_CHECK(join("a/"_fs, "///b"_fs).sv() == "/b");
+  STATIC_CHECK(join("a", "b").sv() == "a/b");
   // 戻り値バッファは引数サイズから算出し、2048 文字を超える要素も扱える
   static_assert(std::is_same_v<decltype(join("ab"_fs, "cd"_fs)), FrozenString<6>>);
   STATIC_CHECK(join(repeat_char<2100, 'x'>()).sv().size() == 2100);

@@ -7039,9 +7039,7 @@ template <size_t N, size_t M>
 
 #include <array>
 #include <cstddef>
-#include <tuple>
 #include <type_traits>
-#include <utility>
 
 namespace frozenchars::detail {
 
@@ -7362,7 +7360,7 @@ template <size_t N>
 /**
  * @brief 複数のパス要素を '/' で結合する
  *
- * 要素間の連続 '/' は 1 個に正規化する。可変長引数。
+ * 要素間・要素内の連続 '/' は 1 個に正規化する。可変長引数。
  * 先頭要素が絶対パス（'/' で始まる）の場合、先行要素のディレクトリ部は無視される。
  *
  * @tparam Args パス要素の型
@@ -7373,11 +7371,10 @@ template <typename... Args>
 [[nodiscard]] auto consteval join(Args const&... parts) noexcept {
   constexpr auto COUNT = sizeof...(Args);
   // 各要素の freeze 結果のバッファ長の総和が、区切り・終端込みの最大長になる
-  constexpr auto MAX_TOTAL = COUNT == 0 ? 1uz : (detail::frozen_string_buffer_size_v<decltype(freeze(parts))> + ...);
+  constexpr auto MAX_TOTAL = COUNT == 0 ? 1uz : (0uz + ... + detail::frozen_string_buffer_size_v<decltype(freeze(parts))>);
   auto res = FrozenString<MAX_TOTAL>{};
   auto offset = 0uz;
   bool first = true;
-  auto const frozen = std::tuple{freeze(parts)...};
   auto append = [&](auto const& part) {
     auto const sv = part.sv();
     if (sv.empty())
@@ -7399,7 +7396,9 @@ template <typename... Args>
     }
     first = false;
   };
-  [&]<size_t... I>(std::index_sequence<I...>) { (append(std::get<I>(frozen)), ...); }(std::make_index_sequence<COUNT>{});
+  if constexpr (COUNT > 0) {
+    (..., append(freeze(parts)));
+  }
   res.buffer[offset] = '\0';
   res.length = offset;
   return res;
