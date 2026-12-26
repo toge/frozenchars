@@ -37,6 +37,10 @@ template <size_t N>
   if (slash_pos == std::string_view::npos) {
     return FrozenString{"."};
   }
+  // 区切り直前の連続 '/' は取り除く（"//b" は先頭の '/' だけを残す）
+  while (slash_pos > 1 && path_str.buffer[slash_pos - 1] == '/') {
+    --slash_pos;
+  }
   // '/'が先頭にしかない場合は '/' を返す
   if (slash_pos == 0) {
     return FrozenString{"/"};

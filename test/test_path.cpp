@@ -21,6 +21,11 @@ TEST_CASE("path::dirname", "[path]") {
   STATIC_CHECK(dirname("foo//"_fs).sv() == ".");
   STATIC_CHECK(dirname("/usr/bin/"_fs).sv() == "/usr");
   STATIC_CHECK(dirname("///"_fs).sv() == "/");
+  // 区切り直前の連続スラッシュを残さない
+  STATIC_CHECK(dirname("a//b"_fs).sv() == "a");
+  STATIC_CHECK(dirname("a///b"_fs).sv() == "a");
+  STATIC_CHECK(dirname("//b"_fs).sv() == "/");
+  STATIC_CHECK(dirname("///b"_fs).sv() == "/");
 }
 
 TEST_CASE("path::basename", "[path]") {
