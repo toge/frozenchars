@@ -74,6 +74,10 @@ struct big_uint {
   }
 
   constexpr void mul_small(std::uint32_t m) noexcept {
+    if (m == 0) {
+      size = 0;
+      return;
+    }
     std::uint64_t carry = 0;
     for (size_t i = 0; i < size; ++i) {
       auto const cur = static_cast<std::uint64_t>(limbs[i]) * m + carry;
@@ -120,6 +124,30 @@ struct big_uint {
       limbs[size++] = top_carry;
     trim();
   }
+
+  constexpr void shr_bits(size_t shift) noexcept {
+    if (size == 0 || shift == 0)
+      return;
+    auto const word_shift = shift / 32;
+    auto const bit_shift = static_cast<unsigned>(shift % 32);
+    if (word_shift >= size) {
+      size = 0;
+      return;
+    }
+    auto const new_size = size - word_shift;
+    if (bit_shift == 0) {
+      for (size_t i = 0; i < new_size; ++i)
+        limbs[i] = limbs[i + word_shift];
+    } else {
+      for (size_t i = 0; i < new_size; ++i) {
+        auto const lo = limbs[i + word_shift] >> bit_shift;
+        auto const hi = (i + word_shift + 1 < size) ? (limbs[i + word_shift + 1] << (32 - bit_shift)) : 0u;
+        limbs[i] = lo | hi;
+      }
+    }
+    size = new_size;
+    trim();
+  }
 };
 
 /**
@@ -158,41 +186,47 @@ constexpr void big_sub(big_uint<Limbs>& a, big_uint<Limbs> const& b) noexcept {
 }
 
 /**
- * @brief a / b の商を 64bit に収まる範囲で求め、最近接偶数丸めの要否を返す
+ * @brief a / b の商を 128bit に収まる範囲で求め、最近接偶数丸めの要否を返す
  *
  * sticky は切り捨てた下位10進桁に非ゼロが含まれることを表す。ちょうど半分の境界では
  * 切り捨て前の値より大きいため、偶数丸めではなく切り上げる。
  *
- * @return 商が 64bit に収まれば true
+ * @return 商が 128bit に収まれば true
  */
 template <size_t Limbs>
-constexpr auto big_divmod_rounded(big_uint<Limbs> const& a, big_uint<Limbs> const& b, bool sticky, std::uint64_t& quotient, bool& round_up) noexcept -> bool {
+constexpr auto big_divmod_rounded(big_uint<Limbs> const& a, big_uint<Limbs> const& b, bool sticky, std::uint64_t& quotient_hi, std::uint64_t& quotient_lo, bool& round_up) noexcept -> bool {
   auto remainder = a;
-  quotient = 0;
+  quotient_hi = 0;
+  quotient_lo = 0;
   round_up = false;
   if (big_compare(remainder, b) >= 0) {
     auto qbits = remainder.bit_length() - b.bit_length() + 1;
     // 剰余の大小関係から決まる上限は真の商の桁数より 1 大きくなることがある
-    while (qbits > 64) {
+    while (qbits > 128) {
       auto shifted = b;
       shifted.shl_bits(qbits - 1);
       if (big_compare(remainder, shifted) >= 0)
         return false;
       --qbits;
     }
+    auto shifted = b;
+    shifted.shl_bits(qbits - 1);
     for (size_t idx = qbits; idx-- > 0;) {
-      auto shifted = b;
-      shifted.shl_bits(idx);
       if (big_compare(remainder, shifted) >= 0) {
         big_sub(remainder, shifted);
-        quotient |= std::uint64_t{1} << idx;
+        if (idx < 64)
+          quotient_lo |= std::uint64_t{1} << idx;
+        else
+          quotient_hi |= std::uint64_t{1} << (idx - 64);
       }
+      if (idx > 0)
+        shifted.shr_bits(1);
     }
   }
   auto twice = remainder;
   twice.shl_bits(1);
   auto const cmp = big_compare(twice, b);
-  if (cmp > 0 || (cmp == 0 && (sticky || (quotient & 1ULL) != 0)))
+  if (cmp > 0 || (cmp == 0 && (sticky || (quotient_lo & 1ULL) != 0)))
     round_up = true;
   return true;
 }
@@ -366,33 +400,37 @@ template <typename T, size_t N>
   } else if constexpr (std::floating_point<T>) {
 #if FROZENCHARS_HAS_CHARCONV
     // ランタイムパス: std::from_chars でロケール非依存かつIEEE754準拠の正確な変換を行う。
-    if (!std::is_constant_evaluated()) {
-      // from_chars は先頭 '+' を受理しないため1文字スキップする。'-' は from_chars が処理する。
-      // ponytail: general フォーマット固定。16進float "0x1.8p3" は解さないが依存箇所なし。
-      if (sv.size() > 1 && sv[0] == '+' && (sv[1] == '+' || sv[1] == '-')) {
-        return std::unexpected(std::errc::invalid_argument);
+    // long double など from_chars のオーバーロードが無い型は下のコンパイル時実装を使う。
+    if constexpr (requires(T& value, char const* first, char const* last) { std::from_chars(first, last, value); }) {
+      if (!std::is_constant_evaluated()) {
+        // from_chars は先頭 '+' を受理しないため1文字スキップする。'-' は from_chars が処理する。
+        // ponytail: general フォーマット固定。16進float "0x1.8p3" は解さないが依存箇所なし。
+        if (sv.size() > 1 && sv[0] == '+' && (sv[1] == '+' || sv[1] == '-')) {
+          return std::unexpected(std::errc::invalid_argument);
+        }
+        char const* first = sv.data() + (sv[0] == '+' ? 1 : 0);
+        char const* last = sv.data() + sv.size();
+        T result{};
+        auto const [ptr, ec] = std::from_chars(first, last, result);
+        if (ec == std::errc::invalid_argument || ptr != last) {
+          return std::unexpected(std::errc::invalid_argument);
+        }
+        if (ec == std::errc::result_out_of_range) {
+          return std::unexpected(std::errc::result_out_of_range);
+        }
+        // コンパイル時パスは inf/nan を解さないため、非有限値は同じく不正入力として扱う
+        if (result != result || result == std::numeric_limits<T>::infinity() || result == -std::numeric_limits<T>::infinity()) {
+          return std::unexpected(std::errc::invalid_argument);
+        }
+        return result;
       }
-      char const* first    = sv.data() + (sv[0] == '+' ? 1 : 0);
-      char const* last     = sv.data() + sv.size();
-      T           result{};
-      auto const [ptr, ec] = std::from_chars(first, last, result);
-      if (ec == std::errc::invalid_argument || ptr != last) {
-        return std::unexpected(std::errc::invalid_argument);
-      }
-      if (ec == std::errc::result_out_of_range) {
-        return std::unexpected(std::errc::result_out_of_range);
-      }
-      // コンパイル時パスは inf/nan を解さないため、非有限値は同じく不正入力として扱う
-      if (result != result || result == std::numeric_limits<T>::infinity() || result == -std::numeric_limits<T>::infinity()) {
-        return std::unexpected(std::errc::invalid_argument);
-      }
-      return result;
     }
 #endif // FROZENCHARS_HAS_CHARCONV
 
     // コンパイル時パス: 10進文字列を正確な有理数として解釈し、多倍長整数で
     // 最近接偶数丸め (round-to-nearest-even) を行う。std::from_chars と結果を一致させる。
     constexpr int DIGITS = std::numeric_limits<T>::digits;
+    static_assert(std::numeric_limits<T>::radix == 2 && DIGITS <= 128, "parse_number: only binary floating-point types up to 128-bit significand are supported");
     constexpr int MIN_EXPONENT = std::numeric_limits<T>::min_exponent;
     constexpr int MAX_EXPONENT = std::numeric_limits<T>::max_exponent;
     constexpr int MIN_SUBNORMAL_EXP = MIN_EXPONENT - DIGITS; // double: -1074, float: -149
@@ -471,6 +509,9 @@ template <typename T, size_t N>
       return std::unexpected(std::errc::invalid_argument);
     if (!started)
       return neg ? -T(0) : T(0);
+    // 末尾の 0 は落として多倍長整数の桁数を減らす（dec_exp は変わらない）
+    while (sig_count > 1 && digits[sig_count - 1] == '0')
+      --sig_count;
 
     long long const dec_exp = static_cast<long long>(total_sig_digits) - 1 + exponent_part - frac_digits;
     // 最小サブノーマルの半分 (2^(min_subnormal-1)) の桁数。これより小さい値は 0 に丸まる
@@ -545,48 +586,76 @@ template <typename T, size_t N>
       b.shl_bits(static_cast<size_t>(-shift2));
     }
 
-    std::uint64_t significand = 0;
+    std::uint64_t significand_hi = 0;
+    std::uint64_t significand_lo = 0;
     bool round_up = false;
-    if (!detail::big_divmod_rounded(a, b, sticky, significand, round_up))
+    if (!detail::big_divmod_rounded(a, b, sticky, significand_hi, significand_lo, round_up))
       return std::unexpected(std::errc::result_out_of_range);
     if (round_up) {
-      if (significand == std::numeric_limits<std::uint64_t>::max()) {
-        // DIGITS == 64 の型で 2^64 に繰り上がった場合は正規化して指数を進める
-        significand = std::uint64_t{1} << (DIGITS - 1);
-        ++q;
+      bool overflow = false;
+      if (significand_lo != std::numeric_limits<std::uint64_t>::max()) {
+        ++significand_lo;
       } else {
-        ++significand;
+        significand_lo = 0;
+        if (significand_hi != std::numeric_limits<std::uint64_t>::max()) {
+          ++significand_hi;
+        } else {
+          significand_hi = 0;
+          overflow = true;
+        }
       }
-    }
-    if constexpr (DIGITS < 64) {
-      if (significand == (std::uint64_t{1} << DIGITS)) {
-        significand >>= 1;
+      if (overflow) {
+        // DIGITS == 128 の型で 2^128 に繰り上がった場合は正規化して指数を進める
+        significand_hi = std::uint64_t{1} << 63;
         ++q;
       }
     }
-    if (significand == 0)
-      return std::unexpected(std::errc::result_out_of_range);
 
-    auto significand_bits = [](std::uint64_t v) {
+    auto const bit_length_u64 = [](std::uint64_t v) {
       size_t bits = 0;
       while (v != 0) {
         ++bits;
         v >>= 1;
       }
       return bits;
-    }(significand);
+    };
+    auto significand_bits = significand_hi != 0 ? 64 + bit_length_u64(significand_hi) : bit_length_u64(significand_lo);
+    if (significand_bits == 0)
+      return std::unexpected(std::errc::result_out_of_range);
+    if (significand_bits == static_cast<size_t>(DIGITS) + 1) {
+      // 丸めで 2^DIGITS に繰り上がった場合は正規化して指数を進める
+      significand_lo = (significand_lo >> 1) | ((significand_hi & 1ULL) << 63);
+      significand_hi >>= 1;
+      --significand_bits;
+      ++q;
+    }
     if (q + static_cast<long long>(significand_bits) - 1 > MAX_BINARY_EXP)
       return std::unexpected(std::errc::result_out_of_range);
 
     // 仮数部は DIGITS bit に収まるので T への変換は厳密。2 のべき乗の乗除算も厳密。
-    T result = static_cast<T>(significand);
-    if (q > 0) {
-      for (long long k = 0; k < q; ++k)
-        result *= T(2);
+    T result{};
+    if constexpr (DIGITS <= 64) {
+      result = static_cast<T>(significand_lo);
     } else {
-      for (long long k = 0; k < -q; ++k)
-        result /= T(2);
+      T two64 = T(1);
+      for (int k = 0; k < 64; ++k)
+        two64 *= T(2);
+      result = static_cast<T>(significand_hi) * two64 + static_cast<T>(significand_lo);
     }
+    // 2^|q| を指数の2進分解でまとめて掛け合わせる（1 回ずつのループより高速）
+    auto const scale_pow2 = [&result](long long exponent) {
+      bool const negative = exponent < 0;
+      auto e = static_cast<std::uint64_t>(negative ? -exponent : exponent);
+      T factor = negative ? T(0.5) : T(2);
+      while (e != 0) {
+        if ((e & 1U) != 0)
+          result *= factor;
+        e >>= 1;
+        if (e != 0)
+          factor *= factor;
+      }
+    };
+    scale_pow2(q);
     return neg ? -result : result;
   } else {
     return std::unexpected(std::errc::invalid_argument);

@@ -1,5 +1,7 @@
 #include "catch2/catch_all.hpp"
 
+#include <bit>
+#include <cstdint>
 #include <expected>
 #include <limits>
 #include <system_error>
@@ -56,6 +58,16 @@ static_assert(*parse_number<float>("1.5e-38"_fs) == 1.5e-38f);
 static_assert(*parse_number<float>("3.1415927"_fs) == 3.1415927f);
 static_assert(*parse_number<float>("7.0064924e-46"_fs) == std::numeric_limits<float>::denorm_min());
 static_assert(parse_number<float>("7.0064923e-46"_fs).error() == std::errc::result_out_of_range);
+// tie-to-even・境界・負のゼロ・long double
+static_assert(*parse_number<double>("1.00000000000000011102230246251565404236316680908203125"_fs) == 1.0);
+static_assert(*parse_number<double>("1.00000000000000033306690738754696212708950042724609375"_fs) == 1.0 + 2.0 * std::numeric_limits<double>::epsilon());
+static_assert(std::bit_cast<std::uint64_t>(*parse_number<double>("-0.0"_fs)) == 0x8000000000000000ULL);
+static_assert(parse_number<double>("2.4703282292062327e-324"_fs).error() == std::errc::result_out_of_range);
+static_assert(*parse_number<double>("2.4703282292062328e-324"_fs) == std::numeric_limits<double>::denorm_min());
+static_assert(*parse_number<double>("2.2250738585072014e-308"_fs) == std::numeric_limits<double>::min());
+static_assert(*parse_number<float>("3.4028234663852886e38"_fs) == std::numeric_limits<float>::max());
+static_assert(parse_number<float>("3.4028236e38"_fs).error() == std::errc::result_out_of_range);
+static_assert(*parse_number<long double>("1.5"_fs) == 1.5L);
 // 小数部が 18 桁を超えても有効桁を落とさない（小数点位置のずれの回帰）
 static_assert(*parse_number<double>("3.14159265358979323846"_fs) == 3.14159265358979323846);
 static_assert(*parse_number<double>("0.1234567890123456789"_fs) == 0.1234567890123456789);
@@ -173,4 +185,31 @@ TEST_CASE("parse_number float exponent range", "[parse_number]") {
     REQUIRE_FALSE(fn.has_value());
     REQUIRE(fn.error() == std::errc::result_out_of_range);
   }
+}
+
+TEST_CASE("parse_number compile-time and runtime results match bitwise", "[parse_number]") {
+#define CHECK_PARITY(lit)                                                          \
+  do {                                                                             \
+    constexpr auto ct = *parse_number<double>(lit);                                \
+    auto const rt = *parse_number<double>(FrozenString{lit});                      \
+    REQUIRE(std::bit_cast<std::uint64_t>(ct) == std::bit_cast<std::uint64_t>(rt)); \
+  } while (false)
+  CHECK_PARITY("0.1");
+  CHECK_PARITY("-0.0");
+  CHECK_PARITY("1e-320");
+  CHECK_PARITY("5e-324");
+  CHECK_PARITY("1.5e-300");
+  CHECK_PARITY("3.14159265358979323846");
+  CHECK_PARITY("1.7976931348623157e308");
+  CHECK_PARITY("0.01e309");
+  CHECK_PARITY("1000000000e-330");
+#undef CHECK_PARITY
+}
+
+TEST_CASE("parse_number uses sticky digits beyond the retained precision", "[parse_number]") {
+  constexpr auto sticky = "1.00000000000000011102230246251565404236316680908203125"_fs + repeat_char<1100, '0'>() + "1"_fs;
+  constexpr auto parsed = *parse_number<double>(sticky);
+  auto const runtime = *parse_number<double>(sticky);
+  static_assert(parsed == 1.0 + std::numeric_limits<double>::epsilon());
+  REQUIRE(parsed == runtime);
 }
