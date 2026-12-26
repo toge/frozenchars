@@ -10,6 +10,24 @@
 using namespace frozenchars;
 using namespace frozenchars::literals;
 
+namespace {
+
+template <size_t N>
+constexpr auto equal_content(FrozenString<N> const& actual, std::string_view expected) -> bool {
+  if (actual.sv() != expected) {
+    return false;
+  }
+  auto expected_fs = FrozenString<N>{};
+  for (size_t i = 0; i < expected.size(); ++i) {
+    expected_fs.buffer[i] = expected[i];
+  }
+  expected_fs.buffer[expected.size()] = '\0';
+  expected_fs.length = expected.size();
+  return actual == expected_fs;
+}
+
+} // namespace
+
 TEST_CASE("contains<Substr>(str) - NTTP version") {
   STATIC_CHECK("hello world"_fs | ops::contains<"world">);
   STATIC_CHECK(!("hello"_fs | ops::contains<"xyz">));
@@ -291,6 +309,18 @@ TEST_CASE("substr edge cases", "[string_ops]") {
   STATIC_CHECK(substr("abc"_fs, 3, -1).sv() == "c");
   // pos=0, len<0: requested_len=abs(len), actual_len=min(|len|, anchor=0)=0
   STATIC_CHECK(substr("abc"_fs, 0, -1).sv() == "");
+}
+
+TEST_CASE("string operations clear unused FrozenString buffer", "[string_ops]") {
+  STATIC_CHECK(equal_content(detail::trim_copy<true, true>("  a  "_fs), "a"));
+  STATIC_CHECK(equal_content(substr("abcdef"_fs, 1, 3), "bcd"));
+  STATIC_CHECK(equal_content(replace<"x", "longer">("axb"_fs), "alongerb"));
+  STATIC_CHECK(equal_content(replace_all<"aa", "b">("aaaaa"_fs), "bba"));
+  STATIC_CHECK(equal_content(normalize_whitespace("  a   b  "_fs), "a b"));
+  STATIC_CHECK(equal_content(abbreviate<4>("abcdef"_fs), "a..."));
+  constexpr auto parts = partition<"sep">("abcsepxyz"_fs);
+  STATIC_CHECK(equal_content(std::get<0>(parts), "abc"));
+  STATIC_CHECK(equal_content(std::get<2>(parts), "xyz"));
 }
 
 TEST_CASE("FrozenString embedded NUL contract", "[string_ops]") {

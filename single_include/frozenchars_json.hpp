@@ -10033,29 +10033,6 @@ namespace frozenchars::detail {
 namespace frozenchars::detail {
 
 /**
- * @brief 先頭バイトから UTF-8 シーケンスのバイト数を求める
- *
- * @param c シーケンスの先頭バイト
- * @return size_t バイト数（1〜4）。不正なリーディングバイトは 1（フェイルソフト）
- */
-constexpr auto utf8_char_length(char const c) noexcept -> size_t {
-  auto const uc = static_cast<unsigned char>(c);
-  if (uc < 0x80) {
-    return 1;
-  }
-  if ((uc & 0xE0) == 0xC0) {
-    return 2;
-  }
-  if ((uc & 0xF0) == 0xE0) {
-    return 3;
-  }
-  if ((uc & 0xF8) == 0xF0) {
-    return 4;
-  }
-  return 1;
-}
-
-/**
  * @brief 指定位置から UTF-8 シーケンスを 1 符号点に復号する
  *
  * 継続バイトが不正な場合は先頭バイトのみを 1 符号点として扱う（フェイルソフト）。
