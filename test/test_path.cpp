@@ -1,3 +1,5 @@
+#include <type_traits>
+
 #include "catch2/catch_all.hpp"
 
 #include "frozenchars/ops.hpp"
@@ -31,11 +33,15 @@ TEST_CASE("path::dirname", "[path]") {
 TEST_CASE("path::basename", "[path]") {
   STATIC_CHECK(basename(""_fs).sv() == "");
   STATIC_CHECK(basename("foo"_fs).sv() == "foo");
-  STATIC_CHECK(basename("/"_fs).sv() == "");
+  STATIC_CHECK(basename("/"_fs).sv() == "/");
   STATIC_CHECK(basename("/usr"_fs).sv() == "usr");
   STATIC_CHECK(basename("/usr/bin"_fs).sv() == "bin");
   STATIC_CHECK(basename("usr/local/bin"_fs).sv() == "bin");
-  STATIC_CHECK(basename("foo/"_fs).sv() == "");
+  STATIC_CHECK(basename("foo/"_fs).sv() == "foo");
+  STATIC_CHECK(basename("foo//"_fs).sv() == "foo");
+  STATIC_CHECK(basename("a/b/"_fs).sv() == "b");
+  STATIC_CHECK(basename("///"_fs).sv() == "/");
+  STATIC_CHECK(extension("foo.txt/"_fs).sv() == ".txt");
 }
 
 TEST_CASE("path::extension", "[path]") {
@@ -68,6 +74,13 @@ TEST_CASE("path::join", "[path]") {
   STATIC_CHECK(join("a"_fs, ""_fs).sv() == "a");
   STATIC_CHECK(join(""_fs, "b"_fs).sv() == "b");
   STATIC_CHECK(join(""_fs, ""_fs).sv() == "");
+  // 末尾・内部の連続スラッシュを正規化する
+  STATIC_CHECK(join("a///"_fs, "b"_fs).sv() == "a/b");
+  STATIC_CHECK(join("a//"_fs, "b//"_fs, "c"_fs).sv() == "a/b/c");
+  STATIC_CHECK(join("a/"_fs, "///b"_fs).sv() == "/b");
+  // 戻り値バッファは引数サイズから算出し、2048 文字を超える要素も扱える
+  static_assert(std::is_same_v<decltype(join("ab"_fs, "cd"_fs)), FrozenString<6>>);
+  STATIC_CHECK(join(repeat_char<2100, 'x'>()).sv().size() == 2100);
 }
 
 TEST_CASE("path::join leaves no garbage after an absolute element", "[path]") {
