@@ -41,11 +41,11 @@ template <typename SizeT>
 struct fnv1a_constants : fnv1a_params<sizeof(SizeT) * 8> {};
 
 /**
- * @brief fnv1a の SizeT に指定できる型（32bit / 64bit の符号なし整数、bool を除く）
+ * @brief fnv1a の SizeT に指定できる型（cv 修飾のない 32bit / 64bit 符号なし整数。bool・文字型を除く）
  */
 template <typename SizeT>
-concept fnv1a_size_type = std::unsigned_integral<SizeT> && std::same_as<SizeT, std::remove_cv_t<SizeT>> && !std::same_as<SizeT, bool> &&
-    !std::same_as<SizeT, char32_t> && !std::same_as<SizeT, wchar_t> && (sizeof(SizeT) == 4 || sizeof(SizeT) == 8);
+concept fnv1a_size_type = std::unsigned_integral<SizeT> && std::same_as<SizeT, std::remove_cv_t<SizeT>> && !std::same_as<SizeT, bool> && !std::same_as<SizeT, char32_t> &&
+                          !std::same_as<SizeT, wchar_t> && (sizeof(SizeT) == 4 || sizeof(SizeT) == 8);
 
 } // namespace detail
 
