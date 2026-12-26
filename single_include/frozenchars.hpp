@@ -4555,7 +4555,7 @@ template <size_t N>
     // 改行はそのまま保持
     if (c == '\n') {
       while (offset > 0 && res.buffer[offset - 1] == ' ') {
-        --offset;
+        res.buffer[--offset] = '\0';
       }
       res.buffer[offset++] = '\n';
       col                  = 0;
@@ -4591,7 +4591,7 @@ template <size_t N>
       // 幅を超える場合は改行を挿入
       if (col + 1 + word_len > width) {
         while (offset > 0 && res.buffer[offset - 1] == ' ') {
-          --offset;
+          res.buffer[--offset] = '\0';
         }
         res.buffer[offset++] = '\n';
         col                  = 0;
@@ -4612,7 +4612,7 @@ template <size_t N>
   }
 
   while (offset > 0 && res.buffer[offset - 1] == ' ') {
-    --offset;
+    res.buffer[--offset] = '\0';
   }
 
   res.buffer[offset] = '\0';

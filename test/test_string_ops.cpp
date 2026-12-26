@@ -312,12 +312,17 @@ TEST_CASE("substr edge cases", "[string_ops]") {
 }
 
 TEST_CASE("string operations clear unused FrozenString buffer", "[string_ops]") {
-  STATIC_CHECK(equal_content(detail::trim_copy<true, true>("  a  "_fs), "a"));
+  STATIC_CHECK(equal_content(trim("  a  "_fs), "a"));
   STATIC_CHECK(equal_content(substr("abcdef"_fs, 1, 3), "bcd"));
-  STATIC_CHECK(equal_content(replace<"x", "longer">("axb"_fs), "alongerb"));
+  STATIC_CHECK(equal_content(replace<"longer", "x">("alongerb"_fs), "axb"));
   STATIC_CHECK(equal_content(replace_all<"aa", "b">("aaaaa"_fs), "bba"));
   STATIC_CHECK(equal_content(normalize_whitespace("  a   b  "_fs), "a b"));
+  STATIC_CHECK(equal_content(collapse_spaces("a   b  c"_fs), "a b c"));
   STATIC_CHECK(equal_content(abbreviate<4>("abcdef"_fs), "a..."));
+  STATIC_CHECK(equal_content(dedent("  a\n  b"_fs), "a\nb"));
+  STATIC_CHECK(equal_content(word_wrap("a     b"_fs, 6), "a\nb"));
+  STATIC_CHECK(equal_content(word_wrap("a     \nb"_fs, 10), "a\nb"));
+  STATIC_CHECK(equal_content(word_wrap("abc     "_fs, 10), "abc"));
   constexpr auto parts = partition<"sep">("abcsepxyz"_fs);
   STATIC_CHECK(equal_content(std::get<0>(parts), "abc"));
   STATIC_CHECK(equal_content(std::get<2>(parts), "xyz"));
