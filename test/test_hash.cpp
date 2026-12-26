@@ -4,11 +4,18 @@
 
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 
 /** @brief FNV-1a ハッシュ、hash_v、_hash リテラル、hash_combine のテスト。 */
 
 using namespace frozenchars;
 using namespace frozenchars::literals;
+
+template <typename SizeT>
+concept can_fnv1a_view = requires(std::string_view s) { fnv1a<SizeT>(s); };
+
+template <typename SizeT>
+concept can_fnv1a_frozen = requires(FrozenString<6> const& fs) { fnv1a<SizeT>(fs); };
 
 TEST_CASE("fnv1a hashing") {
   SECTION("compile-time equals run-time") {
@@ -32,8 +39,11 @@ TEST_CASE("fnv1a hashing") {
     static_assert(fnv1a(input) == fnv1a("hello"));
     static_assert(fnv1a<std::uint32_t>(input) == 0x4f9f2cabu);
     static_assert(fnv1a<std::uint64_t>(input) == 0xa430d84680aabd0bull);
+    static_assert(std::is_same_v<decltype(fnv1a<std::uint32_t>(input)), std::uint32_t>);
+    static_assert(std::is_same_v<decltype(fnv1a<std::uint64_t>(input)), std::uint64_t>);
     REQUIRE(fnv1a(input) == fnv1a("hello"));
     REQUIRE(fnv1a<std::uint32_t>(input) == 0x4f9f2cabu);
+    REQUIRE(fnv1a<std::uint64_t>(input) == 0xa430d84680aabd0bull);
   }
 
   SECTION("SizeT constraints") {
@@ -42,6 +52,17 @@ TEST_CASE("fnv1a hashing") {
     static_assert(!detail::fnv1a_size_type<int>);
     static_assert(!detail::fnv1a_size_type<bool>);
     static_assert(!detail::fnv1a_size_type<std::uint16_t>);
+    static_assert(!detail::fnv1a_size_type<char32_t>);
+    static_assert(!detail::fnv1a_size_type<wchar_t>);
+    static_assert(!detail::fnv1a_size_type<std::uint32_t const>);
+    static_assert(can_fnv1a_view<std::uint32_t>);
+    static_assert(can_fnv1a_view<std::uint64_t>);
+    static_assert(can_fnv1a_frozen<std::uint32_t>);
+    static_assert(can_fnv1a_frozen<std::uint64_t>);
+    static_assert(!can_fnv1a_view<int>);
+    static_assert(!can_fnv1a_view<std::uint16_t>);
+    static_assert(!can_fnv1a_frozen<int>);
+    static_assert(!can_fnv1a_frozen<std::uint16_t>);
   }
 }
 

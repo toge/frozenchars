@@ -816,6 +816,7 @@ struct hash<frozenchars::FrozenString<N>> {
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 
 
 namespace frozenchars {
@@ -854,7 +855,8 @@ struct fnv1a_constants : fnv1a_params<sizeof(SizeT) * 8> {};
  * @brief fnv1a の SizeT に指定できる型（32bit / 64bit の符号なし整数、bool を除く）
  */
 template <typename SizeT>
-concept fnv1a_size_type = std::unsigned_integral<SizeT> && !std::same_as<SizeT, bool> && (sizeof(SizeT) == 4 || sizeof(SizeT) == 8);
+concept fnv1a_size_type = std::unsigned_integral<SizeT> && std::same_as<SizeT, std::remove_cv_t<SizeT>> && !std::same_as<SizeT, bool> &&
+    !std::same_as<SizeT, char32_t> && !std::same_as<SizeT, wchar_t> && (sizeof(SizeT) == 4 || sizeof(SizeT) == 8);
 
 } // namespace detail
 
@@ -890,7 +892,7 @@ template <typename SizeT = std::size_t>
  * @param str 対象文字列
  * @return SizeT ハッシュ値
  */
-template <typename SizeT = std::size_t, size_t N>
+template <typename SizeT = std::size_t, std::size_t N>
   requires detail::fnv1a_size_type<SizeT>
 [[nodiscard]] constexpr auto fnv1a(FrozenString<N> const& str) noexcept -> SizeT {
   return fnv1a<SizeT>(str.sv());
