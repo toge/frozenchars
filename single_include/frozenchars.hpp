@@ -11792,15 +11792,19 @@ template <class... Args>
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
+#include <bit>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
 #include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -11808,8 +11812,6 @@ template <class... Args>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
-#include <ranges>
-#include <span>
 
 // ---- begin frozenchars/detail/frozen_map_entry.hpp ----
 
@@ -12050,7 +12052,7 @@ template <FrozenString... Keys>
 } // namespace frozenchars::detail
 // ---- end frozenchars/detail/unique_keys.hpp ----
 
-#if defined(__SSE4_2__)
+#if defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))
 #include <nmmintrin.h>
 #elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
 #include <arm_acle.h>
@@ -12132,38 +12134,76 @@ constexpr auto hash_software(std::string_view key, std::uint32_t seed) noexcept 
 } // namespace crc32c
 
 /**
+ * @brief メモリからリトルエンディアン順の多バイト整数を安全に読み込む
+ * @tparam T 読み込む整数型（std::uint16_t / std::uint32_t / std::uint64_t）
+ * @param p 読み込み元
+ * @return T 先頭バイトが最下位バイトとなる整数値
+ */
+template <std::unsigned_integral T>
+  requires(!std::same_as<T, bool>)
+[[nodiscard]] inline auto load_le(char const* p) noexcept -> T {
+  if constexpr (std::endian::native == std::endian::little) {
+    T v{};
+    std::memcpy(&v, p, sizeof(T));
+    return v;
+  } else if constexpr (std::endian::native == std::endian::big) {
+    T v{};
+    std::memcpy(&v, p, sizeof(T));
+    return std::byteswap(v);
+  } else {
+    T v = 0;
+    for (std::size_t i = 0; i < sizeof(T); ++i) {
+      v = static_cast<T>(v | (static_cast<T>(static_cast<unsigned char>(p[i])) << (i * 8)));
+    }
+    return v;
+  }
+}
+
+/**
  * @brief ハッシュアルゴリズム: ハードウェア命令（SSE4.2 / ARM CRC32）を使用、そうでなければソフトウェア実装
  */
 constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> std::uint64_t {
   auto h = [key, seed] {
     if (!std::is_constant_evaluated()) {
-#if defined(__SSE4_2__)
+#if defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))
       std::uint64_t crc = seed;
       auto const n = key.size();
       auto const d = key.data();
       std::size_t i = 0;
       for (; i + 8 <= n; i += 8) {
-          std::uint64_t chunk = 0;
-          for (std::size_t j = 0; j < 8; ++j) {
-            chunk |= static_cast<std::uint64_t>(static_cast<unsigned char>(d[i + j])) << (j * 8);
-          }
-          crc = _mm_crc32_u64(crc, chunk);
+        crc = _mm_crc32_u64(crc, load_le<std::uint64_t>(d + i));
       }
-      for (; i < n; ++i) crc = _mm_crc32_u8(static_cast<std::uint32_t>(crc), static_cast<std::uint8_t>(d[i]));
+      if (i + 4 <= n) {
+        crc = _mm_crc32_u32(static_cast<std::uint32_t>(crc), load_le<std::uint32_t>(d + i));
+        i += 4;
+      }
+      if (i + 2 <= n) {
+        crc = _mm_crc32_u16(static_cast<std::uint32_t>(crc), load_le<std::uint16_t>(d + i));
+        i += 2;
+      }
+      if (i < n) {
+        crc = _mm_crc32_u8(static_cast<std::uint32_t>(crc), static_cast<std::uint8_t>(d[i]));
+      }
       return crc;
 #elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
       std::uint32_t crc = seed;
       auto const n = key.size();
-      auto const d = reinterpret_cast<const std::uint8_t*>(key.data());
+      auto const d = key.data();
       std::size_t i = 0;
       for (; i + 8 <= n; i += 8) {
-          std::uint64_t chunk = 0;
-          for (std::size_t j = 0; j < 8; ++j) {
-            chunk |= static_cast<std::uint64_t>(d[i + j]) << (j * 8);
-          }
-          crc = __crc32cd(crc, chunk);
+        crc = __crc32cd(crc, load_le<std::uint64_t>(d + i));
       }
-      for (; i < n; ++i) crc = __crc32cb(crc, d[i]);
+      if (i + 4 <= n) {
+        crc = __crc32cw(crc, load_le<std::uint32_t>(d + i));
+        i += 4;
+      }
+      if (i + 2 <= n) {
+        crc = __crc32ch(crc, load_le<std::uint16_t>(d + i));
+        i += 2;
+      }
+      if (i < n) {
+        crc = __crc32cb(crc, static_cast<std::uint8_t>(d[i]));
+      }
       return static_cast<std::uint64_t>(crc);
 #endif
       // SSE4.2 / ARM CRC32 のどちらも使えない環境では if ブロックを抜けてソフトウェア実装へフォールバックする
@@ -12460,35 +12500,6 @@ struct lookup_index {
   }
   static constexpr auto chd_ = make_chd_metadata(); // CHD 方式のメタデータ（バケットシード + テーブル）
 
-  static constexpr bool all_keys_short = k_max_key_len_ <= 16; // 全キーが 16 バイト以下（128bit 比較可能）
-
-  // 16 バイト以下のキーを 128bit（2×uint64）にパックして一括比較可能にする
-  struct alignas(16) padded_key {
-    std::uint64_t data[2]{0, 0}; // キー文字列をバイト列として詰めた 16 バイト
-    std::uint8_t len = 0;        // 実際のキー長
-  };
-
-  // 全キーを padded_key 配列に変換する（短いキーの高速比較用）
-  static consteval auto make_padded_keys() noexcept {
-    std::array<padded_key, size()> res{};
-    for (auto idx = 0uz; idx < size(); ++idx) {
-      auto const key = key_views_[idx];
-      res[idx].len = static_cast<std::uint8_t>(key.length());
-      for (std::size_t i = 0; i < key.length(); ++i)
-        res[idx].data[i / 8] |= (static_cast<std::uint64_t>(static_cast<unsigned char>(key[i])) << ((i % 8) * 8));
-    }
-    return res;
-  }
-
-  // 短いキーのみパディング版を保持、さもなければダミー配列（key_equals で通常比較にフォールバック）
-  static constexpr auto padded_keys_ = []() noexcept {
-    if constexpr (all_keys_short) {
-      return make_padded_keys();
-    } else {
-      return std::array<padded_key, 1>{};
-    }
-  }();
-
   /**
    * @brief 指定インデックスのキーと入力キーが等しいかを判定する
    *
@@ -12497,21 +12508,6 @@ struct lookup_index {
    * @return bool 等しければ true
    */
   [[nodiscard]] static constexpr auto key_equals(std::string_view key, size_type index) noexcept -> bool {
-    if constexpr (all_keys_short) {
-      // 短いキー: 128bit パックと長さ比較で一括照合
-      if (key.size() > 16) return false;
-      auto const& pk = padded_keys_[index];
-      if (key.size() != pk.len) return false;
-      std::uint64_t low = 0, high = 0;
-      auto const d = key.data();
-      auto const n = key.size();
-      for (std::size_t i = 0; i < n; ++i) {
-        if (i < 8) low |= (static_cast<std::uint64_t>(static_cast<unsigned char>(d[i])) << (i * 8));
-        else high |= (static_cast<std::uint64_t>(static_cast<unsigned char>(d[i])) << ((i - 8) * 8));
-      }
-      return (low == pk.data[0] && high == pk.data[1]);
-    }
-    // 長いキー: 通常の string_view 比較
     return key_views_[index] == key;
   }
 

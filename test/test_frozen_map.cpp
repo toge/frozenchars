@@ -15,6 +15,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 // fork()/waitpid() による中断検証は実プロセスを持つ Unix/macOS 限定。
 // Emscripten は __unix__ を定義するが fork() をサポートしないため除外する。
@@ -1143,4 +1144,50 @@ TEST_CASE("frozen_map operator== compares values across all keys", "[frozen_map]
   REQUIRE(a != c);
   REQUIRE_FALSE(s1 == s3);
   REQUIRE(s1 != s3);
+}
+
+namespace {
+constexpr std::array<std::uint32_t, 3> k_hash_seeds{0U, 0x12345678U, 0xFFFFFFFFU};
+
+consteval auto make_hash_key() noexcept -> std::array<char, 64> {
+  std::array<char, 64> buf{};
+  for (std::size_t i = 0; i < buf.size(); ++i) {
+    buf[i] = static_cast<char>((i * 37 + 0x80) & 0xFF); // 0x80..0xFF の非 ASCII バイトを含む
+  }
+  return buf;
+}
+} // namespace
+
+TEST_CASE("frozen_map runtime hash_impl matches constexpr hash_impl for every chunk boundary", "[frozen_map]") {
+  // 期待値は constexpr 評価（ソフトウェア CRC32C）で事前算出する
+  constexpr auto expected = [] {
+    std::array<std::array<std::array<std::uint64_t, 41>, 8>, k_hash_seeds.size()> table{};
+    constexpr auto buf = make_hash_key();
+    for (std::size_t s = 0; s < k_hash_seeds.size(); ++s) {
+      for (std::size_t off = 0; off < 8; ++off) {
+        for (std::size_t len = 0; len <= 40; ++len) {
+          table[s][off][len] = detail::hash_impl(std::string_view(buf.data() + off, len), k_hash_seeds[s]);
+        }
+      }
+    }
+    return table;
+  }();
+
+  auto buf = make_hash_key();               // 実行時バッファ（非アライン開始オフセット 0..7 を検証）
+  volatile std::uint32_t volatile_seed = 0; // 実行時パスへの定数畳み込みを防ぐ
+  for (std::size_t s = 0; s < k_hash_seeds.size(); ++s) {
+    volatile_seed = k_hash_seeds[s];
+    auto const seed = static_cast<std::uint32_t>(volatile_seed);
+    for (std::size_t off = 0; off < 8; ++off) {
+      for (std::size_t len = 0; len <= 40; ++len) {
+        REQUIRE(detail::hash_impl(std::string_view(buf.data() + off, len), seed) == expected[s][off][len]);
+        // SSO / 終端 NUL が無い exact-size ヒープ確保で、末尾 redzone による過剰読み取りを検出する
+        std::vector<char> const exact(buf.data(), buf.data() + off + len);
+        auto const exact_view = len == 0 ? std::string_view{} : std::string_view(exact.data() + off, len);
+        REQUIRE(detail::hash_impl(exact_view, seed) == expected[s][off][len]);
+      }
+    }
+  }
+  volatile_seed = k_hash_seeds[1];
+  REQUIRE(detail::hash_impl(std::string_view{}, static_cast<std::uint32_t>(volatile_seed)) == expected[1][0][0]);
 }
