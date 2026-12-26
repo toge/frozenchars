@@ -215,7 +215,11 @@ struct parser {
     switch (c) {
       case '\\': case '.': case '[': case ']':
       case '(': case ')': case '|': case '-': case '^':
-      case '+': case '*': case '?': case '{': case '}':
+      case '+':
+      case '*':
+      case '?':
+      case '{':
+      case '}':
         return c;
       default:
         FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: unsupported escape sequence");
