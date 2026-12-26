@@ -26,6 +26,10 @@ static_assert(*parse_number<double>("1e2"_fs) == 100.0);
 static_assert(*parse_number<double>("-2.5e1"_fs) == -25.0);
 static_assert(!parse_number<int>("abc"_fs).has_value());
 static_assert(parse_number<int>("abc"_fs).error() == std::errc::invalid_argument);
+// inf/nan はコンパイル時・実行時の双方で invalid_argument
+static_assert(parse_number<double>("inf"_fs).error() == std::errc::invalid_argument);
+static_assert(parse_number<double>("nan"_fs).error() == std::errc::invalid_argument);
+static_assert(parse_number<float>("-infinity"_fs).error() == std::errc::invalid_argument);
 // コンパイル時パスの指数処理: 大きな指数でも溢れずに扱える
 static_assert(parse_number<double>("1e300"_fs).has_value());
 static_assert(parse_number<double>("1e-320"_fs).has_value());
@@ -81,6 +85,27 @@ TEST_CASE("parse_number rejects consecutive signs in floating point", "[parse_nu
   auto constexpr c2 = parse_number<double>("++1.5"_fs);
   static_assert(!c2.has_value());
   static_assert(c2.error() == std::errc::invalid_argument);
+}
+
+TEST_CASE("parse_number rejects non-finite floating point literals", "[parse_number]") {
+  auto constexpr inf = "inf"_fs;
+  auto constexpr infinity = "infinity"_fs;
+  auto constexpr nan = "nan"_fs;
+  auto constexpr neg_inf = "-inf"_fs;
+  auto constexpr nan_payload = "nan(123)"_fs;
+  auto const check = [](auto const& input) {
+    auto const rd = parse_number<double>(input);
+    REQUIRE_FALSE(rd.has_value());
+    REQUIRE(rd.error() == std::errc::invalid_argument);
+    auto const rf = parse_number<float>(input);
+    REQUIRE_FALSE(rf.has_value());
+    REQUIRE(rf.error() == std::errc::invalid_argument);
+  };
+  check(inf);
+  check(infinity);
+  check(nan);
+  check(neg_inf);
+  check(nan_payload);
 }
 
 TEST_CASE("parse_number reports runtime errors via expected", "[parse_number]") {
