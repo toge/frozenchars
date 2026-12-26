@@ -16,10 +16,16 @@ static_assert(*parse_number<int>("42"_fs) == 42);
 static_assert(*parse_number<int>("-100"_fs) == -100);
 static_assert(*parse_number<int>("0xff"_fs) == 255);
 static_assert(*parse_number<int>("0b1010"_fs) == 10);
-static_assert(*parse_number<int>("077"_fs) == 63);
+static_assert(*parse_number<int>("0o77"_fs) == 63);
+static_assert(*parse_number<int>("077"_fs) == 77);
 static_assert(*parse_number<int>("-0xff"_fs) == -255);
-static_assert(*parse_number<int>("+077"_fs) == 63);
+static_assert(*parse_number<int>("+077"_fs) == 77);
+static_assert(*parse_number<int>("+0o77"_fs) == 63);
 static_assert(*parse_number<int>("-0b10"_fs) == -2);
+// 符号なし型でも "-0" は 0 として受理する
+static_assert(*parse_number<unsigned>("-0"_fs) == 0u);
+static_assert(*parse_number<int>("08"_fs) == 8);
+static_assert(parse_number<int>("0o8"_fs).error() == std::errc::invalid_argument);
 static_assert(*parse_number<double>("3.14"_fs) == 3.14);
 static_assert(*parse_number<float>("-1.5"_fs) == -1.5f);
 static_assert(*parse_number<double>("1e2"_fs) == 100.0);
@@ -57,6 +63,20 @@ TEST_CASE("parse_number handles integer boundaries", "[parse_number]") {
           == std::numeric_limits<unsigned long long>::max());
 }
 
+TEST_CASE("parse_number integer prefixes and unsigned negative zero", "[parse_number]") {
+  auto constexpr octal = "0o77"_fs;
+  auto constexpr leading_zero = "077"_fs;
+  auto constexpr invalid_octal = "0o8"_fs;
+  auto constexpr neg_zero = "-0"_fs;
+  auto constexpr neg_one = "-1"_fs;
+
+  REQUIRE(*parse_number<int>(octal) == 63);
+  REQUIRE(*parse_number<int>(leading_zero) == 77);
+  REQUIRE(parse_number<int>(invalid_octal).error() == std::errc::invalid_argument);
+  REQUIRE(*parse_number<unsigned>(neg_zero) == 0u);
+  REQUIRE(parse_number<unsigned>(neg_one).error() == std::errc::invalid_argument);
+}
+
 TEST_CASE("parse_number rejects consecutive signs in floating point", "[parse_number]") {
   auto constexpr plus_minus = "+-1.5"_fs;
   auto constexpr plus_plus = "++1.5"_fs;
@@ -81,7 +101,7 @@ TEST_CASE("parse_number reports runtime errors via expected", "[parse_number]") 
   auto constexpr alpha = "abc"_fs;
   auto constexpr missing_hex = "0x"_fs;
   auto constexpr invalid_binary = "0b102"_fs;
-  auto constexpr invalid_octal = "08"_fs;
+  auto constexpr invalid_octal = "0o8"_fs;
   auto constexpr leading_space = " -1"_fs;
   auto constexpr negative_unsigned = "-1"_fs;
   auto constexpr malformed_float = "1.0.0"_fs;
