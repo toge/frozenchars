@@ -134,6 +134,22 @@ TEST_CASE("frozen_regex escape paren", "[frozen_regex]") {
   REQUIRE(R::contains("(a)"));
 }
 
+TEST_CASE("frozen_regex escape quantifier metacharacters", "[frozen_regex]") {
+  using R = frozen_regex<R"(a\+b\*c\?d\{e\})"_fs>;
+  static_assert(R::count_v == 1);
+  REQUIRE(R::contains("a+b*c?d{e}"));
+}
+
+TEST_CASE("frozen_regex escape quantifier metacharacters in class", "[frozen_regex]") {
+  using R = frozen_regex<R"([\+\*\?\{\}])"_fs>;
+  static_assert(R::count_v == 5);
+  REQUIRE(R::contains("+"));
+  REQUIRE(R::contains("*"));
+  REQUIRE(R::contains("?"));
+  REQUIRE(R::contains("{"));
+  REQUIRE(R::contains("}"));
+}
+
 TEST_CASE("frozen_regex enumerate returns sorted", "[frozen_regex]") {
   using R = frozen_regex<R"(POST|GET|PUT)"_fs>;
   auto const arr = R::enumerate();
