@@ -6,6 +6,21 @@
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-27
+
+### Changed
+
+- `parse_number`（整数）: **挙動変更**。先頭 `0` を 8 進数として解釈する暗黙の基数切替を廃止し、10 進を既定にした。8 進は `0o` / `0O` 接頭辞を明示した場合のみ受理する（`"077"` は 77、`"0o77"` は 63、`"08"` は 8）。浮動小数点は従来どおり 10 進のみ。符号なし型では `"-0"` を 0 として受理し、負の非ゼロ値は `std::errc::invalid_argument` を返す。
+- `frozen_map` / `frozen_set` / `frozen_multimap` / `frozen_bimap`: 実行時検索の `detail::hash_impl` で 64bit 一括ロードと末尾の多バイトチャンク処理を行い、`lookup_index::key_equals` の手動パック処理を `std::string_view` 比較に簡素化してルックアップを高速化した（ベンチマークで検索 15〜27% 改善）。
+
+### Fixed
+
+- `parse_number`（コンパイル時パス・浮動小数点）: 指数だけで範囲外判定していたため `"0.01e309"` や `"1000000000e-330"` がコンパイル時のみ `result_out_of_range` になっていた。仮数部と指数を考慮して判定するようにした。
+- `parse_number`（コンパイル時パス・浮動小数点）: 10進文字列を多倍長整数の厳密な有理数として解釈し最近接偶数丸めを行うようにし、有限の10進文字列について `std::from_chars` と結果が一致するようにした（`"1.5e-300"` などの変換精度・サブノーマル境界・128bit 仮数部までの2進浮動小数点型に対応）。`long double` など実行時に `std::from_chars` オーバーロードが無い型はコンパイル時実装へフォールバックする。
+- `parse_number`（実行時パス・浮動小数点）: `std::from_chars` が受理する `inf` / `nan` をコンパイル時パスと同様に `std::errc::invalid_argument` として拒否するようにした。
+- `path::dirname`: 区切り直前の連続スラッシュが親パスに残っていた（`"a//b"` が `"a/"` になっていた）。連続する `/` を取り除き POSIX `dirname` と一致させた（`"a//b"` → `"a"`、`"//b"` → `"/"`）。
+- `word_wrap`: 折り返しや末尾で空白を巻き戻す際にバッファをゼロクリアしていなかったため、`length` 以降に空白が残り `FrozenString::operator==` が内容一致でも `false` になることがあった。巻き戻した位置を `'\0'` でクリアするようにし、関連する文字列縮小操作のゼロクリアをテストで確認した。
+
 ## [0.10.1] - 2026-12-25
 
 ### Fixed
@@ -223,7 +238,8 @@
 
 - 一部機能に既知の不具合が残存しています（詳細は Issue を参照）。
 
-[Unreleased]: https://github.com/toge/frozenchars/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/toge/frozenchars/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/toge/frozenchars/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/toge/frozenchars/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/toge/frozenchars/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/toge/frozenchars/compare/v0.8.2...v0.9.0
