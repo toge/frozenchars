@@ -615,6 +615,13 @@ add_compile_fail_test(
 # ---- chrono compile-fail tests ----
 
 add_compile_fail_test(
+  NAME chrono_parse_iso_date_too_short
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/chrono_parse_iso_date_too_short.cpp
+  EXPECTED_TEXT "chrono: invalid ISO 8601 date format, expected YYYY-MM-DD"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
   NAME chrono_parse_iso_date_bad_format
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/chrono_parse_iso_date_bad_format.cpp
   EXPECTED_TEXT "chrono: invalid ISO 8601 date format"

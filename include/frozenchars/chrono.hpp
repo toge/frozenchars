@@ -17,19 +17,29 @@ namespace frozenchars {
  */
 template <FrozenString S>
 [[nodiscard]] consteval auto parse_iso_date() noexcept -> std::chrono::year_month_day {
-  static_assert(S.length == 10 && S.buffer[4] == '-' && S.buffer[7] == '-',
-    "chrono: invalid ISO 8601 date format, expected YYYY-MM-DD");
-  static_assert(detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2), "chrono: date digits must be decimal, expected YYYY-MM-DD");
-
-  auto const m = detail::decode_two_digits(S.buffer[5], S.buffer[6]);
-  static_assert(m >= 1 && m <= 12, "chrono: invalid month value");
-
-  auto const d = detail::decode_two_digits(S.buffer[8], S.buffer[9]);
-  static_assert(d >= 1 && d <= 31, "chrono: invalid day value");
-
-  auto constexpr date = detail::parse_ymd_iso(S.data(), 10);
-  static_assert(date.ok(), "chrono: invalid calendar date (e.g. 2023-02-30)");
-  return date;
+  static_assert(S.length == 10, "chrono: invalid ISO 8601 date format, expected YYYY-MM-DD");
+  if constexpr (S.length == 10) {
+    static_assert(S.buffer[4] == '-' && S.buffer[7] == '-', "chrono: invalid ISO 8601 date format, expected YYYY-MM-DD");
+    if constexpr (S.buffer[4] == '-' && S.buffer[7] == '-') {
+      static_assert(detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2), "chrono: date digits must be decimal, expected YYYY-MM-DD");
+      if constexpr (detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2)) {
+        auto constexpr m = detail::decode_two_digits(S.buffer[5], S.buffer[6]);
+        static_assert(m >= 1 && m <= 12, "chrono: invalid month value");
+        if constexpr (m >= 1 && m <= 12) {
+          auto constexpr d = detail::decode_two_digits(S.buffer[8], S.buffer[9]);
+          static_assert(d >= 1 && d <= 31, "chrono: invalid day value");
+          if constexpr (d >= 1 && d <= 31) {
+            auto constexpr date = detail::parse_ymd_iso(S.data(), 10);
+            static_assert(date.ok(), "chrono: invalid calendar date (e.g. 2023-02-30)");
+            if constexpr (date.ok()) {
+              return date;
+            }
+          }
+        }
+      }
+    }
+  }
+  return {};
 }
 
 /**
@@ -68,42 +78,58 @@ template <size_t N>
 template <FrozenString S>
 [[nodiscard]] consteval auto parse_iso_datetime() noexcept -> std::chrono::sys_seconds {
   using namespace std::chrono;
-  static_assert(S.length == 19 || S.length == 20 || S.length == 25,
-    "chrono: invalid ISO 8601 datetime format, expected YYYY-MM-DDTHH:MM:SS");
-  static_assert(S.buffer[4] == '-' && S.buffer[7] == '-',
-    "chrono: invalid ISO 8601 datetime format, expected YYYY-MM-DDTHH:MM:SS");
-  static_assert(S.buffer[10] == 'T' && S.buffer[13] == ':' && S.buffer[16] == ':',
-    "chrono: invalid ISO 8601 datetime format, expected YYYY-MM-DDTHH:MM:SS");
-  static_assert(detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2) && detail::is_digits(S.data() + 11, 2) &&
-                    detail::is_digits(S.data() + 14, 2) && detail::is_digits(S.data() + 17, 2),
-                "chrono: datetime digits must be decimal, expected YYYY-MM-DDTHH:MM:SS");
-
-  auto const h = detail::decode_two_digits(S.buffer[11], S.buffer[12]);
-  auto const mi = detail::decode_two_digits(S.buffer[14], S.buffer[15]);
-  auto const sec = detail::decode_two_digits(S.buffer[17], S.buffer[18]);
-
-  static_assert(h <= 23 && mi <= 59 && sec <= 59, "chrono: invalid time component");
-
-  if constexpr (S.length == 20) {
-    static_assert(S.buffer[19] == 'Z' || S.buffer[19] == 'z', "chrono: invalid timezone offset format");
+  static_assert(S.length == 19 || S.length == 20 || S.length == 25, "chrono: invalid ISO 8601 datetime format, expected YYYY-MM-DDTHH:MM:SS");
+  if constexpr (S.length == 19 || S.length == 20 || S.length == 25) {
+    static_assert(S.buffer[4] == '-' && S.buffer[7] == '-' && S.buffer[10] == 'T' && S.buffer[13] == ':' && S.buffer[16] == ':',
+                  "chrono: invalid ISO 8601 datetime format, expected YYYY-MM-DDTHH:MM:SS");
+    auto constexpr format_ok = S.buffer[4] == '-' && S.buffer[7] == '-' && S.buffer[10] == 'T' && S.buffer[13] == ':' && S.buffer[16] == ':';
+    if constexpr (format_ok) {
+      static_assert(detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2) && detail::is_digits(S.data() + 11, 2) &&
+                        detail::is_digits(S.data() + 14, 2) && detail::is_digits(S.data() + 17, 2),
+                    "chrono: datetime digits must be decimal, expected YYYY-MM-DDTHH:MM:SS");
+      auto constexpr digits_ok = detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2) && detail::is_digits(S.data() + 11, 2) &&
+                                 detail::is_digits(S.data() + 14, 2) && detail::is_digits(S.data() + 17, 2);
+      if constexpr (digits_ok) {
+        auto constexpr h = detail::decode_two_digits(S.buffer[11], S.buffer[12]);
+        auto constexpr mi = detail::decode_two_digits(S.buffer[14], S.buffer[15]);
+        auto constexpr sec = detail::decode_two_digits(S.buffer[17], S.buffer[18]);
+        static_assert(h <= 23 && mi <= 59 && sec <= 59, "chrono: invalid time component");
+        if constexpr (h <= 23 && mi <= 59 && sec <= 59) {
+          auto constexpr date = detail::parse_ymd_iso(S.data(), 10);
+          static_assert(date.ok(), "chrono: invalid calendar date (e.g. 2023-02-30)");
+          if constexpr (date.ok()) {
+            if constexpr (S.length == 20) {
+              static_assert(S.buffer[19] == 'Z' || S.buffer[19] == 'z', "chrono: invalid timezone offset format");
+              if constexpr (S.buffer[19] == 'Z' || S.buffer[19] == 'z') {
+                auto const time = detail::parse_hms(S.data() + 11, 8);
+                return sys_days{date} + time;
+              }
+            } else if constexpr (S.length == 25) {
+              static_assert(S.buffer[19] == '+' || S.buffer[19] == '-', "chrono: invalid timezone offset format");
+              static_assert(S.buffer[22] == ':', "chrono: invalid timezone offset format");
+              auto constexpr offset_digits_ok = detail::is_digits(S.data() + 20, 2) && detail::is_digits(S.data() + 23, 2);
+              static_assert(offset_digits_ok, "chrono: invalid timezone offset format");
+              auto constexpr tz_format_ok = (S.buffer[19] == '+' || S.buffer[19] == '-') && S.buffer[22] == ':' && offset_digits_ok;
+              if constexpr (tz_format_ok) {
+                auto constexpr oh = detail::decode_two_digits(S.buffer[20], S.buffer[21]);
+                auto constexpr om = detail::decode_two_digits(S.buffer[23], S.buffer[24]);
+                static_assert(oh <= 23 && om <= 59, "chrono: invalid timezone offset format");
+                if constexpr (oh <= 23 && om <= 59) {
+                  auto const time = detail::parse_hms(S.data() + 11, 8);
+                  auto const offset = detail::parse_tz_offset(S.data() + 19, 6);
+                  return sys_days{date} + time - offset;
+                }
+              }
+            } else {
+              auto const time = detail::parse_hms(S.data() + 11, 8);
+              return sys_days{date} + time;
+            }
+          }
+        }
+      }
+    }
   }
-  if constexpr (S.length == 25) {
-    static_assert(S.buffer[19] == '+' || S.buffer[19] == '-', "chrono: invalid timezone offset format");
-    static_assert(S.buffer[22] == ':',
-      "chrono: invalid timezone offset format");
-    static_assert(detail::is_digits(S.data() + 20, 2) && detail::is_digits(S.data() + 23, 2), "chrono: invalid timezone offset format");
-    auto const oh = detail::decode_two_digits(S.buffer[20], S.buffer[21]);
-    auto const om = detail::decode_two_digits(S.buffer[23], S.buffer[24]);
-    static_assert(oh <= 23 && om <= 59, "chrono: invalid timezone offset format");
-  }
-  auto constexpr date = detail::parse_ymd_iso(S.data(), 10);
-  static_assert(date.ok(), "chrono: invalid calendar date (e.g. 2023-02-30)");
-  auto const time = detail::parse_hms(S.data() + 11, 8);
-  auto offset = minutes{0};
-  if constexpr (S.length == 25) {
-    offset = detail::parse_tz_offset(S.data() + 19, 6);
-  }
-  return sys_days{date} + time - offset;
+  return {};
 }
 
 /**
@@ -165,23 +191,38 @@ template <size_t N>
  *
  * @tparam S 変換対象の日付文字列（FrozenString NTTP、__DATE__ 書式）
  * @return std::chrono::year_month_day 変換後の日付
+ * @note 年は 1970〜9999 を受け付ける。
  */
 template <FrozenString S>
 [[nodiscard]] consteval auto parse_date_macro() noexcept -> std::chrono::year_month_day {
   static_assert(S.length == 11 && S.buffer[3] == ' ' && S.buffer[6] == ' ', "chrono: invalid __DATE__ format");
-  auto const mon = detail::month_name_to_number(S.data(), 3);
-  static_assert(mon >= 1 && mon <= 12, "chrono: invalid __DATE__ format");
-  static_assert((S.buffer[4] == ' ' && detail::is_digits(S.data() + 5, 1)) || (S.buffer[4] != ' ' && detail::is_digits(S.data() + 4, 2)), "chrono: invalid __DATE__ format");
-  auto const day_val = (S.buffer[4] == ' ')
-    ? static_cast<unsigned>(S.buffer[5] - '0')
-    : detail::decode_two_digits(S.buffer[4], S.buffer[5]);
-  static_assert(day_val >= 1 && day_val <= 31, "chrono: invalid __DATE__ format");
-  static_assert(detail::is_digits(S.data() + 7, 4), "chrono: invalid __DATE__ format");
-  auto const year_val = detail::decode_four_digits(S.buffer[7], S.buffer[8], S.buffer[9], S.buffer[10]);
-  static_assert(year_val >= 1970, "chrono: invalid __DATE__ format");
-  auto constexpr date = detail::parse_ymd_macro(S.data(), 11);
-  static_assert(date.ok(), "chrono: invalid calendar date (e.g. 2024-02-30)");
-  return date;
+  if constexpr (S.length == 11 && S.buffer[3] == ' ' && S.buffer[6] == ' ') {
+    auto constexpr mon = detail::month_name_to_number(S.data(), 3);
+    static_assert(mon >= 1 && mon <= 12, "chrono: invalid __DATE__ format");
+    if constexpr (mon >= 1 && mon <= 12) {
+      auto constexpr day_format_ok = (S.buffer[4] == ' ' && detail::is_digits(S.data() + 5, 1)) || (S.buffer[4] != ' ' && detail::is_digits(S.data() + 4, 2));
+      static_assert(day_format_ok, "chrono: invalid __DATE__ format");
+      if constexpr (day_format_ok) {
+        auto constexpr day_val = (S.buffer[4] == ' ') ? static_cast<unsigned>(S.buffer[5] - '0') : detail::decode_two_digits(S.buffer[4], S.buffer[5]);
+        static_assert(day_val >= 1 && day_val <= 31, "chrono: invalid __DATE__ format");
+        if constexpr (day_val >= 1 && day_val <= 31) {
+          static_assert(detail::is_digits(S.data() + 7, 4), "chrono: invalid __DATE__ format");
+          if constexpr (detail::is_digits(S.data() + 7, 4)) {
+            auto constexpr year_val = detail::decode_four_digits(S.buffer[7], S.buffer[8], S.buffer[9], S.buffer[10]);
+            static_assert(year_val >= 1970, "chrono: invalid __DATE__ format");
+            if constexpr (year_val >= 1970) {
+              auto constexpr date = detail::parse_ymd_macro(S.data(), 11);
+              static_assert(date.ok(), "chrono: invalid calendar date (e.g. 2024-02-30)");
+              if constexpr (date.ok()) {
+                return date;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return {};
 }
 
 /**
@@ -190,6 +231,7 @@ template <FrozenString S>
  * @tparam N 入力文字列のバッファ長
  * @param s 変換対象の日付文字列（__DATE__ 書式）
  * @return std::expected<std::chrono::year_month_day, std::errc> 変換後の日付。フォーマット不正の場合はエラーを返す
+ * @note 年は 1970〜9999 を受け付ける。
  */
 template <size_t N>
 [[nodiscard]] constexpr auto parse_date_macro(FrozenString<N> const& s) noexcept
