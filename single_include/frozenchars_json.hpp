@@ -20473,6 +20473,7 @@ template <typename CharT>
 } // namespace frozenchars::json::detail
 // ---- end frozenchars/json/detail/crush_detail.hpp ----
 
+#include <array>
 #include <utility>
 
 namespace frozenchars::json {
@@ -20480,28 +20481,36 @@ namespace frozenchars::json {
 namespace detail {
 
 /**
- * @brief crush 後の出力に必要なバッファ長をコンパイル時に算出する
+ * @brief JSON 文字列を JSON-Crush 形式の UTF-8 文字列へ変換する
  *
  * @tparam Input 入力の FrozenString
- * @return size_t 終端 '\0' を含む必要バッファ長
- * @note 実際の crush と同じ手順（UTF-16変換→swap→js_crush→デリミタ付加）を実行して
- * 結果長を求める。crush() の戻り値型 FrozenString<N> の N を決定するために使う。
+ * @return std::string 圧縮結果
  */
 template <FrozenString Input>
-[[nodiscard]] consteval auto crushed_size() -> size_t {
+[[nodiscard]] consteval auto crush_to_string() -> std::string {
   static_assert(frozenchars::detail::is_valid_utf8_string(Input.sv()), "frozenchars: json::crush: invalid UTF-8");
   auto const input_sv = Input.sv();
+
+  // UTF-16 に変換し、内部で使うデリミタが入力に含まれていれば除去
   auto u16 = *frozenchars::json::detail::utf8_to_utf16(input_sv);
   {
     std::u16string filtered;
     filtered.reserve(u16.size());
-    for (auto c : u16) if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) filtered.push_back(c);
+    for (auto c : u16) {
+      if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) {
+        filtered.push_back(c);
+      }
+    }
     u16 = std::move(filtered);
   }
 
+  // JSON 構造文字を短い記号へ swap
   auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(u16, true);
+
+  // 繰り返し部分文字列を置換文字へ圧縮
   auto const result = frozenchars::json::detail::js_crush_utf16<char16_t>(swapped);
 
+  // 圧縮本体に分割文字列（辞書）をデリミタ区切りで連結し、末尾に終端記号 '_' を付加
   auto output_u16 = result.crushed;
   if (!result.split.empty()) {
     output_u16.push_back(frozenchars::json::detail::JSON_CRUSH_DELIMITER);
@@ -20509,8 +20518,43 @@ template <FrozenString Input>
   }
   output_u16.push_back(u'_');
 
-  auto const output_u8 = *frozenchars::json::detail::utf16_to_utf8(output_u16);
-  return output_u8.size() + 1;
+  return *frozenchars::json::detail::utf16_to_utf8(output_u16);
+}
+
+/**
+ * @brief crush の出力を保持する固定長バッファ（コンパイル時評価のキャッシュ用）
+ *
+ * @tparam Input 入力の FrozenString
+ * @note json_crush_swap は入力を最大 2 倍の UTF-16 単位に膨張させ、1 単位は
+ *       UTF-8 で最大 3 バイトになる。js_crush_utf16 は全体長を減少させるため、
+ *       末尾の区切り・分割文字列・終端記号の余裕 (最大 3 * 224 バイト) を含めて
+ *       `6 * length + 704` を上界とする。
+ */
+template <FrozenString Input>
+struct crush_buffer {
+  static constexpr size_t MAX_LENGTH = Input.length * 6 + 704;
+  std::array<char, MAX_LENGTH> data{};
+  size_t length = 0;
+};
+
+/**
+ * @brief JSON 文字列を 1 回だけ crush して固定長バッファへ格納する
+ *
+ * @tparam Input 入力の FrozenString
+ * @return crush_buffer<Input> 圧縮結果と長さ
+ */
+template <FrozenString Input>
+[[nodiscard]] consteval auto crush_to_buffer() -> crush_buffer<Input> {
+  auto const s = crush_to_string<Input>();
+  crush_buffer<Input> out{};
+  if (s.size() >= out.data.size()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush: output exceeds internal buffer");
+  }
+  out.length = s.size();
+  for (size_t i = 0; i < s.size(); ++i) {
+    out.data[i] = s[i];
+  }
+  return out;
 }
 
 /**
@@ -20521,7 +20565,7 @@ template <FrozenString Input>
  */
 [[nodiscard]] consteval auto uncrush_to_string(std::string_view const input) -> std::string {
   if (input.empty() || input.back() != '_') {
-    std::unreachable();
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: crushed input must end with '_'");
   }
   auto const body_utf8 = input.substr(0, input.size() - 1);
   auto u16 = *frozenchars::json::detail::utf8_to_utf16(body_utf8);
@@ -20542,7 +20586,7 @@ template <FrozenString Input>
   for (auto const rc : split) {
     auto const p = data.rfind(rc);
     if (p == std::u16string::npos) {
-      std::unreachable();
+      FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: invalid crushed input (replacement not found)");
     }
     auto const original = data.substr(p + 1);
     data.resize(p);
@@ -20576,49 +20620,21 @@ template <FrozenString Input>
  * @brief JSON 文字列をコンパイル時に JSON-Crush 圧縮する
  *
  * @tparam Input 圧縮対象の JSON 文字列（FrozenString、非空）
- * @return FrozenString<N> 圧縮結果（N は crushed_size で自動決定）
+ * @return FrozenString<N> 圧縮結果（N は出力長から自動決定）
  * @details UTF-16 へ変換し、区切り用デリミタを除去したうえで構造文字の swap と
  * js_crush を適用する。分割文字列があればデリミタで連結し、末尾に '_' を付けて
  * UTF-8 に戻す。
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto crush() -> FrozenString<detail::crushed_size<Input>()> {
-  constexpr auto N = detail::crushed_size<Input>();
-  auto const input_sv = Input.sv();
-
-  // UTF-16 に変換し、内部で使うデリミタが入力に含まれていれば除去
-  auto u16 = *frozenchars::json::detail::utf8_to_utf16(input_sv);
-  {
-    std::u16string filtered;
-    filtered.reserve(u16.size());
-    for (auto c : u16) if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) filtered.push_back(c);
-    u16 = std::move(filtered);
+[[nodiscard]] consteval auto crush() {
+  constexpr auto raw = detail::crush_to_buffer<Input>();
+  auto res = FrozenString<raw.length + 1>{};
+  for (size_t i = 0; i < raw.length; ++i) {
+    res.buffer[i] = raw.data[i];
   }
-
-  // JSON 構造文字を短い記号へ swap
-  auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(u16, true);
-
-  // 繰り返し部分文字列を置換文字へ圧縮
-  auto const result = frozenchars::json::detail::js_crush_utf16<char16_t>(swapped);
-
-  // 圧縮本体に分割文字列（辞書）をデリミタ区切りで連結し、末尾に終端記号 '_' を付加
-  auto output_u16 = result.crushed;
-  if (!result.split.empty()) {
-    output_u16.push_back(frozenchars::json::detail::JSON_CRUSH_DELIMITER);
-    output_u16.append(result.split);
-  }
-  output_u16.push_back(u'_');
-
-  auto const output_u8 = *frozenchars::json::detail::utf16_to_utf8(output_u16);
-
-  // FrozenString バッファへコピーして終端を付ける
-  auto res = FrozenString<N>{};
-  for (size_t i = 0; i < output_u8.size() && i < N - 1; ++i) {
-    res.buffer[i] = output_u8[i];
-  }
-  res.buffer[output_u8.size()] = '\0';
-  res.length = output_u8.size();
+  res.buffer[raw.length] = '\0';
+  res.length = raw.length;
   return res;
 }
 
@@ -20631,11 +20647,13 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto uncrush() -> FrozenString<detail::uncrushed_size<Input>()> {
+[[nodiscard]] consteval auto uncrush() {
+  // 辞書の連鎖展開で出力長が入力長に対して指数関数的に膨張し得るため固定上限バッファを使わず、
+  // サイズ算出と本体で 2 回評価する（crush は固定長バッファで 1 回評価）。
   constexpr auto N = detail::uncrushed_size<Input>();
   auto const result = detail::uncrush_to_string(Input.sv());
   auto res = FrozenString<N>{};
-  for (size_t i = 0; i < result.size() && i < N - 1; ++i) {
+  for (size_t i = 0; i < result.size(); ++i) {
     res.buffer[i] = result[i];
   }
   res.buffer[result.size()] = '\0';
