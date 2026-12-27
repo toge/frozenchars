@@ -531,8 +531,8 @@ struct FrozenString {
    * @brief 他の FrozenString からのコンストラクタ
    */
   template <size_t M>
+    requires(M <= N)
   constexpr FrozenString(FrozenString<M> const& other) noexcept {
-    static_assert(M <= N, "FrozenString size mismatch");
     for (size_t i = 0; i < other.length; ++i) {
       buffer[i] = other.buffer[i];
     }
