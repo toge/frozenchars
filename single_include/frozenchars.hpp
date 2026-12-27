@@ -14809,7 +14809,7 @@ private:
  * @file frozen_regex.hpp
  * @brief 正規表現パターンからマッチしうる全文字列をコンパイル時に列挙するライブラリ
  * @details
- *   サポート構文: リテラル / 選択(|) / 文字クラス([a-z][^a]) / グループ(()) / ドット(.) / エスケープ(\\ \. \[ \] \( \) \| \- \^)
+ *   サポート構文: リテラル / 選択(|) / 文字クラス([a-z][^a]) / グループ(()) / ドット(.) / エスケープ(\\ \. \[ \] \( \) \| \- \^ \+ \* \? \{ \})
  *   非対応: 量指定子(+ * ? {n,m}) / 先読み・後読み / キャプチャグループ
  *   列挙数上限 MaxStrings (デフォルト 4096) を超えると consteval throw でコンパイルエラー。
  */
@@ -15002,7 +15002,7 @@ struct parser {
     return add_node(node{node_kind::dot, '\0', {}, false, {}});
   }
 
-  /// @brief エスケープ付き atom: \\ \. \[ \] \( \) \| \- \^
+  /// @brief エスケープ付き atom: \\ \. \[ \] \( \) \| \- \^ \+ \* \? \{ \}
   consteval auto parse_escape_atom() -> std::size_t {
     auto const c = parse_escape();
     return add_node(node{node_kind::literal, c, {}, false, {}});
@@ -15016,6 +15016,11 @@ struct parser {
     switch (c) {
       case '\\': case '.': case '[': case ']':
       case '(': case ')': case '|': case '-': case '^':
+      case '+':
+      case '*':
+      case '?':
+      case '{':
+      case '}':
         return c;
       default:
         FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: unsupported escape sequence");
