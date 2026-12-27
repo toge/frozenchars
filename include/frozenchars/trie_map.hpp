@@ -132,6 +132,36 @@ public:
     return std::unexpected(std::errc::invalid_argument);
   }
   /**
+   * @brief キーがあればその値、なければデフォルト値を返す
+   *
+   * @param key 探索するキー
+   * @param default_value 未検出時に返す値
+   * @return T 取得した値またはデフォルト値
+   */
+  [[nodiscard]] constexpr auto get_value_or(std::string_view key, T const& default_value) const noexcept(std::is_nothrow_copy_constructible_v<T>) -> T {
+    auto const i = lookup_::find(key);
+    if (i != size()) [[likely]]
+      return values_[i];
+    return default_value;
+  }
+  /**
+   * @brief 複数のキーが全て存在するかを一括判定する (consteval)
+   * @details 空パックに対しては true (vacuous truth) を返す。
+   */
+  template <FrozenString... QueryKeys>
+  [[nodiscard]] static consteval auto contains_all() noexcept -> bool {
+    return ((contains_impl<QueryKeys>()) && ... && true);
+  }
+  /**
+   * @brief 同じキー集合を持つ 2 つの frozen_trie_map の全値が等しいかを判定する
+   */
+  [[nodiscard]] friend constexpr auto operator==(frozen_trie_map const& lhs, frozen_trie_map const& rhs) noexcept(noexcept(static_cast<bool>(std::declval<T const&>() == std::declval<T const&>())))
+      -> bool
+    requires requires(T const& a, T const& b) { static_cast<bool>(a == b); }
+  {
+    return [&]<std::size_t... I>(std::index_sequence<I...>) { return ((lhs.values_[I] == rhs.values_[I]) && ... && true); }(std::make_index_sequence<size()>{});
+  }
+  /**
    * @brief キーに対応する値への参照を取得する（チェックなし）
    * @param key 検索キー
    * @pre contains(key)
@@ -173,6 +203,14 @@ private:
   std::array<T, size()> values_{};             ///< キー順に対応する値の配列
 
   /**
+   * @brief 単一 NTTP キーがマップ内に存在するか (contains_all 内部用)
+   */
+  template <FrozenString Key>
+  [[nodiscard]] static consteval auto contains_impl() noexcept -> bool {
+    return ((Key.sv() == std::string_view{Keys.buffer.data(), Keys.length}) || ... || false);
+  }
+
+  /**
    * @brief エントリ配列をキー順の値配列へ並べ替え（未知キー・重複・欠落はエラー）
    */
   static constexpr auto reorder_entries(std::array<frozen_map_entry<T>, size()> entries) -> std::array<T, size()> {
@@ -207,12 +245,14 @@ private:
  * @note 未知キー・重複キー・欠落キーはコンパイル時エラー
  */
 template <typename T, FrozenString... Keys, typename... Entries>
-  requires((std::convertible_to<Entries, std::pair<std::string_view, T>> && ...))
+  requires((detail::PairLikeEntry<Entries> && ...) && (std::convertible_to<decltype(detail::pair_like_get<0>(std::declval<Entries>())), std::string_view> && ...) &&
+           (std::convertible_to<decltype(detail::pair_like_get<1>(std::declval<Entries>())), T> && ...))
 constexpr auto make_frozen_trie_map(Entries&&... entries) -> frozen_trie_map<T, Keys...> {
   static_assert(sizeof...(Keys) == sizeof...(Entries), "make_frozen_trie_map requires exactly one entry per key");
-  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{
-    frozen_map_entry<T>{std::forward<Entries>(entries).first, static_cast<T>(std::forward<Entries>(entries).second)}...
+  auto const make_entry = [&]<typename Entry>(Entry&& entry) -> frozen_map_entry<T> {
+    return frozen_map_entry<T>{detail::pair_like_get<0>(entry), static_cast<T>(detail::pair_like_get<1>(std::forward<Entry>(entry)))};
   };
+  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{make_entry(std::forward<Entries>(entries))...};
   return frozen_trie_map<T, Keys...>{std::move(arr)};
 }
 

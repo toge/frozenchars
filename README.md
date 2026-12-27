@@ -1913,6 +1913,9 @@ static_assert(decltype(map)::size() == 2);
 #### `to<Result>()` で STL コンテナへ変換する
 
 ```cpp
+#include <map>
+#include <unordered_map>
+
 auto map = make_frozen_map<int, "timeout"_fs, "retry"_fs, "backoff"_fs>(
   std::pair{"retry", 5},
   std::pair{"timeout", 30},
