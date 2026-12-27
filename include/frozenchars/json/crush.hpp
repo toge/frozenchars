@@ -129,7 +129,11 @@ template <FrozenString Input>
 
   // JSON 構造文字を復元（swap の逆方向）
   auto const swapped_back = frozenchars::json::detail::json_crush_swap<char16_t>(data, false);
-  return *frozenchars::json::detail::utf16_to_utf8(swapped_back);
+  auto const result = frozenchars::json::detail::utf16_to_utf8(swapped_back);
+  if (!result.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: expanded result is not valid UTF-8");
+  }
+  return *result;
 }
 
 /**
