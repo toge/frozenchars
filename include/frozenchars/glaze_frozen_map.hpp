@@ -13,16 +13,7 @@
 #include <string_view>
 #include <utility>
 
-namespace glz {
-
-/**
- * @brief frozenchars::frozen_map を Glaze の custom read/write 対象にする
- */
-template <typename T, frozenchars::FrozenString... Keys>
-struct meta<frozenchars::frozen_map<T, Keys...>> {
-  static constexpr auto custom_read = true;
-  static constexpr auto custom_write = true;
-};
+namespace frozenchars::detail {
 
 enum class unescape_json_key_status {
   ok,
@@ -156,6 +147,19 @@ template <std::size_t Capacity>
   return {unescape_json_key_status::ok, std::string_view{out.data(), length}};
 }
 
+} // namespace frozenchars::detail
+
+namespace glz {
+
+/**
+ * @brief frozenchars::frozen_map を Glaze の custom read/write 対象にする
+ */
+template <typename T, frozenchars::FrozenString... Keys>
+struct meta<frozenchars::frozen_map<T, Keys...>> {
+  static constexpr auto custom_read = true;
+  static constexpr auto custom_write = true;
+};
+
 /**
  * @brief JSON オブジェクトから frozen_map へ読み込む
  *
@@ -235,12 +239,12 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
       };
       if (raw_key.find('\\') != std::string_view::npos) {
         auto unescaped = std::array<char, max_key_length>{};
-        auto const decoded = unescape_json_key(raw_key, unescaped);
-        if (decoded.status == unescape_json_key_status::invalid_escape) {
+        auto const decoded = frozenchars::detail::unescape_json_key(raw_key, unescaped);
+        if (decoded.status == frozenchars::detail::unescape_json_key_status::invalid_escape) {
           ctx.error = error_code::syntax_error;
           return;
         }
-        if (decoded.status == unescape_json_key_status::ok) {
+        if (decoded.status == frozenchars::detail::unescape_json_key_status::ok) {
           handle_key(decoded.value);
         } else {
           skip_value<JSON>::op<Opts>(ctx, it, end);
