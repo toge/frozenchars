@@ -16617,11 +16617,9 @@ template <FrozenString PAT>
     size_t end_ = 0;
     bool done_ = true;
 
-    std::string_view operator*() const noexcept {
-      return text_.substr(start_, end_ - start_);
-    }
+    constexpr std::string_view operator*() const noexcept { return text_.substr(start_, end_ - start_); }
 
-    iterator& operator++() noexcept {
+    constexpr iterator& operator++() noexcept {
       auto search_from = end_;
       if (auto const result = detail::wildcard_find_from<PAT>(text_, search_from)) {
         start_ = result->start;
@@ -16633,21 +16631,21 @@ template <FrozenString PAT>
       return *this;
     }
 
-    bool operator!=(sentinel_type) const noexcept { return !done_; }
+    constexpr bool operator!=(sentinel_type) const noexcept { return !done_; }
   };
 
   /** @brief 範囲for で全マッチを走査するための range */
   struct range {
     std::string_view text_;
 
-    iterator begin() const noexcept {
+    constexpr iterator begin() const noexcept {
       auto it = iterator{};
       it.text_ = text_;
       ++it;
       return it;
     }
 
-    sentinel_type end() const noexcept { return {}; }
+    constexpr sentinel_type end() const noexcept { return {}; }
   };
 
   return range{text};

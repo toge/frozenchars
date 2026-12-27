@@ -391,6 +391,21 @@ TEST_CASE("wildcard_find_all: multiple matches with ?") {
   REQUIRE(i == 3);
 }
 
+TEST_CASE("wildcard_find_all: constexpr iteration") {
+  constexpr auto result = []() consteval {
+    auto matches = std::array<std::string_view, 3>{};
+    auto count = size_t{0};
+    for (auto sv : wildcard_find_all<"a?c">("xabcyaaczazc")) {
+      matches[count++] = sv;
+    }
+    return std::pair{matches, count};
+  }();
+  STATIC_REQUIRE(result.second == 3);
+  STATIC_REQUIRE(result.first[0] == "abc");
+  STATIC_REQUIRE(result.first[1] == "aac");
+  STATIC_REQUIRE(result.first[2] == "azc");
+}
+
 TEST_CASE("wildcard_find_all: no matches") {
   auto count = 0;
   for ([[maybe_unused]] auto _ : wildcard_find_all<"abc">("xxxxx")) ++count;
