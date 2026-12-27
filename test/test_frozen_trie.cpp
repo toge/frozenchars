@@ -239,3 +239,25 @@ TEST_CASE("frozen_trie_map make_frozen_trie_map matches entries to keys by name"
   CHECK(map["alpha"] == 11);
   CHECK(map["beta"] == 22);
 }
+
+TEST_CASE("frozen_trie_map make_frozen_trie_map accepts pair-like entries", "[frozen_trie]") {
+  auto const map = make_frozen_trie_map<std::string_view, "beta"_fs, "alpha"_fs>(std::array<std::string_view, 2>{"alpha", "A"}, std::array<std::string_view, 2>{"beta", "B"});
+  CHECK(map["alpha"] == "A");
+  CHECK(map["beta"] == "B");
+}
+
+TEST_CASE("frozen_trie_map API matches frozen_map", "[frozen_trie]") {
+  frozen_trie_map<int, "timeout"_fs, "retry"_fs> a{std::array<int, 2>{30, 5}};
+  frozen_trie_map<int, "timeout"_fs, "retry"_fs> b{std::array<int, 2>{30, 5}};
+  frozen_trie_map<int, "timeout"_fs, "retry"_fs> c{std::array<int, 2>{60, 5}};
+
+  CHECK(a.get_value_or("timeout", 0) == 30);
+  CHECK(a.get_value_or("missing", 99) == 99);
+  STATIC_CHECK(a.contains_all<"timeout"_fs, "retry"_fs>());
+  STATIC_CHECK(!a.contains_all<"timeout"_fs, "missing"_fs>());
+  STATIC_CHECK(a.contains_all<>());
+  REQUIRE(a == b);
+  REQUIRE_FALSE(a != b);
+  REQUIRE_FALSE(a == c);
+  REQUIRE(a != c);
+}

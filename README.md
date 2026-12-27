@@ -1548,11 +1548,11 @@ static_assert(q2.sv() == "?name=Alice%20%26%20Bob");
 `frozenchars::path` 名前空間に、POSIX パス文字列を操作するコンパイル時関数を提供します。
 Windows のバックスラッシュ区切りには対応していません。
 
-- `dirname(path_str)` : 親ディレクトリ部分を返します（`/` が無ければ `.`）。
-- `basename(path_str)` : 末尾のファイル名部分を返します。
+- `dirname(path_str)` : 親ディレクトリ部分を返します（`/` が無ければ `.`、末尾の `/` は無視）。
+- `basename(path_str)` : 末尾のファイル名部分を返します（末尾の `/` は無視、`/` のみのパスは `/`）。
 - `extension(path_str)` : 拡張子（最後の `.` 以降）を返します。ドットファイルの先頭 `.` は無視されます。
-- `stem(path_str)` : 拡張子を除いたファイル名を返します。
-- `join(parts...)` : 複数のパス要素を `/` で結合します。絶対パスが渡されるとリセットされます。
+- `stem(path_str)` : 拡張子を除いたファイル名を返します（`basename` と同じく末尾の `/` は無視し、`/` のみのパスは `/`）。
+- `join(parts...)` : 複数のパス要素を `/` で結合します。連続する `/` は 1 個に正規化し、絶対パスが渡されると先行要素を破棄します。戻り値のバッファ長は引数サイズから算出します。
 
 ```cpp
 #include "frozenchars.hpp"
@@ -1566,6 +1566,8 @@ static_assert(extension("archive.tar.gz"_fs).sv() == ".gz");
 static_assert(stem("archive.tar.gz"_fs).sv() == "archive.tar");
 static_assert(join("usr"_fs, "local"_fs, "bin"_fs).sv() == "usr/local/bin");
 static_assert(join("/usr"_fs, "bin"_fs).sv() == "/usr/bin");
+static_assert(join("a///"_fs, "b"_fs).sv() == "a/b");
+static_assert(basename("a/b/"_fs).sv() == "b");
 ```
 
 ## マルチライン文字列の処理
@@ -1911,6 +1913,9 @@ static_assert(decltype(map)::size() == 2);
 #### `to<Result>()` で STL コンテナへ変換する
 
 ```cpp
+#include <map>
+#include <unordered_map>
+
 auto map = make_frozen_map<int, "timeout"_fs, "retry"_fs, "backoff"_fs>(
   std::pair{"retry", 5},
   std::pair{"timeout", 30},

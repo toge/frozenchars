@@ -50,14 +50,14 @@ concept ParseNumberTarget =
  *
  */
 struct Hex {
-  long long value;  ///< 文字列化対象の整数値
+  unsigned long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
-   * @param v 文字列化する整数値
+   * @param v 文字列化する整数値（bool は不可）
    */
-  constexpr Hex(Integral auto v)
-  : value(v)
-  {}
+  template <Integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+  constexpr Hex(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
 };
 
 /**
@@ -65,14 +65,14 @@ struct Hex {
  *
  */
 struct Bin {
-  long long value;  ///< 文字列化対象の整数値
+  unsigned long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
-   * @param v 文字列化する整数値
+   * @param v 文字列化する整数値（bool は不可）
    */
-  constexpr Bin(Integral auto v)
-  : value(v)
-  {}
+  template <Integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+  constexpr Bin(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
 };
 
 /**
@@ -80,14 +80,14 @@ struct Bin {
  *
  */
 struct Oct {
-  long long value;  ///< 文字列化対象の整数値
+  unsigned long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
-   * @param v 文字列化する整数値
+   * @param v 文字列化する整数値（bool は不可）
    */
-  constexpr Oct(Integral auto v)
-  : value(v)
-  {}
+  template <Integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+  constexpr Oct(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
 };
 
 /**

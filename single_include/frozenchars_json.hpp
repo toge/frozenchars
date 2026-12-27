@@ -98,14 +98,14 @@ concept ParseNumberTarget =
  *
  */
 struct Hex {
-  long long value;  ///< 文字列化対象の整数値
+  unsigned long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
-   * @param v 文字列化する整数値
+   * @param v 文字列化する整数値（bool は不可）
    */
-  constexpr Hex(Integral auto v)
-  : value(v)
-  {}
+  template <Integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+  constexpr Hex(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
 };
 
 /**
@@ -113,14 +113,14 @@ struct Hex {
  *
  */
 struct Bin {
-  long long value;  ///< 文字列化対象の整数値
+  unsigned long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
-   * @param v 文字列化する整数値
+   * @param v 文字列化する整数値（bool は不可）
    */
-  constexpr Bin(Integral auto v)
-  : value(v)
-  {}
+  template <Integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+  constexpr Bin(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
 };
 
 /**
@@ -128,14 +128,14 @@ struct Bin {
  *
  */
 struct Oct {
-  long long value;  ///< 文字列化対象の整数値
+  unsigned long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
-   * @param v 文字列化する整数値
+   * @param v 文字列化する整数値（bool は不可）
    */
-  constexpr Oct(Integral auto v)
-  : value(v)
-  {}
+  template <Integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+  constexpr Oct(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
 };
 
 /**
@@ -489,6 +489,7 @@ template <size_t N, PipeAdaptor Adaptor>
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <ostream>
 #include <span>
 #include <string_view>
@@ -531,8 +532,8 @@ struct FrozenString {
    * @brief 他の FrozenString からのコンストラクタ
    */
   template <size_t M>
+    requires(M <= N)
   constexpr FrozenString(FrozenString<M> const& other) noexcept {
-    static_assert(M <= N, "FrozenString size mismatch");
     for (size_t i = 0; i < other.length; ++i) {
       buffer[i] = other.buffer[i];
     }
@@ -765,11 +766,22 @@ template <size_t N>
 }
 
 } // namespace frozenchars
+
+namespace std {
+
+/**
+ * @brief FrozenString の std::hash 特殊化
+ *
+ * std::unordered_map 等の連想コンテナのキーとして使用可能にする。
+ */
+template <std::size_t N>
+struct hash<frozenchars::FrozenString<N>> {
+  [[nodiscard]] auto operator()(frozenchars::FrozenString<N> const& s) const noexcept -> std::size_t { return hash<std::string_view>{}(s.sv()); }
+};
+
+} // namespace std
 // ---- end frozenchars/string.hpp ----
 // ---- begin frozenchars/literals.hpp ----
-
-#include <cstddef>
-#include <functional>
 
 
 namespace frozenchars::literals {
@@ -782,40 +794,18 @@ namespace frozenchars::literals {
  */
 template <FrozenString FS>
 [[nodiscard]] auto consteval operator""_fs() noexcept {
-  auto res = FrozenString<FS.sv().size() + 1>{};
-  auto const s = FS.sv();
-  for (auto i = 0uz; i < s.size(); ++i) {
-    res.buffer[i] = s[i];
-  }
-  res.buffer[s.size()] = '\0';
-  res.length = s.size();
-  return res;
+  return FS;
 }
 
 } // namespace frozenchars::literals
-
-namespace std {
-
-/**
- * @brief FrozenString の std::hash 特殊化
- *
- * std::unordered_map 等の連想コンテナのキーとして使用可能にする。
- * literals.hpp を include することで利用可能になる。
- */
-template <std::size_t N>
-struct hash<frozenchars::FrozenString<N>> {
-  [[nodiscard]] auto operator()(frozenchars::FrozenString<N> const& s) const noexcept -> std::size_t {
-    return hash<std::string_view>{}(s.sv());
-  }
-};
-
-} // namespace std
 // ---- end frozenchars/literals.hpp ----
 // ---- begin frozenchars/hash.hpp ----
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 
 
 namespace frozenchars {
@@ -850,6 +840,13 @@ struct fnv1a_params<64> {
 template <typename SizeT>
 struct fnv1a_constants : fnv1a_params<sizeof(SizeT) * 8> {};
 
+/**
+ * @brief fnv1a の SizeT に指定できる型（cv 修飾のない 32bit / 64bit 符号なし整数。bool・文字型を除く）
+ */
+template <typename SizeT>
+concept fnv1a_size_type = std::unsigned_integral<SizeT> && std::same_as<SizeT, std::remove_cv_t<SizeT>> && !std::same_as<SizeT, bool> && !std::same_as<SizeT, char32_t> &&
+                          !std::same_as<SizeT, wchar_t> && (sizeof(SizeT) == 4 || sizeof(SizeT) == 8);
+
 } // namespace detail
 
 /**
@@ -863,6 +860,7 @@ struct fnv1a_constants : fnv1a_params<sizeof(SizeT) * 8> {};
  * @return SizeT ハッシュ値
  */
 template <typename SizeT = std::size_t>
+  requires detail::fnv1a_size_type<SizeT>
 [[nodiscard]] constexpr auto fnv1a(std::string_view const str) noexcept -> SizeT {
   using constants = detail::fnv1a_constants<SizeT>;
 
@@ -878,13 +876,15 @@ template <typename SizeT = std::size_t>
 /**
  * @brief FrozenString の FNV-1a ハッシュを計算する
  *
+ * @tparam SizeT ハッシュ値の型（既定: std::size_t。std::uint32_t で 32bit 版になる）
  * @tparam N 文字列の長さ (終端文字'\0'を含む)
  * @param str 対象文字列
- * @return std::size_t ハッシュ値
+ * @return SizeT ハッシュ値
  */
-template <size_t N>
-[[nodiscard]] constexpr auto fnv1a(FrozenString<N> const& str) noexcept -> std::size_t {
-  return fnv1a(str.sv());
+template <typename SizeT = std::size_t, std::size_t N>
+  requires detail::fnv1a_size_type<SizeT>
+[[nodiscard]] constexpr auto fnv1a(FrozenString<N> const& str) noexcept -> SizeT {
+  return fnv1a<SizeT>(str.sv());
 }
 
 /**
@@ -7039,6 +7039,23 @@ template <size_t N, size_t M>
 
 #include <array>
 #include <cstddef>
+#include <type_traits>
+
+namespace frozenchars::detail {
+
+/**
+ * @brief freeze の結果が FrozenString<N> のときのバッファ長 N を取得する型特性
+ */
+template <typename T>
+struct frozen_string_buffer_size;
+
+template <size_t N>
+struct frozen_string_buffer_size<FrozenString<N>> : std::integral_constant<size_t, N> {};
+
+template <typename T>
+inline constexpr size_t frozen_string_buffer_size_v = frozen_string_buffer_size<std::remove_cvref_t<T>>::value;
+
+} // namespace frozenchars::detail
 
 namespace frozenchars::path {
 
@@ -7100,6 +7117,7 @@ template <size_t N>
  * @brief パス文字列からベース名（末尾要素）を切り出す
  *
  * 最後の '/' 以降の部分を返す。'/' がない場合は全体を返す。
+ * 末尾の連続 '/' は無視し、'/' のみのパスは "/" を返す（dirname と整合）。
  *
  * @tparam N パス文字列の長さ (終端文字'\0'を含む)
  * @param path_str 対象パス
@@ -7107,17 +7125,30 @@ template <size_t N>
  */
 template <size_t N>
 [[nodiscard]] auto consteval basename(FrozenString<N> const& path_str) noexcept -> FrozenString<N> {
-  auto const slash_pos = detail::rfind_substring(path_str, FrozenString{"/"});
-  // '/' が見つからない場合は全体を返す
-  if (slash_pos == std::string_view::npos) {
-    return path_str;
+  auto end = path_str.length;
+  while (end > 1 && path_str.buffer[end - 1] == '/') {
+    --end;
+  }
+  if (end == 1 && path_str.buffer[0] == '/') {
+    auto res = FrozenString<N>{};
+    res.buffer[0] = '/';
+    res.buffer[1] = '\0';
+    res.length = 1;
+    return res;
+  }
+  auto slash_pos = std::string_view::npos;
+  for (auto i = end; i-- > 0;) {
+    if (path_str.buffer[i] == '/') {
+      slash_pos = i;
+      break;
+    }
   }
 
-  // 最後の '/' 以降の部分を返す。
-  auto const start = slash_pos + 1;
+  // '/' が見つからない場合は末尾 '/' を除いた全体を返す
+  auto const start = slash_pos == std::string_view::npos ? 0uz : slash_pos + 1;
   auto res = FrozenString<N>{};
   auto offset = 0uz;
-  for (auto i = start; i < path_str.length; ++i) {
+  for (auto i = start; i < end; ++i) {
     res.buffer[offset++] = path_str.buffer[i];
   }
   res.buffer[offset] = '\0';
@@ -7329,7 +7360,7 @@ template <size_t N>
 /**
  * @brief 複数のパス要素を '/' で結合する
  *
- * 要素間の連続 '/' は 1 個に正規化する。可変長引数。
+ * 要素間・要素内の連続 '/' は 1 個に正規化する。可変長引数。
  * 先頭要素が絶対パス（'/' で始まる）の場合、先行要素のディレクトリ部は無視される。
  *
  * @tparam Args パス要素の型
@@ -7339,32 +7370,34 @@ template <size_t N>
 template <typename... Args>
 [[nodiscard]] auto consteval join(Args const&... parts) noexcept {
   constexpr auto COUNT = sizeof...(Args);
-  auto const arr = std::array<FrozenString<2048>, COUNT>{freeze(parts)...};
-
-  // 最大サイズ = 各要素の2048 + 区切り文字 + 終端
-  constexpr auto MAX_TOTAL = 2048uz * COUNT + COUNT + 1;
+  // 各要素の freeze 結果のバッファ長の総和が、区切り・終端込みの最大長になる
+  constexpr auto MAX_TOTAL = COUNT == 0 ? 1uz : (0uz + ... + detail::frozen_string_buffer_size_v<decltype(freeze(parts))>);
   auto res = FrozenString<MAX_TOTAL>{};
   auto offset = 0uz;
   bool first = true;
-  bool prev_ended_with_slash = false;
-  for (auto i = 0uz; i < COUNT; ++i) {
-    auto sv = arr[i].sv();
-    if (sv.empty()) continue;
+  auto append = [&](auto const& part) {
+    auto const sv = part.sv();
+    if (sv.empty())
+      return;
     if (sv[0] == '/') {
       // 先行要素を破棄する。length 以降のゴミは operator== を壊すためゼロクリアする
       res = {};
       offset = 0;
       first = true;
-      prev_ended_with_slash = false;
     }
-    if (!first && !prev_ended_with_slash && sv[0] != '/') {
+    if (!first && res.buffer[offset - 1] != '/') {
       res.buffer[offset++] = '/';
     }
-    for (auto c : sv) {
+    for (auto const c : sv) {
+      // 要素間・要素内を問わず連続 '/' は 1 個に正規化する
+      if (c == '/' && offset > 0 && res.buffer[offset - 1] == '/')
+        continue;
       res.buffer[offset++] = c;
     }
-    prev_ended_with_slash = (sv.back() == '/');
     first = false;
+  };
+  if constexpr (COUNT > 0) {
+    (..., append(freeze(parts)));
   }
   res.buffer[offset] = '\0';
   res.length = offset;
@@ -12120,7 +12153,6 @@ template <class... Args>
 #include <functional>
 #include <initializer_list>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -12129,7 +12161,6 @@ template <class... Args>
 #include <system_error>
 #include <tuple>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 
 // ---- begin frozenchars/detail/frozen_map_entry.hpp ----
@@ -12141,6 +12172,33 @@ template <class... Args>
 #include <utility>
 
 namespace frozenchars {
+
+namespace detail {
+
+/**
+ * @brief 要素が tuple_size==2 の pair-like かを判定するコンセプト
+ */
+template <typename EntryLike>
+concept PairLikeEntry = requires {
+  typename std::tuple_size<std::remove_cvref_t<EntryLike>>::type;
+  requires std::tuple_size_v<std::remove_cvref_t<EntryLike>> == 2;
+};
+
+/**
+ * @brief pair-like 要素から指定位置の値を取得する（ADL 経由の get を使用）
+ *
+ * @tparam Index 取得する位置（0=キー, 1=値）
+ * @tparam EntryLike 要素の型
+ * @param entry 要素
+ * @return decltype(auto) 該当位置の値への参照
+ */
+template <std::size_t Index, typename EntryLike>
+constexpr decltype(auto) pair_like_get(EntryLike&& entry) {
+  using std::get;
+  return get<Index>(std::forward<EntryLike>(entry));
+}
+
+} // namespace detail
 
 /**
  * @brief 固定長マップ系がエントリを受け取る際に使う 1 要素（キーと値のペア）
@@ -12879,51 +12937,23 @@ struct lookup_index {
   }
 };
 
-/**
- * @brief 要素が tuple_size==2 の pair-like かを判定するコンセプト
- */
-template <typename EntryLike>
-concept PairLikeEntry = requires {
-  typename std::tuple_size<std::remove_cvref_t<EntryLike>>::type;
-  requires std::tuple_size_v<std::remove_cvref_t<EntryLike>> == 2;
-};
-
-/**
- * @brief pair-like 要素から指定位置の値を取得する（ADL 経由の get を使用）
- *
- * @tparam Index 取得する位置（0=キー, 1=値）
- * @tparam EntryLike 要素の型
- * @param entry 要素
- * @return decltype(auto) 該当位置の値への参照
- */
-template <std::size_t Index, typename EntryLike>
-constexpr decltype(auto) pair_like_get(EntryLike&& entry) {
-  using std::get; return get<Index>(std::forward<EntryLike>(entry));
-}
-
-// std::map / std::unordered_map / std::array を判定する型特性
-template <typename T> struct is_std_map : std::false_type {};
-template <typename K, typename V, typename C, typename A> struct is_std_map<std::map<K, V, C, A>> : std::true_type {};
-template <typename T> inline constexpr bool is_std_map_v = is_std_map<std::remove_cvref_t<T>>::value;
-template <typename T> struct is_std_unordered_map : std::false_type {};
-template <typename K, typename V, typename H, typename P, typename A> struct is_std_unordered_map<std::unordered_map<K, V, H, P, A>> : std::true_type {};
-template <typename T> inline constexpr bool is_std_unordered_map_v = is_std_unordered_map<std::remove_cvref_t<T>>::value;
+// std::array を判定する型特性
 template <typename T> struct is_std_array : std::false_type {};
 template <typename T, std::size_t N> struct is_std_array<std::array<T, N>> : std::true_type {};
 template <typename T> inline constexpr bool is_std_array_v = is_std_array<std::remove_cvref_t<T>>::value;
 template <typename T> inline constexpr bool always_false_v = false;  // static_assert の文脈で常に false を与える（展開抑止）
 
 /**
- * @brief to() の変換先が連想コンテナ（std::map / std::unordered_map）かを判定する
+ * @brief to() の変換先が連想コンテナ（key_type / mapped_type / emplace を持つ型）かを判定する
  */
 template <typename Result, typename ValueArg>
-concept is_frozen_map_associative_result = (is_std_map_v<Result> || is_std_unordered_map_v<Result>) &&
-    std::default_initializable<std::remove_cvref_t<Result>> &&
-    std::constructible_from<typename std::remove_cvref_t<Result>::key_type, std::string_view> &&
-    std::constructible_from<typename std::remove_cvref_t<Result>::mapped_type, ValueArg> &&
-    requires(std::remove_cvref_t<Result>& result, typename std::remove_cvref_t<Result>::key_type key, typename std::remove_cvref_t<Result>::mapped_type value) {
-      result.emplace(std::move(key), std::move(value));
-    };
+concept is_frozen_map_associative_result = std::default_initializable<std::remove_cvref_t<Result>> && requires(std::remove_cvref_t<Result>& result, std::string_view key, ValueArg value) {
+  typename std::remove_cvref_t<Result>::key_type;
+  typename std::remove_cvref_t<Result>::mapped_type;
+  requires std::constructible_from<typename std::remove_cvref_t<Result>::key_type, std::string_view>;
+  requires std::constructible_from<typename std::remove_cvref_t<Result>::mapped_type, ValueArg>;
+  result.emplace(typename std::remove_cvref_t<Result>::key_type{key}, typename std::remove_cvref_t<Result>::mapped_type{std::forward<ValueArg>(value)});
+};
 
 /**
  * @brief is_frozen_map_associative_result のエイリアスコンセプト（公開名）
@@ -13295,7 +13325,8 @@ private:
     using value_arg = detail::forward_like_t<Self, mapped_type>;
     if constexpr (detail::frozen_map_array_result<Result, size(), value_arg>) return to_array_result<Result>(std::forward<Self>(self), std::make_index_sequence<size()>{});
     else if constexpr (detail::frozen_map_associative_result<Result, value_arg>) return to_associative_result<Result>(std::forward<Self>(self));
-    else static_assert(detail::always_false_v<Result>, "frozen_map::to<Result>() supports std::map, std::unordered_map, and std::array<pair-like, size()> results only");
+    else
+      static_assert(detail::always_false_v<Result>, "frozen_map::to<Result>() supports associative containers (key_type, mapped_type, emplace) and std::array<pair-like, size()> results only");
   }
   std::array<T, size()> values_{};  // キー順に対応する値の格納（インデックスは lookup_index と一致）
 };
@@ -13315,9 +13346,10 @@ template <typename T, FrozenString... Keys, typename... Entries>
            (std::convertible_to<decltype(detail::pair_like_get<1>(std::declval<Entries>())), T> && ...))
 constexpr auto make_frozen_map(Entries&&... entries) -> frozen_map<T, Keys...> {
   static_assert(sizeof...(Keys) == sizeof...(Entries), "make_frozen_map requires exactly one entry per key");
-  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{
-    frozen_map_entry<T>{detail::pair_like_get<0>(std::forward<Entries>(entries)), detail::pair_like_get<1>(std::forward<Entries>(entries))}...
+  auto const make_entry = [&]<typename Entry>(Entry&& entry) -> frozen_map_entry<T> {
+    return frozen_map_entry<T>{detail::pair_like_get<0>(entry), static_cast<T>(detail::pair_like_get<1>(std::forward<Entry>(entry)))};
   };
+  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{make_entry(std::forward<Entries>(entries))...};
   return frozen_map<T, Keys...>{std::move(arr)};
 }
 
@@ -13523,9 +13555,10 @@ template <typename T, FrozenString... Keys, typename... Entries>
            (std::convertible_to<decltype(detail::pair_like_get<1>(std::declval<Entries>())), T> && ...))
 constexpr auto make_frozen_bimap(Entries&&... entries) -> frozen_bimap<T, Keys...> {
   static_assert(sizeof...(Keys) == sizeof...(Entries), "make_frozen_bimap requires exactly one entry per key");
-  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{
-    frozen_map_entry<T>{detail::pair_like_get<0>(std::forward<Entries>(entries)), detail::pair_like_get<1>(std::forward<Entries>(entries))}...
+  auto const make_entry = [&]<typename Entry>(Entry&& entry) -> frozen_map_entry<T> {
+    return frozen_map_entry<T>{detail::pair_like_get<0>(entry), static_cast<T>(detail::pair_like_get<1>(std::forward<Entry>(entry)))};
   };
+  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{make_entry(std::forward<Entries>(entries))...};
   return frozen_bimap<T, Keys...>{std::move(arr)};
 }
 
@@ -13920,9 +13953,10 @@ template <typename T, FrozenString... Keys, typename... Entries>
            (std::convertible_to<decltype(detail::pair_like_get<1>(std::declval<Entries>())), T> && ...))
 constexpr auto make_frozen_multimap(Entries&&... entries) -> frozen_multimap<T, Keys...> {
   static_assert(sizeof...(Keys) == sizeof...(Entries), "make_frozen_multimap requires exactly one entry per key");
-  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{
-    frozen_map_entry<T>{detail::pair_like_get<0>(std::forward<Entries>(entries)), detail::pair_like_get<1>(std::forward<Entries>(entries))}...
+  auto const make_entry = [&]<typename Entry>(Entry&& entry) -> frozen_map_entry<T> {
+    return frozen_map_entry<T>{detail::pair_like_get<0>(entry), static_cast<T>(detail::pair_like_get<1>(std::forward<Entry>(entry)))};
   };
+  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{make_entry(std::forward<Entries>(entries))...};
   return frozen_multimap<T, Keys...>{std::move(arr)};
 }
 
@@ -14594,6 +14628,36 @@ public:
     return std::unexpected(std::errc::invalid_argument);
   }
   /**
+   * @brief キーがあればその値、なければデフォルト値を返す
+   *
+   * @param key 探索するキー
+   * @param default_value 未検出時に返す値
+   * @return T 取得した値またはデフォルト値
+   */
+  [[nodiscard]] constexpr auto get_value_or(std::string_view key, T const& default_value) const noexcept(std::is_nothrow_copy_constructible_v<T>) -> T {
+    auto const i = lookup_::find(key);
+    if (i != size()) [[likely]]
+      return values_[i];
+    return default_value;
+  }
+  /**
+   * @brief 複数のキーが全て存在するかを一括判定する (consteval)
+   * @details 空パックに対しては true (vacuous truth) を返す。
+   */
+  template <FrozenString... QueryKeys>
+  [[nodiscard]] static consteval auto contains_all() noexcept -> bool {
+    return ((contains_impl<QueryKeys>()) && ... && true);
+  }
+  /**
+   * @brief 同じキー集合を持つ 2 つの frozen_trie_map の全値が等しいかを判定する
+   */
+  [[nodiscard]] friend constexpr auto operator==(frozen_trie_map const& lhs, frozen_trie_map const& rhs) noexcept(noexcept(static_cast<bool>(std::declval<T const&>() == std::declval<T const&>())))
+      -> bool
+    requires requires(T const& a, T const& b) { static_cast<bool>(a == b); }
+  {
+    return [&]<std::size_t... I>(std::index_sequence<I...>) { return ((lhs.values_[I] == rhs.values_[I]) && ... && true); }(std::make_index_sequence<size()>{});
+  }
+  /**
    * @brief キーに対応する値への参照を取得する（チェックなし）
    * @param key 検索キー
    * @pre contains(key)
@@ -14635,6 +14699,14 @@ private:
   std::array<T, size()> values_{};             ///< キー順に対応する値の配列
 
   /**
+   * @brief 単一 NTTP キーがマップ内に存在するか (contains_all 内部用)
+   */
+  template <FrozenString Key>
+  [[nodiscard]] static consteval auto contains_impl() noexcept -> bool {
+    return ((Key.sv() == std::string_view{Keys.buffer.data(), Keys.length}) || ... || false);
+  }
+
+  /**
    * @brief エントリ配列をキー順の値配列へ並べ替え（未知キー・重複・欠落はエラー）
    */
   static constexpr auto reorder_entries(std::array<frozen_map_entry<T>, size()> entries) -> std::array<T, size()> {
@@ -14669,12 +14741,14 @@ private:
  * @note 未知キー・重複キー・欠落キーはコンパイル時エラー
  */
 template <typename T, FrozenString... Keys, typename... Entries>
-  requires((std::convertible_to<Entries, std::pair<std::string_view, T>> && ...))
+  requires((detail::PairLikeEntry<Entries> && ...) && (std::convertible_to<decltype(detail::pair_like_get<0>(std::declval<Entries>())), std::string_view> && ...) &&
+           (std::convertible_to<decltype(detail::pair_like_get<1>(std::declval<Entries>())), T> && ...))
 constexpr auto make_frozen_trie_map(Entries&&... entries) -> frozen_trie_map<T, Keys...> {
   static_assert(sizeof...(Keys) == sizeof...(Entries), "make_frozen_trie_map requires exactly one entry per key");
-  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{
-    frozen_map_entry<T>{std::forward<Entries>(entries).first, static_cast<T>(std::forward<Entries>(entries).second)}...
+  auto const make_entry = [&]<typename Entry>(Entry&& entry) -> frozen_map_entry<T> {
+    return frozen_map_entry<T>{detail::pair_like_get<0>(entry), static_cast<T>(detail::pair_like_get<1>(std::forward<Entry>(entry)))};
   };
+  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{make_entry(std::forward<Entries>(entries))...};
   return frozen_trie_map<T, Keys...>{std::move(arr)};
 }
 
@@ -14777,7 +14851,7 @@ private:
  * @file frozen_regex.hpp
  * @brief 正規表現パターンからマッチしうる全文字列をコンパイル時に列挙するライブラリ
  * @details
- *   サポート構文: リテラル / 選択(|) / 文字クラス([a-z][^a]) / グループ(()) / ドット(.) / エスケープ(\\ \. \[ \] \( \) \| \- \^)
+ *   サポート構文: リテラル / 選択(|) / 文字クラス([a-z][^a]) / グループ(()) / ドット(.) / エスケープ(\\ \. \[ \] \( \) \| \- \^ \+ \* \? \{ \})
  *   非対応: 量指定子(+ * ? {n,m}) / 先読み・後読み / キャプチャグループ
  *   列挙数上限 MaxStrings (デフォルト 4096) を超えると consteval throw でコンパイルエラー。
  */
@@ -14970,7 +15044,7 @@ struct parser {
     return add_node(node{node_kind::dot, '\0', {}, false, {}});
   }
 
-  /// @brief エスケープ付き atom: \\ \. \[ \] \( \) \| \- \^
+  /// @brief エスケープ付き atom: \\ \. \[ \] \( \) \| \- \^ \+ \* \? \{ \}
   consteval auto parse_escape_atom() -> std::size_t {
     auto const c = parse_escape();
     return add_node(node{node_kind::literal, c, {}, false, {}});
@@ -14984,6 +15058,11 @@ struct parser {
     switch (c) {
       case '\\': case '.': case '[': case ']':
       case '(': case ')': case '|': case '-': case '^':
+      case '+':
+      case '*':
+      case '?':
+      case '{':
+      case '}':
         return c;
       default:
         FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: unsupported escape sequence");
@@ -20460,6 +20539,7 @@ template <typename CharT>
 } // namespace frozenchars::json::detail
 // ---- end frozenchars/json/detail/crush_detail.hpp ----
 
+#include <array>
 #include <utility>
 
 namespace frozenchars::json {
@@ -20467,28 +20547,36 @@ namespace frozenchars::json {
 namespace detail {
 
 /**
- * @brief crush 後の出力に必要なバッファ長をコンパイル時に算出する
+ * @brief JSON 文字列を JSON-Crush 形式の UTF-8 文字列へ変換する
  *
  * @tparam Input 入力の FrozenString
- * @return size_t 終端 '\0' を含む必要バッファ長
- * @note 実際の crush と同じ手順（UTF-16変換→swap→js_crush→デリミタ付加）を実行して
- * 結果長を求める。crush() の戻り値型 FrozenString<N> の N を決定するために使う。
+ * @return std::string 圧縮結果
  */
 template <FrozenString Input>
-[[nodiscard]] consteval auto crushed_size() -> size_t {
+[[nodiscard]] consteval auto crush_to_string() -> std::string {
   static_assert(frozenchars::detail::is_valid_utf8_string(Input.sv()), "frozenchars: json::crush: invalid UTF-8");
   auto const input_sv = Input.sv();
+
+  // UTF-16 に変換し、内部で使うデリミタが入力に含まれていれば除去
   auto u16 = *frozenchars::json::detail::utf8_to_utf16(input_sv);
   {
     std::u16string filtered;
     filtered.reserve(u16.size());
-    for (auto c : u16) if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) filtered.push_back(c);
+    for (auto c : u16) {
+      if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) {
+        filtered.push_back(c);
+      }
+    }
     u16 = std::move(filtered);
   }
 
+  // JSON 構造文字を短い記号へ swap
   auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(u16, true);
+
+  // 繰り返し部分文字列を置換文字へ圧縮
   auto const result = frozenchars::json::detail::js_crush_utf16<char16_t>(swapped);
 
+  // 圧縮本体に分割文字列（辞書）をデリミタ区切りで連結し、末尾に終端記号 '_' を付加
   auto output_u16 = result.crushed;
   if (!result.split.empty()) {
     output_u16.push_back(frozenchars::json::detail::JSON_CRUSH_DELIMITER);
@@ -20496,8 +20584,43 @@ template <FrozenString Input>
   }
   output_u16.push_back(u'_');
 
-  auto const output_u8 = *frozenchars::json::detail::utf16_to_utf8(output_u16);
-  return output_u8.size() + 1;
+  return *frozenchars::json::detail::utf16_to_utf8(output_u16);
+}
+
+/**
+ * @brief crush の出力を保持する固定長バッファ（コンパイル時評価のキャッシュ用）
+ *
+ * @tparam Input 入力の FrozenString
+ * @note json_crush_swap は入力を最大 2 倍の UTF-16 単位に膨張させ、1 単位は
+ *       UTF-8 で最大 3 バイトになる。js_crush_utf16 は全体長を減少させるため、
+ *       末尾の区切り・分割文字列・終端記号の余裕 (最大 3 * 224 バイト) を含めて
+ *       `6 * length + 704` を上界とする。
+ */
+template <FrozenString Input>
+struct crush_buffer {
+  static constexpr size_t MAX_LENGTH = Input.length * 6 + 704;
+  std::array<char, MAX_LENGTH> data{};
+  size_t length = 0;
+};
+
+/**
+ * @brief JSON 文字列を 1 回だけ crush して固定長バッファへ格納する
+ *
+ * @tparam Input 入力の FrozenString
+ * @return crush_buffer<Input> 圧縮結果と長さ
+ */
+template <FrozenString Input>
+[[nodiscard]] consteval auto crush_to_buffer() -> crush_buffer<Input> {
+  auto const s = crush_to_string<Input>();
+  crush_buffer<Input> out{};
+  if (s.size() >= out.data.size()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush: output exceeds internal buffer");
+  }
+  out.length = s.size();
+  for (size_t i = 0; i < s.size(); ++i) {
+    out.data[i] = s[i];
+  }
+  return out;
 }
 
 /**
@@ -20508,7 +20631,7 @@ template <FrozenString Input>
  */
 [[nodiscard]] consteval auto uncrush_to_string(std::string_view const input) -> std::string {
   if (input.empty() || input.back() != '_') {
-    std::unreachable();
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: crushed input must end with '_'");
   }
   auto const body_utf8 = input.substr(0, input.size() - 1);
   auto u16 = *frozenchars::json::detail::utf8_to_utf16(body_utf8);
@@ -20529,7 +20652,7 @@ template <FrozenString Input>
   for (auto const rc : split) {
     auto const p = data.rfind(rc);
     if (p == std::u16string::npos) {
-      std::unreachable();
+      FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: invalid crushed input (replacement not found)");
     }
     auto const original = data.substr(p + 1);
     data.resize(p);
@@ -20563,49 +20686,21 @@ template <FrozenString Input>
  * @brief JSON 文字列をコンパイル時に JSON-Crush 圧縮する
  *
  * @tparam Input 圧縮対象の JSON 文字列（FrozenString、非空）
- * @return FrozenString<N> 圧縮結果（N は crushed_size で自動決定）
+ * @return FrozenString<N> 圧縮結果（N は出力長から自動決定）
  * @details UTF-16 へ変換し、区切り用デリミタを除去したうえで構造文字の swap と
  * js_crush を適用する。分割文字列があればデリミタで連結し、末尾に '_' を付けて
  * UTF-8 に戻す。
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto crush() -> FrozenString<detail::crushed_size<Input>()> {
-  constexpr auto N = detail::crushed_size<Input>();
-  auto const input_sv = Input.sv();
-
-  // UTF-16 に変換し、内部で使うデリミタが入力に含まれていれば除去
-  auto u16 = *frozenchars::json::detail::utf8_to_utf16(input_sv);
-  {
-    std::u16string filtered;
-    filtered.reserve(u16.size());
-    for (auto c : u16) if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) filtered.push_back(c);
-    u16 = std::move(filtered);
+[[nodiscard]] consteval auto crush() {
+  constexpr auto raw = detail::crush_to_buffer<Input>();
+  auto res = FrozenString<raw.length + 1>{};
+  for (size_t i = 0; i < raw.length; ++i) {
+    res.buffer[i] = raw.data[i];
   }
-
-  // JSON 構造文字を短い記号へ swap
-  auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(u16, true);
-
-  // 繰り返し部分文字列を置換文字へ圧縮
-  auto const result = frozenchars::json::detail::js_crush_utf16<char16_t>(swapped);
-
-  // 圧縮本体に分割文字列（辞書）をデリミタ区切りで連結し、末尾に終端記号 '_' を付加
-  auto output_u16 = result.crushed;
-  if (!result.split.empty()) {
-    output_u16.push_back(frozenchars::json::detail::JSON_CRUSH_DELIMITER);
-    output_u16.append(result.split);
-  }
-  output_u16.push_back(u'_');
-
-  auto const output_u8 = *frozenchars::json::detail::utf16_to_utf8(output_u16);
-
-  // FrozenString バッファへコピーして終端を付ける
-  auto res = FrozenString<N>{};
-  for (size_t i = 0; i < output_u8.size() && i < N - 1; ++i) {
-    res.buffer[i] = output_u8[i];
-  }
-  res.buffer[output_u8.size()] = '\0';
-  res.length = output_u8.size();
+  res.buffer[raw.length] = '\0';
+  res.length = raw.length;
   return res;
 }
 
@@ -20618,11 +20713,13 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto uncrush() -> FrozenString<detail::uncrushed_size<Input>()> {
+[[nodiscard]] consteval auto uncrush() {
+  // 辞書の連鎖展開で出力長が入力長に対して指数関数的に膨張し得るため固定上限バッファを使わず、
+  // サイズ算出と本体で 2 回評価する（crush は固定長バッファで 1 回評価）。
   constexpr auto N = detail::uncrushed_size<Input>();
   auto const result = detail::uncrush_to_string(Input.sv());
   auto res = FrozenString<N>{};
-  for (size_t i = 0; i < result.size() && i < N - 1; ++i) {
+  for (size_t i = 0; i < result.size(); ++i) {
     res.buffer[i] = result[i];
   }
   res.buffer[result.size()] = '\0';
