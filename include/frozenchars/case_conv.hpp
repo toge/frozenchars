@@ -2,8 +2,9 @@
 
 #include <cstddef>
 
-#include "string.hpp"
 #include "detail/string_utils.hpp"
+#include "string.hpp"
+#include "string_ops.hpp"
 
 namespace frozenchars {
 
