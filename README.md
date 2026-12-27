@@ -128,6 +128,8 @@
   - [ビルド時タイムスタンプ](#ビルド時タイムスタンプ)
   - [dump（コンパイラ診断への出力）](#dumpコンパイラ診断への出力)
 - [ベンチマーク](#ベンチマーク)
+  - [ハッシュ高速化の計測結果](#ハッシュ高速化の計測結果)
+  - [ARM CRC32 経路の確認方法](#arm-crc32-経路の確認方法)
 - [インストール / パッケージ生成](#インストール-パッケージ生成)
   - [ビルド済み環境に組み込む](#ビルド済み環境に組み込む)
   - [インストール](#インストール)
@@ -2530,6 +2532,45 @@ cmake --build build --target bench_frozen_map bench_frozen_set bench_frozen_trie
 ./build/test/bench_frozen_map
 ./build/test/bench_frozen_map 1000000  # minEpochIterations を指定
 ```
+
+### ハッシュ高速化の計測結果
+
+`detail::hash_impl` の 64bit 一括ロード・末尾チャンク処理と `lookup_index::key_equals` の簡素化による計測値です（Ubuntu 24.04 x86_64、GCC 14.2.0、`-O3 -march=native -DNDEBUG`）。数値は環境依存の参考値です。
+
+| ベンチマーク | 変更前 | 変更後 | 改善 |
+|---|---:|---:|---:|
+| 長キー（20〜30文字）のハッシュ計算 | 約 11.9 ns/op | 約 4.8 ns/op | 約 2.5 倍 |
+| HTTP ヘッダ（4〜13文字）のハッシュ計算 | 約 7.9 ns/op | 約 5.3 ns/op | 約 1.5 倍 |
+| `frozen_map::at()` 同長キー（21文字 × 10キー） | 21.28 ns/op | 15.54 ns/op | 26.9% 高速化 |
+| `bench_map_comparison` P1 短キー(3) find | 2.81 ns/iter | 2.05 ns/iter | 27% 高速化 |
+| `bench_map_comparison` P2 HTTP(5) find | 2.35 ns/iter | 2.00 ns/iter | 15% 高速化 |
+| `bench_map_comparison` P6 同長(10) find | 4.96 ns/iter | 4.06 ns/iter | 18% 高速化 |
+
+コンパイル時評価（`constexpr` のソフトウェア CRC32C 実装）のハッシュ値は変更していません。計測は `bench_map_comparison` と同じ手順で再現できます。
+
+### ARM CRC32 経路の確認方法
+
+`detail::hash_impl` はビルド時のマクロで経路を切り替えます。
+
+- x86_64 かつ `__SSE4_2__` 定義時: SSE4.2 の `crc32` 命令
+- AArch64 かつ `__ARM_FEATURE_CRC32` 定義時: ARM CRC32 拡張命令
+- 上記以外（MSVC x64 を含む）: ソフトウェア CRC32C
+
+ARM CRC32 経路の実行確認は、CRC32 拡張対応の ARM64 実機で次のように行います。
+
+```bash
+# CRC32 拡張向けにビルドし、コンパイラが __ARM_FEATURE_CRC32 を定義することを確認
+c++ -march=armv8-a+crc -dM -E -x c++ /dev/null | grep __ARM_FEATURE_CRC32
+cmake -B build -S . -DCMAKE_CXX_FLAGS="-march=native" \
+  -DCMAKE_TOOLCHAIN_FILE=$HOME/vm/vcpkg/scripts/buildsystems/vcpkg.cmake
+cmake --build build --target all_test bench_map_comparison
+
+# ハードウェア経路の hash_impl が constexpr ソフトウェア実装と一致することの確認
+./build/test/all_test "frozen_map runtime hash_impl matches constexpr hash_impl for every chunk boundary"
+./build/test/bench_map_comparison
+```
+
+CI の macOS ランナーでは、コンパイラが `__ARM_FEATURE_CRC32` を定義する構成であれば同じテストが ARM 経路を実行します。マクロが未定義の環境ではソフトウェア経路にフォールバックするため、実機での有効化は必ず上記マクロで確認してください。
 
 ## インストール / パッケージ生成
 
