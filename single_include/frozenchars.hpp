@@ -18207,8 +18207,8 @@ template <FrozenString S>
     auto constexpr format_ok = S.buffer[4] == '-' && S.buffer[7] == '-' && S.buffer[10] == 'T' && S.buffer[13] == ':' && S.buffer[16] == ':';
     static_assert(format_ok, "chrono: invalid ISO 8601 datetime format, expected YYYY-MM-DDTHH:MM:SS");
     if constexpr (format_ok) {
-      auto constexpr digits_ok = detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2) &&
-                                 detail::is_digits(S.data() + 11, 2) && detail::is_digits(S.data() + 14, 2) && detail::is_digits(S.data() + 17, 2);
+      auto constexpr digits_ok = detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2) && detail::is_digits(S.data() + 11, 2) &&
+                                 detail::is_digits(S.data() + 14, 2) && detail::is_digits(S.data() + 17, 2);
       static_assert(digits_ok, "chrono: datetime digits must be decimal, expected YYYY-MM-DDTHH:MM:SS");
       if constexpr (digits_ok) {
         auto constexpr h = detail::decode_two_digits(S.buffer[11], S.buffer[12]);
