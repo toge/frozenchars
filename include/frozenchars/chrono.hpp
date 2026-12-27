@@ -80,15 +80,12 @@ template <FrozenString S>
   using namespace std::chrono;
   static_assert(S.length == 19 || S.length == 20 || S.length == 25, "chrono: invalid ISO 8601 datetime format, expected YYYY-MM-DDTHH:MM:SS");
   if constexpr (S.length == 19 || S.length == 20 || S.length == 25) {
-    static_assert(S.buffer[4] == '-' && S.buffer[7] == '-' && S.buffer[10] == 'T' && S.buffer[13] == ':' && S.buffer[16] == ':',
-                  "chrono: invalid ISO 8601 datetime format, expected YYYY-MM-DDTHH:MM:SS");
     auto constexpr format_ok = S.buffer[4] == '-' && S.buffer[7] == '-' && S.buffer[10] == 'T' && S.buffer[13] == ':' && S.buffer[16] == ':';
+    static_assert(format_ok, "chrono: invalid ISO 8601 datetime format, expected YYYY-MM-DDTHH:MM:SS");
     if constexpr (format_ok) {
-      static_assert(detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2) && detail::is_digits(S.data() + 11, 2) &&
-                        detail::is_digits(S.data() + 14, 2) && detail::is_digits(S.data() + 17, 2),
-                    "chrono: datetime digits must be decimal, expected YYYY-MM-DDTHH:MM:SS");
-      auto constexpr digits_ok = detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2) && detail::is_digits(S.data() + 11, 2) &&
-                                 detail::is_digits(S.data() + 14, 2) && detail::is_digits(S.data() + 17, 2);
+      auto constexpr digits_ok = detail::is_digits(S.data(), 4) && detail::is_digits(S.data() + 5, 2) && detail::is_digits(S.data() + 8, 2) &&
+                                 detail::is_digits(S.data() + 11, 2) && detail::is_digits(S.data() + 14, 2) && detail::is_digits(S.data() + 17, 2);
+      static_assert(digits_ok, "chrono: datetime digits must be decimal, expected YYYY-MM-DDTHH:MM:SS");
       if constexpr (digits_ok) {
         auto constexpr h = detail::decode_two_digits(S.buffer[11], S.buffer[12]);
         auto constexpr mi = detail::decode_two_digits(S.buffer[14], S.buffer[15]);
@@ -105,11 +102,9 @@ template <FrozenString S>
                 return sys_days{date} + time;
               }
             } else if constexpr (S.length == 25) {
-              static_assert(S.buffer[19] == '+' || S.buffer[19] == '-', "chrono: invalid timezone offset format");
-              static_assert(S.buffer[22] == ':', "chrono: invalid timezone offset format");
               auto constexpr offset_digits_ok = detail::is_digits(S.data() + 20, 2) && detail::is_digits(S.data() + 23, 2);
-              static_assert(offset_digits_ok, "chrono: invalid timezone offset format");
               auto constexpr tz_format_ok = (S.buffer[19] == '+' || S.buffer[19] == '-') && S.buffer[22] == ':' && offset_digits_ok;
+              static_assert(tz_format_ok, "chrono: invalid timezone offset format");
               if constexpr (tz_format_ok) {
                 auto constexpr oh = detail::decode_two_digits(S.buffer[20], S.buffer[21]);
                 auto constexpr om = detail::decode_two_digits(S.buffer[23], S.buffer[24]);
