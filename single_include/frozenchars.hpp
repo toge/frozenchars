@@ -488,6 +488,7 @@ template <size_t N, PipeAdaptor Adaptor>
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <ostream>
 #include <span>
 #include <string_view>
@@ -764,11 +765,22 @@ template <size_t N>
 }
 
 } // namespace frozenchars
+
+namespace std {
+
+/**
+ * @brief FrozenString の std::hash 特殊化
+ *
+ * std::unordered_map 等の連想コンテナのキーとして使用可能にする。
+ */
+template <std::size_t N>
+struct hash<frozenchars::FrozenString<N>> {
+  [[nodiscard]] auto operator()(frozenchars::FrozenString<N> const& s) const noexcept -> std::size_t { return hash<std::string_view>{}(s.sv()); }
+};
+
+} // namespace std
 // ---- end frozenchars/string.hpp ----
 // ---- begin frozenchars/literals.hpp ----
-
-#include <cstddef>
-#include <functional>
 
 
 namespace frozenchars::literals {
@@ -781,34 +793,10 @@ namespace frozenchars::literals {
  */
 template <FrozenString FS>
 [[nodiscard]] auto consteval operator""_fs() noexcept {
-  auto res = FrozenString<FS.sv().size() + 1>{};
-  auto const s = FS.sv();
-  for (auto i = 0uz; i < s.size(); ++i) {
-    res.buffer[i] = s[i];
-  }
-  res.buffer[s.size()] = '\0';
-  res.length = s.size();
-  return res;
+  return FS;
 }
 
 } // namespace frozenchars::literals
-
-namespace std {
-
-/**
- * @brief FrozenString の std::hash 特殊化
- *
- * std::unordered_map 等の連想コンテナのキーとして使用可能にする。
- * literals.hpp を include することで利用可能になる。
- */
-template <std::size_t N>
-struct hash<frozenchars::FrozenString<N>> {
-  [[nodiscard]] auto operator()(frozenchars::FrozenString<N> const& s) const noexcept -> std::size_t {
-    return hash<std::string_view>{}(s.sv());
-  }
-};
-
-} // namespace std
 // ---- end frozenchars/literals.hpp ----
 // ---- begin frozenchars/hash.hpp ----
 

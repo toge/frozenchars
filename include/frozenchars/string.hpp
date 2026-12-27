@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <ostream>
 #include <span>
 #include <string_view>
@@ -282,3 +283,17 @@ template <size_t N>
 }
 
 } // namespace frozenchars
+
+namespace std {
+
+/**
+ * @brief FrozenString の std::hash 特殊化
+ *
+ * std::unordered_map 等の連想コンテナのキーとして使用可能にする。
+ */
+template <std::size_t N>
+struct hash<frozenchars::FrozenString<N>> {
+  [[nodiscard]] auto operator()(frozenchars::FrozenString<N> const& s) const noexcept -> std::size_t { return hash<std::string_view>{}(s.sv()); }
+};
+
+} // namespace std
