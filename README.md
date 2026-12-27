@@ -2364,7 +2364,7 @@ using namespace std::chrono;
 |------|--------|--------|
 | `parse_iso_date<S>()` | `"2026-07-04"_fs` | `year_month_day` |
 | `parse_iso_datetime<S>()` | `"2026-07-04T14:30:00Z"_fs` | `sys_seconds` |
-| `parse_date_macro<S>()` | `"Jul  4 2026"_fs`（`__DATE__` 形式） | `year_month_day` |
+| `parse_date_macro<S>()` | `"Jul  4 2026"_fs`（`__DATE__` 形式、年は 1970〜9999） | `year_month_day` |
 | `compilation_timestamp()` | 自動（`__DATE__` + `__TIME__`） | `sys_seconds` |
 
 ```cpp
