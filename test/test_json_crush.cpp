@@ -84,6 +84,12 @@ TEST_CASE("uncrush roundtrip", "[json][crush]") {
                frozenchars::json::crush<R"({"a":"😀","b":"😀"})"_fs>()>().sv() == R"({"a":"😀","b":"😀"})");
 }
 
+TEST_CASE("crush handles swap expansion input", "[json][crush]") {
+  constexpr auto input = R"(!~!~!~!~!~!~!~!~!~!~)"_fs;
+  constexpr auto crushed = frozenchars::json::crush<input>();
+  STATIC_CHECK(frozenchars::json::uncrush<crushed>().sv() == input.sv());
+}
+
 TEST_CASE("json detail utf conversion reports errors via expected", "[json][crush]") {
   auto const bad = frozenchars::json::detail::utf8_to_utf16("\xff\xff");
   REQUIRE_FALSE(bad.has_value());

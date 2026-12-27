@@ -97,14 +97,12 @@ concept ParseNumberTarget =
  *
  */
 struct Hex {
-  long long value;  ///< 文字列化対象の整数値
+  long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
    * @param v 文字列化する整数値
    */
-  constexpr Hex(Integral auto v)
-  : value(v)
-  {}
+  constexpr Hex(Integral auto v) : value(v) {}
 };
 
 /**
@@ -112,14 +110,12 @@ struct Hex {
  *
  */
 struct Bin {
-  long long value;  ///< 文字列化対象の整数値
+  long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
    * @param v 文字列化する整数値
    */
-  constexpr Bin(Integral auto v)
-  : value(v)
-  {}
+  constexpr Bin(Integral auto v) : value(v) {}
 };
 
 /**
@@ -127,14 +123,12 @@ struct Bin {
  *
  */
 struct Oct {
-  long long value;  ///< 文字列化対象の整数値
+  long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
    * @param v 文字列化する整数値
    */
-  constexpr Oct(Integral auto v)
-  : value(v)
-  {}
+  constexpr Oct(Integral auto v) : value(v) {}
 };
 
 /**
@@ -7348,7 +7342,8 @@ template <typename... Args>
   bool prev_ended_with_slash = false;
   for (auto i = 0uz; i < COUNT; ++i) {
     auto sv = arr[i].sv();
-    if (sv.empty()) continue;
+    if (sv.empty())
+      continue;
     if (sv[0] == '/') {
       // 先行要素を破棄する。length 以降のゴミは operator== を壊すためゼロクリアする
       res = {};
@@ -14982,7 +14977,11 @@ struct parser {
     auto const c = consume();
     switch (c) {
       case '\\': case '.': case '[': case ']':
-      case '(': case ')': case '|': case '-': case '^':
+      case '(':
+      case ')':
+      case '|':
+      case '-':
+      case '^':
         return c;
       default:
         FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: unsupported escape sequence");

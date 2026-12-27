@@ -98,14 +98,12 @@ concept ParseNumberTarget =
  *
  */
 struct Hex {
-  long long value;  ///< 文字列化対象の整数値
+  long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
    * @param v 文字列化する整数値
    */
-  constexpr Hex(Integral auto v)
-  : value(v)
-  {}
+  constexpr Hex(Integral auto v) : value(v) {}
 };
 
 /**
@@ -113,14 +111,12 @@ struct Hex {
  *
  */
 struct Bin {
-  long long value;  ///< 文字列化対象の整数値
+  long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
    * @param v 文字列化する整数値
    */
-  constexpr Bin(Integral auto v)
-  : value(v)
-  {}
+  constexpr Bin(Integral auto v) : value(v) {}
 };
 
 /**
@@ -128,14 +124,12 @@ struct Bin {
  *
  */
 struct Oct {
-  long long value;  ///< 文字列化対象の整数値
+  long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
    * @param v 文字列化する整数値
    */
-  constexpr Oct(Integral auto v)
-  : value(v)
-  {}
+  constexpr Oct(Integral auto v) : value(v) {}
 };
 
 /**
@@ -7349,7 +7343,8 @@ template <typename... Args>
   bool prev_ended_with_slash = false;
   for (auto i = 0uz; i < COUNT; ++i) {
     auto sv = arr[i].sv();
-    if (sv.empty()) continue;
+    if (sv.empty())
+      continue;
     if (sv[0] == '/') {
       // 先行要素を破棄する。length 以降のゴミは operator== を壊すためゼロクリアする
       res = {};
@@ -14983,7 +14978,11 @@ struct parser {
     auto const c = consume();
     switch (c) {
       case '\\': case '.': case '[': case ']':
-      case '(': case ')': case '|': case '-': case '^':
+      case '(':
+      case ')':
+      case '|':
+      case '-':
+      case '^':
         return c;
       default:
         FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: unsupported escape sequence");
@@ -20446,9 +20445,11 @@ template <FrozenString Input>
   {
     std::u16string filtered;
     filtered.reserve(u16.size());
-    for (auto c : u16)
-      if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER)
+    for (auto c : u16) {
+      if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) {
         filtered.push_back(c);
+      }
+    }
     u16 = std::move(filtered);
   }
 
@@ -20473,11 +20474,14 @@ template <FrozenString Input>
  * @brief crush の出力を保持する固定長バッファ（コンパイル時評価のキャッシュ用）
  *
  * @tparam Input 入力の FrozenString
- * @note JSON-Crush は入力を超えて大きくならないため、入力長に対する十分な上界を確保する。
+ * @note json_crush_swap は入力を最大 2 倍の UTF-16 単位に膨張させ、1 単位は
+ *       UTF-8 で最大 3 バイトになる。js_crush_utf16 は全体長を減少させるため、
+ *       末尾の区切り・分割文字列・終端記号の余裕 (最大 3 * 224 バイト) を含めて
+ *       `6 * length + 704` を上界とする。
  */
 template <FrozenString Input>
 struct crush_buffer {
-  static constexpr size_t MAX_LENGTH = Input.buffer.size() * 8 + 64;
+  static constexpr size_t MAX_LENGTH = Input.length * 6 + 704;
   std::array<char, MAX_LENGTH> data{};
   size_t length = 0;
 };
@@ -20593,6 +20597,8 @@ template <FrozenString Input>
 template <FrozenString Input>
   requires(Input.length > 0)
 [[nodiscard]] consteval auto uncrush() {
+  // 辞書の連鎖展開で出力長が入力長に対して指数関数的に膨張し得るため固定上限バッファを使わず、
+  // サイズ算出と本体で 2 回評価する（crush は固定長バッファで 1 回評価）。
   constexpr auto N = detail::uncrushed_size<Input>();
   auto const result = detail::uncrush_to_string(Input.sv());
   auto res = FrozenString<N>{};
