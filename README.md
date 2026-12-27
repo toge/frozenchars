@@ -349,6 +349,8 @@ frozencharsは `<string>` / `<vector>` / `<map>` 等の hosted ヘッダを必�
 
 コンパイル時パス（`parse_number` を定数評価で呼ぶ場合）の浮動小数点変換は、10進文字列を厳密な有理数として解釈して多倍長整数で最近接偶数丸めするため、有限の10進文字列については実行時パス（`std::from_chars`）と結果が一致します。`inf` / `nan` はコンパイル時・実行時とも `std::errc::invalid_argument` を返します。2進浮動小数点型（最大 128 bit 仮数部）に対応します。
 
+実行時パスの浮動小数点変換は通常 `std::from_chars` を使用しますが、`std::from_chars` のオーバーロードが無い `long double` など（libc++ の `long double` 等）や `<charconv>` が無い環境では、実行時にも上記と同じ多倍長整数による厳密変換を実行します。正確な丸めを優先したため、このフォールバック経路は `float` / `double` の `std::from_chars` パスと比べて計算コストが高く、固定長バッファの確保により一時的なスタック使用量も大きくなります（環境や型により数十〜100 KB 程度）。性能が重要な実行時変換では、利用可能な環境で `double` や `std::from_chars` 対応型を選ぶことを検討してください。
+
 `frozen_map` / `frozen_set` / `frozen_trie_map` など `<string>` / `<vector>` を使うコンテナ系は、`wasm32-wasip1` + `wasi-sdk` ではそのままビルドできます。
 CI の `linux-wasi-minimal` ジョブ（`.github/workflows/ci.yml`）は `wasi-sdk` の `wasm32-wasip1` で wasm 生成を、`smoke_no_exceptions` テストは hosted で `-fno-exceptions` ビルドを検証しています。
 
