@@ -924,7 +924,8 @@ private:
     using value_arg = detail::forward_like_t<Self, mapped_type>;
     if constexpr (detail::frozen_map_array_result<Result, size(), value_arg>) return to_array_result<Result>(std::forward<Self>(self), std::make_index_sequence<size()>{});
     else if constexpr (detail::frozen_map_associative_result<Result, value_arg>) return to_associative_result<Result>(std::forward<Self>(self));
-    else static_assert(detail::always_false_v<Result>, "frozen_map::to<Result>() supports std::map, std::unordered_map, and std::array<pair-like, size()> results only");
+    else
+      static_assert(detail::always_false_v<Result>, "frozen_map::to<Result>() supports associative containers (key_type, mapped_type, emplace) and std::array<pair-like, size()> results only");
   }
   std::array<T, size()> values_{};  // キー順に対応する値の格納（インデックスは lookup_index と一致）
 };
@@ -944,9 +945,10 @@ template <typename T, FrozenString... Keys, typename... Entries>
            (std::convertible_to<decltype(detail::pair_like_get<1>(std::declval<Entries>())), T> && ...))
 constexpr auto make_frozen_map(Entries&&... entries) -> frozen_map<T, Keys...> {
   static_assert(sizeof...(Keys) == sizeof...(Entries), "make_frozen_map requires exactly one entry per key");
-  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{
-    frozen_map_entry<T>{detail::pair_like_get<0>(std::forward<Entries>(entries)), detail::pair_like_get<1>(std::forward<Entries>(entries))}...
+  auto const make_entry = [&]<typename Entry>(Entry&& entry) -> frozen_map_entry<T> {
+    return frozen_map_entry<T>{detail::pair_like_get<0>(entry), static_cast<T>(detail::pair_like_get<1>(std::forward<Entry>(entry)))};
   };
+  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{make_entry(std::forward<Entries>(entries))...};
   return frozen_map<T, Keys...>{std::move(arr)};
 }
 
