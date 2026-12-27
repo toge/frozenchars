@@ -7038,6 +7038,23 @@ template <size_t N, size_t M>
 
 #include <array>
 #include <cstddef>
+#include <type_traits>
+
+namespace frozenchars::detail {
+
+/**
+ * @brief freeze の結果が FrozenString<N> のときのバッファ長 N を取得する型特性
+ */
+template <typename T>
+struct frozen_string_buffer_size;
+
+template <size_t N>
+struct frozen_string_buffer_size<FrozenString<N>> : std::integral_constant<size_t, N> {};
+
+template <typename T>
+inline constexpr size_t frozen_string_buffer_size_v = frozen_string_buffer_size<std::remove_cvref_t<T>>::value;
+
+} // namespace frozenchars::detail
 
 namespace frozenchars::path {
 
@@ -7099,6 +7116,7 @@ template <size_t N>
  * @brief パス文字列からベース名（末尾要素）を切り出す
  *
  * 最後の '/' 以降の部分を返す。'/' がない場合は全体を返す。
+ * 末尾の連続 '/' は無視し、'/' のみのパスは "/" を返す（dirname と整合）。
  *
  * @tparam N パス文字列の長さ (終端文字'\0'を含む)
  * @param path_str 対象パス
@@ -7106,17 +7124,30 @@ template <size_t N>
  */
 template <size_t N>
 [[nodiscard]] auto consteval basename(FrozenString<N> const& path_str) noexcept -> FrozenString<N> {
-  auto const slash_pos = detail::rfind_substring(path_str, FrozenString{"/"});
-  // '/' が見つからない場合は全体を返す
-  if (slash_pos == std::string_view::npos) {
-    return path_str;
+  auto end = path_str.length;
+  while (end > 1 && path_str.buffer[end - 1] == '/') {
+    --end;
+  }
+  if (end == 1 && path_str.buffer[0] == '/') {
+    auto res = FrozenString<N>{};
+    res.buffer[0] = '/';
+    res.buffer[1] = '\0';
+    res.length = 1;
+    return res;
+  }
+  auto slash_pos = std::string_view::npos;
+  for (auto i = end; i-- > 0;) {
+    if (path_str.buffer[i] == '/') {
+      slash_pos = i;
+      break;
+    }
   }
 
-  // 最後の '/' 以降の部分を返す。
-  auto const start = slash_pos + 1;
+  // '/' が見つからない場合は末尾 '/' を除いた全体を返す
+  auto const start = slash_pos == std::string_view::npos ? 0uz : slash_pos + 1;
   auto res = FrozenString<N>{};
   auto offset = 0uz;
-  for (auto i = start; i < path_str.length; ++i) {
+  for (auto i = start; i < end; ++i) {
     res.buffer[offset++] = path_str.buffer[i];
   }
   res.buffer[offset] = '\0';
@@ -7328,7 +7359,7 @@ template <size_t N>
 /**
  * @brief 複数のパス要素を '/' で結合する
  *
- * 要素間の連続 '/' は 1 個に正規化する。可変長引数。
+ * 要素間・要素内の連続 '/' は 1 個に正規化する。可変長引数。
  * 先頭要素が絶対パス（'/' で始まる）の場合、先行要素のディレクトリ部は無視される。
  *
  * @tparam Args パス要素の型
@@ -7338,32 +7369,34 @@ template <size_t N>
 template <typename... Args>
 [[nodiscard]] auto consteval join(Args const&... parts) noexcept {
   constexpr auto COUNT = sizeof...(Args);
-  auto const arr = std::array<FrozenString<2048>, COUNT>{freeze(parts)...};
-
-  // 最大サイズ = 各要素の2048 + 区切り文字 + 終端
-  constexpr auto MAX_TOTAL = 2048uz * COUNT + COUNT + 1;
+  // 各要素の freeze 結果のバッファ長の総和が、区切り・終端込みの最大長になる
+  constexpr auto MAX_TOTAL = COUNT == 0 ? 1uz : (0uz + ... + detail::frozen_string_buffer_size_v<decltype(freeze(parts))>);
   auto res = FrozenString<MAX_TOTAL>{};
   auto offset = 0uz;
   bool first = true;
-  bool prev_ended_with_slash = false;
-  for (auto i = 0uz; i < COUNT; ++i) {
-    auto sv = arr[i].sv();
-    if (sv.empty()) continue;
+  auto append = [&](auto const& part) {
+    auto const sv = part.sv();
+    if (sv.empty())
+      return;
     if (sv[0] == '/') {
       // 先行要素を破棄する。length 以降のゴミは operator== を壊すためゼロクリアする
       res = {};
       offset = 0;
       first = true;
-      prev_ended_with_slash = false;
     }
-    if (!first && !prev_ended_with_slash && sv[0] != '/') {
+    if (!first && res.buffer[offset - 1] != '/') {
       res.buffer[offset++] = '/';
     }
-    for (auto c : sv) {
+    for (auto const c : sv) {
+      // 要素間・要素内を問わず連続 '/' は 1 個に正規化する
+      if (c == '/' && offset > 0 && res.buffer[offset - 1] == '/')
+        continue;
       res.buffer[offset++] = c;
     }
-    prev_ended_with_slash = (sv.back() == '/');
     first = false;
+  };
+  if constexpr (COUNT > 0) {
+    (..., append(freeze(parts)));
   }
   res.buffer[offset] = '\0';
   res.length = offset;
