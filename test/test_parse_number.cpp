@@ -78,6 +78,30 @@ static_assert(*parse_number<long double>("1.5"_fs) == 1.5L);
 static_assert(*parse_number<double>("3.14159265358979323846"_fs) == 3.14159265358979323846);
 static_assert(*parse_number<double>("0.1234567890123456789"_fs) == 0.1234567890123456789);
 static_assert(*parse_number<double>("0.0001234567890123456789"_fs) == 0.0001234567890123456789);
+// 保持上限付近まで有効桁がある値でも big_uint の容量内で正しく変換できる
+static_assert([] {
+  constexpr auto long_hi = "1."_fs + repeat_char<1139, '9'>() + "e307"_fs;
+  constexpr auto v = parse_number<double>(long_hi);
+  return v.has_value() && *v == 2e307;
+}());
+static_assert([] {
+  constexpr auto long_lo = "1."_fs + repeat_char<1139, '9'>() + "e-307"_fs;
+  constexpr auto v = parse_number<double>(long_lo);
+  return v.has_value() && *v == 2e-307;
+}());
+static_assert(parse_number<double>("1."_fs + repeat_char<1139, '9'>() + "e-324"_fs).error() == std::errc::result_out_of_range);
+// big_uint の容量境界ちょうどまで使えること
+static_assert([] {
+  detail::big_uint<2> value{};
+  value.set_u64(UINT64_MAX);
+  return value.size == 2 && value.bit_length() == 64;
+}());
+static_assert([] {
+  detail::big_uint<2> value{};
+  value.set_u64(1);
+  value.shl_bits(63);
+  return value.size == 2 && value.bit_length() == 64;
+}());
 
 TEST_CASE("parse_number handles integer boundaries", "[parse_number]") {
   auto constexpr int_max = "2147483647"_fs;
