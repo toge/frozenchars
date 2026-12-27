@@ -1,5 +1,6 @@
 #include "catch2/catch_all.hpp"
 
+#include <concepts>
 #include <span>
 #include <type_traits>
 #include <unordered_map>
@@ -50,6 +51,18 @@ TEST_CASE("FrozenString range-based for") {
     collected2 += *it;
   }
   REQUIRE(collected2 == "hello");
+}
+
+TEST_CASE("FrozenString conversion constructor constraints") {
+  static_assert(std::is_convertible_v<FrozenString<3>, FrozenString<5>>);
+  static_assert(std::constructible_from<FrozenString<5>, FrozenString<3>>);
+  static_assert(!std::is_convertible_v<FrozenString<5>, FrozenString<3>>);
+  static_assert(!std::constructible_from<FrozenString<3>, FrozenString<5>>);
+  static_assert(std::is_convertible_v<FrozenString<4>, FrozenString<4>>);
+  constexpr auto small = "ab"_fs;
+  constexpr FrozenString<5> large{small};
+  static_assert(large.sv() == "ab");
+  REQUIRE(large.sv() == "ab");
 }
 
 TEST_CASE("FrozenString comparison operators") {

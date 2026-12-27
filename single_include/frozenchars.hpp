@@ -97,14 +97,14 @@ concept ParseNumberTarget =
  *
  */
 struct Hex {
-  long long value;  ///< 文字列化対象の整数値
+  unsigned long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
-   * @param v 文字列化する整数値
+   * @param v 文字列化する整数値（bool は不可）
    */
-  constexpr Hex(Integral auto v)
-  : value(v)
-  {}
+  template <Integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+  constexpr Hex(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
 };
 
 /**
@@ -112,14 +112,14 @@ struct Hex {
  *
  */
 struct Bin {
-  long long value;  ///< 文字列化対象の整数値
+  unsigned long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
-   * @param v 文字列化する整数値
+   * @param v 文字列化する整数値（bool は不可）
    */
-  constexpr Bin(Integral auto v)
-  : value(v)
-  {}
+  template <Integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+  constexpr Bin(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
 };
 
 /**
@@ -127,14 +127,14 @@ struct Bin {
  *
  */
 struct Oct {
-  long long value;  ///< 文字列化対象の整数値
+  unsigned long long value; ///< 文字列化対象の整数値
   /**
    * @brief 整数値からタグを構築する
-   * @param v 文字列化する整数値
+   * @param v 文字列化する整数値（bool は不可）
    */
-  constexpr Oct(Integral auto v)
-  : value(v)
-  {}
+  template <Integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+  constexpr Oct(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
 };
 
 /**
@@ -488,6 +488,7 @@ template <size_t N, PipeAdaptor Adaptor>
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <ostream>
 #include <span>
 #include <string_view>
@@ -530,8 +531,8 @@ struct FrozenString {
    * @brief 他の FrozenString からのコンストラクタ
    */
   template <size_t M>
+    requires(M <= N)
   constexpr FrozenString(FrozenString<M> const& other) noexcept {
-    static_assert(M <= N, "FrozenString size mismatch");
     for (size_t i = 0; i < other.length; ++i) {
       buffer[i] = other.buffer[i];
     }
@@ -764,11 +765,22 @@ template <size_t N>
 }
 
 } // namespace frozenchars
+
+namespace std {
+
+/**
+ * @brief FrozenString の std::hash 特殊化
+ *
+ * std::unordered_map 等の連想コンテナのキーとして使用可能にする。
+ */
+template <std::size_t N>
+struct hash<frozenchars::FrozenString<N>> {
+  [[nodiscard]] auto operator()(frozenchars::FrozenString<N> const& s) const noexcept -> std::size_t { return hash<std::string_view>{}(s.sv()); }
+};
+
+} // namespace std
 // ---- end frozenchars/string.hpp ----
 // ---- begin frozenchars/literals.hpp ----
-
-#include <cstddef>
-#include <functional>
 
 
 namespace frozenchars::literals {
@@ -781,40 +793,18 @@ namespace frozenchars::literals {
  */
 template <FrozenString FS>
 [[nodiscard]] auto consteval operator""_fs() noexcept {
-  auto res = FrozenString<FS.sv().size() + 1>{};
-  auto const s = FS.sv();
-  for (auto i = 0uz; i < s.size(); ++i) {
-    res.buffer[i] = s[i];
-  }
-  res.buffer[s.size()] = '\0';
-  res.length = s.size();
-  return res;
+  return FS;
 }
 
 } // namespace frozenchars::literals
-
-namespace std {
-
-/**
- * @brief FrozenString の std::hash 特殊化
- *
- * std::unordered_map 等の連想コンテナのキーとして使用可能にする。
- * literals.hpp を include することで利用可能になる。
- */
-template <std::size_t N>
-struct hash<frozenchars::FrozenString<N>> {
-  [[nodiscard]] auto operator()(frozenchars::FrozenString<N> const& s) const noexcept -> std::size_t {
-    return hash<std::string_view>{}(s.sv());
-  }
-};
-
-} // namespace std
 // ---- end frozenchars/literals.hpp ----
 // ---- begin frozenchars/hash.hpp ----
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 
 
 namespace frozenchars {
@@ -849,6 +839,13 @@ struct fnv1a_params<64> {
 template <typename SizeT>
 struct fnv1a_constants : fnv1a_params<sizeof(SizeT) * 8> {};
 
+/**
+ * @brief fnv1a の SizeT に指定できる型（cv 修飾のない 32bit / 64bit 符号なし整数。bool・文字型を除く）
+ */
+template <typename SizeT>
+concept fnv1a_size_type = std::unsigned_integral<SizeT> && std::same_as<SizeT, std::remove_cv_t<SizeT>> && !std::same_as<SizeT, bool> && !std::same_as<SizeT, char32_t> &&
+                          !std::same_as<SizeT, wchar_t> && (sizeof(SizeT) == 4 || sizeof(SizeT) == 8);
+
 } // namespace detail
 
 /**
@@ -862,6 +859,7 @@ struct fnv1a_constants : fnv1a_params<sizeof(SizeT) * 8> {};
  * @return SizeT ハッシュ値
  */
 template <typename SizeT = std::size_t>
+  requires detail::fnv1a_size_type<SizeT>
 [[nodiscard]] constexpr auto fnv1a(std::string_view const str) noexcept -> SizeT {
   using constants = detail::fnv1a_constants<SizeT>;
 
@@ -877,13 +875,15 @@ template <typename SizeT = std::size_t>
 /**
  * @brief FrozenString の FNV-1a ハッシュを計算する
  *
+ * @tparam SizeT ハッシュ値の型（既定: std::size_t。std::uint32_t で 32bit 版になる）
  * @tparam N 文字列の長さ (終端文字'\0'を含む)
  * @param str 対象文字列
- * @return std::size_t ハッシュ値
+ * @return SizeT ハッシュ値
  */
-template <size_t N>
-[[nodiscard]] constexpr auto fnv1a(FrozenString<N> const& str) noexcept -> std::size_t {
-  return fnv1a(str.sv());
+template <typename SizeT = std::size_t, std::size_t N>
+  requires detail::fnv1a_size_type<SizeT>
+[[nodiscard]] constexpr auto fnv1a(FrozenString<N> const& str) noexcept -> SizeT {
+  return fnv1a<SizeT>(str.sv());
 }
 
 /**
@@ -7038,6 +7038,23 @@ template <size_t N, size_t M>
 
 #include <array>
 #include <cstddef>
+#include <type_traits>
+
+namespace frozenchars::detail {
+
+/**
+ * @brief freeze の結果が FrozenString<N> のときのバッファ長 N を取得する型特性
+ */
+template <typename T>
+struct frozen_string_buffer_size;
+
+template <size_t N>
+struct frozen_string_buffer_size<FrozenString<N>> : std::integral_constant<size_t, N> {};
+
+template <typename T>
+inline constexpr size_t frozen_string_buffer_size_v = frozen_string_buffer_size<std::remove_cvref_t<T>>::value;
+
+} // namespace frozenchars::detail
 
 namespace frozenchars::path {
 
@@ -7099,6 +7116,7 @@ template <size_t N>
  * @brief パス文字列からベース名（末尾要素）を切り出す
  *
  * 最後の '/' 以降の部分を返す。'/' がない場合は全体を返す。
+ * 末尾の連続 '/' は無視し、'/' のみのパスは "/" を返す（dirname と整合）。
  *
  * @tparam N パス文字列の長さ (終端文字'\0'を含む)
  * @param path_str 対象パス
@@ -7106,17 +7124,30 @@ template <size_t N>
  */
 template <size_t N>
 [[nodiscard]] auto consteval basename(FrozenString<N> const& path_str) noexcept -> FrozenString<N> {
-  auto const slash_pos = detail::rfind_substring(path_str, FrozenString{"/"});
-  // '/' が見つからない場合は全体を返す
-  if (slash_pos == std::string_view::npos) {
-    return path_str;
+  auto end = path_str.length;
+  while (end > 1 && path_str.buffer[end - 1] == '/') {
+    --end;
+  }
+  if (end == 1 && path_str.buffer[0] == '/') {
+    auto res = FrozenString<N>{};
+    res.buffer[0] = '/';
+    res.buffer[1] = '\0';
+    res.length = 1;
+    return res;
+  }
+  auto slash_pos = std::string_view::npos;
+  for (auto i = end; i-- > 0;) {
+    if (path_str.buffer[i] == '/') {
+      slash_pos = i;
+      break;
+    }
   }
 
-  // 最後の '/' 以降の部分を返す。
-  auto const start = slash_pos + 1;
+  // '/' が見つからない場合は末尾 '/' を除いた全体を返す
+  auto const start = slash_pos == std::string_view::npos ? 0uz : slash_pos + 1;
   auto res = FrozenString<N>{};
   auto offset = 0uz;
-  for (auto i = start; i < path_str.length; ++i) {
+  for (auto i = start; i < end; ++i) {
     res.buffer[offset++] = path_str.buffer[i];
   }
   res.buffer[offset] = '\0';
@@ -7328,7 +7359,7 @@ template <size_t N>
 /**
  * @brief 複数のパス要素を '/' で結合する
  *
- * 要素間の連続 '/' は 1 個に正規化する。可変長引数。
+ * 要素間・要素内の連続 '/' は 1 個に正規化する。可変長引数。
  * 先頭要素が絶対パス（'/' で始まる）の場合、先行要素のディレクトリ部は無視される。
  *
  * @tparam Args パス要素の型
@@ -7338,32 +7369,34 @@ template <size_t N>
 template <typename... Args>
 [[nodiscard]] auto consteval join(Args const&... parts) noexcept {
   constexpr auto COUNT = sizeof...(Args);
-  auto const arr = std::array<FrozenString<2048>, COUNT>{freeze(parts)...};
-
-  // 最大サイズ = 各要素の2048 + 区切り文字 + 終端
-  constexpr auto MAX_TOTAL = 2048uz * COUNT + COUNT + 1;
+  // 各要素の freeze 結果のバッファ長の総和が、区切り・終端込みの最大長になる
+  constexpr auto MAX_TOTAL = COUNT == 0 ? 1uz : (0uz + ... + detail::frozen_string_buffer_size_v<decltype(freeze(parts))>);
   auto res = FrozenString<MAX_TOTAL>{};
   auto offset = 0uz;
   bool first = true;
-  bool prev_ended_with_slash = false;
-  for (auto i = 0uz; i < COUNT; ++i) {
-    auto sv = arr[i].sv();
-    if (sv.empty()) continue;
+  auto append = [&](auto const& part) {
+    auto const sv = part.sv();
+    if (sv.empty())
+      return;
     if (sv[0] == '/') {
       // 先行要素を破棄する。length 以降のゴミは operator== を壊すためゼロクリアする
       res = {};
       offset = 0;
       first = true;
-      prev_ended_with_slash = false;
     }
-    if (!first && !prev_ended_with_slash && sv[0] != '/') {
+    if (!first && res.buffer[offset - 1] != '/') {
       res.buffer[offset++] = '/';
     }
-    for (auto c : sv) {
+    for (auto const c : sv) {
+      // 要素間・要素内を問わず連続 '/' は 1 個に正規化する
+      if (c == '/' && offset > 0 && res.buffer[offset - 1] == '/')
+        continue;
       res.buffer[offset++] = c;
     }
-    prev_ended_with_slash = (sv.back() == '/');
     first = false;
+  };
+  if constexpr (COUNT > 0) {
+    (..., append(freeze(parts)));
   }
   res.buffer[offset] = '\0';
   res.length = offset;
@@ -14817,7 +14850,7 @@ private:
  * @file frozen_regex.hpp
  * @brief 正規表現パターンからマッチしうる全文字列をコンパイル時に列挙するライブラリ
  * @details
- *   サポート構文: リテラル / 選択(|) / 文字クラス([a-z][^a]) / グループ(()) / ドット(.) / エスケープ(\\ \. \[ \] \( \) \| \- \^)
+ *   サポート構文: リテラル / 選択(|) / 文字クラス([a-z][^a]) / グループ(()) / ドット(.) / エスケープ(\\ \. \[ \] \( \) \| \- \^ \+ \* \? \{ \})
  *   非対応: 量指定子(+ * ? {n,m}) / 先読み・後読み / キャプチャグループ
  *   列挙数上限 MaxStrings (デフォルト 4096) を超えると consteval throw でコンパイルエラー。
  */
@@ -15010,7 +15043,7 @@ struct parser {
     return add_node(node{node_kind::dot, '\0', {}, false, {}});
   }
 
-  /// @brief エスケープ付き atom: \\ \. \[ \] \( \) \| \- \^
+  /// @brief エスケープ付き atom: \\ \. \[ \] \( \) \| \- \^ \+ \* \? \{ \}
   consteval auto parse_escape_atom() -> std::size_t {
     auto const c = parse_escape();
     return add_node(node{node_kind::literal, c, {}, false, {}});
@@ -15024,6 +15057,11 @@ struct parser {
     switch (c) {
       case '\\': case '.': case '[': case ']':
       case '(': case ')': case '|': case '-': case '^':
+      case '+':
+      case '*':
+      case '?':
+      case '{':
+      case '}':
         return c;
       default:
         FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: unsupported escape sequence");
