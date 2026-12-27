@@ -471,6 +471,18 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME codepoint_to_utf8_out_of_range
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/codepoint_to_utf8_out_of_range.cpp
+  EXPECTED_TEXT "codepoint_to_utf8: Codepoint must be a valid Unicode scalar value"
+)
+
+add_compile_fail_test(
+  NAME codepoint_to_utf8_surrogate
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/codepoint_to_utf8_surrogate.cpp
+  EXPECTED_TEXT "codepoint_to_utf8: Codepoint must be a valid Unicode scalar value"
+)
+
+add_compile_fail_test(
   NAME json_crush_compress_invalid_utf8
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_crush_compress_invalid_utf8.cpp
   EXPECTED_TEXT "frozenchars: json::crush_compress: invalid UTF-8"

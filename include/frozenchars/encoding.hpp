@@ -1051,7 +1051,7 @@ template <size_t Start, size_t Count, size_t N>
   auto offset = 0uz;
   auto i = 0uz;
   auto emitted = 0uz;
-  while (i < str.length && emitted < Start + Count) {
+  while (i < str.length && (emitted < Start || (emitted - Start) < Count)) {
     size_t consumed = 0;
     std::uint32_t codepoint = 0;
     (void)detail::utf8_decode_at(str.sv(), i, consumed, codepoint);
@@ -1355,6 +1355,8 @@ template <size_t N>
  */
 template <auto Codepoint>
 [[nodiscard]] auto consteval codepoint_to_utf8() noexcept -> FrozenString<4 + 1> {
+  constexpr auto cp = static_cast<std::int64_t>(Codepoint);
+  static_assert(cp >= 0 && cp <= 0x10FFFF && (cp < 0xD800 || cp > 0xDFFF), "codepoint_to_utf8: Codepoint must be a valid Unicode scalar value");
   auto out = std::array<char, 4>{};
   auto length = 0uz;
   detail::utf8_encode_codepoint(static_cast<std::uint32_t>(Codepoint), out, length);
