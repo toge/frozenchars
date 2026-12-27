@@ -463,6 +463,14 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME json_uncrush_invalid_expanded_utf8
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_uncrush_invalid_expanded_utf8.cpp
+  EXPECTED_TEXT "frozenchars: json::uncrush: expanded result is not valid UTF-8"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
   NAME json_crush_compress_invalid_utf8
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_crush_compress_invalid_utf8.cpp
   EXPECTED_TEXT "frozenchars: json::crush_compress: invalid UTF-8"
