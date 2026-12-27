@@ -76,6 +76,22 @@ TEST_CASE("encoding: utf8 helpers") {
   STATIC_CHECK(utf8_reverse<"あい"_fs>().sv() == "いあ");
 }
 
+TEST_CASE("encoding: utf8_substr handles Start + Count overflow") {
+  constexpr auto npos = std::string_view::npos;
+  STATIC_CHECK(utf8_substr<1, npos>("abcあいd"_fs).sv() == "bcあいd");
+  STATIC_CHECK(utf8_substr<2, npos>("abcあいd"_fs).sv() == "cあいd");
+  STATIC_CHECK(utf8_substr<0, npos>("abc"_fs).sv() == "abc");
+  STATIC_CHECK(utf8_substr<3, npos>("abc"_fs).sv() == "");
+  STATIC_CHECK(utf8_substr<1, 0>("abc"_fs).sv() == "");
+}
+
+TEST_CASE("encoding: codepoint_to_utf8 valid scalar boundaries") {
+  STATIC_CHECK(codepoint_to_utf8<0>().sv() == std::string_view{"\0", 1});
+  STATIC_CHECK(codepoint_to_utf8<0xD7FF>().sv().size() == 3);
+  STATIC_CHECK(codepoint_to_utf8<0xE000>().sv().size() == 3);
+  STATIC_CHECK(codepoint_to_utf8<0x10FFFF>().sv() == "\xF4\x8F\xBF\xBF");
+}
+
 TEST_CASE("encoding: escaped backslash before u is not a code point escape") {
   // ソース上の "\\\\uD800" は 1 文字の '\' + "uD800"。エスケープとして扱わない
   STATIC_CHECK(unescape_c<"\\\\uD800"_fs>().sv() == "\\uD800");
