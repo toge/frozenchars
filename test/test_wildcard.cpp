@@ -717,6 +717,16 @@ TEST_CASE("wildcard_match - グループ内の '*' と後続の照合", "[wildca
   REQUIRE(wildcard_find<"(a*)b"_fs>(std::string_view{"zzaXbzz"}).has_value());
 }
 
+TEST_CASE("wildcard_match - プレフィックスとサフィックスが重複する入力", "[wildcard]") {
+  // 固定プレフィックスとサフィックスが同じ文字を共有してはならない
+  static_assert(!wildcard_match<"ab(x|)*bc"_fs>("abc"));
+  static_assert(!wildcard_match<"ab*bc"_fs>("abc"));
+  static_assert(wildcard_match<"ab*bc"_fs>("abbc"));
+  static_assert(wildcard_match<"ab(x|)*bc"_fs>("abbc"));
+  static_assert(wildcard_match<"ab(x|)*bc"_fs>("abxbc"));
+  REQUIRE_FALSE(wildcard_match<"ab(x|)*bc"_fs>(std::string_view{"abc"}));
+}
+
 TEST_CASE("wildcard: large expansions without * or ? use native matcher") {
   // 展開数が委譲上限 WILDCARD_REGEX_MAX_STRINGS=128 を超えるパターン
   constexpr auto triple_class = "[a-z][a-z][a-z]"_fs;

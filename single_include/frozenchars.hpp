@@ -16533,7 +16533,8 @@ template <FrozenString PAT>
     auto middle = text;
     if (suff_start < PAT.size()) {
       auto const suff_len = PAT.size() - suff_start;
-      if (text.size() < suff_len) return false;
+      if (text.size() < pref_len + suff_len)
+        return false;
       for (auto i = 0uz; i < suff_len; ++i) {
         if (text[text.size() - suff_len + i] != PAT.data()[suff_start + i]) return false;
       }
