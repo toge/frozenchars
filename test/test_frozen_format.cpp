@@ -130,6 +130,19 @@ TEST_CASE("frozen_format zero-pad", "[frozen_format]") {
     auto r = frozen_format<"{:08x}"_fs>(255);
     REQUIRE(strcmp(r.sv().data(), "000000ff") == 0);
   }
+  SECTION("zero pad is ignored for non-finite values") {
+    constexpr auto inf = frozen_format<"{:06f}"_fs>(std::numeric_limits<double>::infinity());
+    static_assert(inf.sv() == "   inf");
+    REQUIRE(inf.sv() == "   inf");
+    REQUIRE(frozen_format<"{:06f}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "  -inf");
+    REQUIRE(frozen_format<"{:06f}"_fs>(std::numeric_limits<double>::quiet_NaN()).sv() == "   nan");
+    REQUIRE(frozen_format<"{:+06f}"_fs>(std::numeric_limits<double>::infinity()).sv() == "  +inf");
+    REQUIRE(frozen_format<"{:06e}"_fs>(std::numeric_limits<double>::infinity()).sv() == "   inf");
+    REQUIRE(frozen_format<"{:06g}"_fs>(-std::numeric_limits<double>::infinity()).sv() == "  -inf");
+    REQUIRE(frozen_format<"{:^06f}"_fs>(std::numeric_limits<double>::infinity()).sv() == " inf  ");
+    REQUIRE(frozen_format<"{:06.2f}"_fs>(1.5).sv() == "001.50");
+    REQUIRE(frozen_format<"{:06.2f}"_fs>(-1.5).sv() == "-01.50");
+  }
 }
 
 TEST_CASE("frozen_format float types", "[frozen_format]") {
