@@ -2,6 +2,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/mman.h>
@@ -88,6 +89,33 @@ TEST_CASE("crush handles swap expansion input", "[json][crush]") {
   constexpr auto input = R"(!~!~!~!~!~!~!~!~!~!~)"_fs;
   constexpr auto crushed = frozenchars::json::crush<input>();
   STATIC_CHECK(frozenchars::json::uncrush<crushed>().sv() == input.sv());
+}
+
+TEST_CASE("json detail dedup_candidates preserves first occurrence", "[json][crush]") {
+  using frozenchars::json::detail::dedup_candidates;
+  using frozenchars::json::detail::OrderedCandidate;
+  REQUIRE(dedup_candidates<char16_t>({}).empty());
+  auto const one = dedup_candidates<char16_t>({{u"x", 7}});
+  REQUIRE(one.size() == 1);
+  REQUIRE(one[0].value == u"x");
+  REQUIRE(one[0].count == 7);
+
+  std::vector<OrderedCandidate<char16_t>> input{{u"b", 1}, {u"a", 2}, {u"b", 3}, {u"c", 4}, {u"a", 5}};
+  auto const result = dedup_candidates<char16_t>(input);
+  REQUIRE(result.size() == 3);
+  REQUIRE(result[0].value == u"b");
+  REQUIRE(result[0].count == 1);
+  REQUIRE(result[1].value == u"a");
+  REQUIRE(result[1].count == 2);
+  REQUIRE(result[2].value == u"c");
+  REQUIRE(result[2].count == 4);
+}
+
+TEST_CASE("crush handles characters around replacement table boundary", "[json][crush]") {
+  constexpr auto input = R"({"a":"þþþþþþ","b":"ÿÿÿÿÿÿ","c":"ĀĀĀĀĀĀ"})"_fs;
+  constexpr auto crushed = frozenchars::json::crush<input>();
+  STATIC_CHECK(frozenchars::json::uncrush<crushed>().sv() == input.sv());
+  CHECK(crushed.sv().back() == '_');
 }
 
 TEST_CASE("json detail utf conversion reports errors via expected", "[json][crush]") {

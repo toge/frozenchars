@@ -20054,7 +20054,6 @@ consteval auto dump_string() -> string_dump<Str> {
 
 #include <algorithm>
 #include <array>
-#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -20098,6 +20097,15 @@ inline constexpr auto replacement_characters_utf16 = [] {
   }
   return chars;
 }();
+
+// js_crush_utf16 の出現文字判定を std::array<bool, 256> で行うための不変条件
+static_assert([] {
+  for (auto const c : replacement_characters_utf16) {
+    if (c >= 256)
+      return false;
+  }
+  return true;
+}());
 
 /**
  * @brief UTF-8 バイト列から1つのコードポイントをデコードする
@@ -20218,39 +20226,53 @@ inline constexpr auto utf16_to_utf8 = [](std::u16string_view const input) noexce
 namespace frozenchars::json::detail {
 
 /**
- * @brief Rabin-Karp 法による部分文字列ハッシュ計算器
- *
- * @tparam CharT 文字型
- */
-template <typename CharT>
-struct RollingHash {
-  std::basic_string_view<CharT> str;        ///< ハッシュ対象の文字列
-  static constexpr uint64_t BASE = 1000003;  ///< 多項式ハッシュの基数（素数）
-
-  /**
-   * @brief 指定範囲の部分文字列の多項式ハッシュを計算する
-   *
-   * @param pos 開始位置
-   * @param len 長さ
-   * @return uint64_t 計算したハッシュ値
-   */
-  [[nodiscard]] constexpr auto slice(size_t pos, size_t len) const -> uint64_t {
-    uint64_t h = 0;
-    for (size_t i = 0; i < len; ++i) h = h * BASE + static_cast<uint64_t>(str[pos + i]);
-    return h;
-  }
-};
-
-/**
  * @brief 圧縮候補となる繰り返し部分文字列とその評価情報
  *
  * @tparam CharT 文字型
  */
 template <typename CharT>
 struct OrderedCandidate {
-  std::basic_string<CharT> value;  ///< 候補となる部分文字列
-  int64_t count;                   ///< 出現回数
+  std::basic_string<CharT> value; ///< 候補となる部分文字列
+  int64_t count;                  ///< 出現回数
 };
+
+/**
+ * @brief 同一値の候補を最初の出現順を保って除去する
+ *
+ * @tparam CharT 文字型
+ * @param candidates 候補一覧
+ * @return std::vector<OrderedCandidate<CharT>> 重複除去後の候補一覧
+ */
+template <typename CharT>
+[[nodiscard]] constexpr auto dedup_candidates(std::vector<OrderedCandidate<CharT>> candidates) -> std::vector<OrderedCandidate<CharT>> {
+  if (candidates.size() < 2)
+    return candidates;
+  std::vector<size_t> order(candidates.size());
+  for (size_t i = 0; i < order.size(); ++i) {
+    order[i] = i;
+  }
+  std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+    auto const cmp = candidates[a].value.compare(candidates[b].value);
+    if (cmp != 0)
+      return cmp < 0;
+    return a < b;
+  });
+  std::vector<uint8_t> keep(candidates.size(), 1);
+  for (size_t k = 1; k < order.size(); ++k) {
+    if (candidates[order[k]].value == candidates[order[k - 1]].value)
+      keep[order[k]] = 0;
+  }
+  size_t write = 0;
+  for (size_t i = 0; i < candidates.size(); ++i) {
+    if (keep[i]) {
+      if (write != i)
+        candidates[write] = std::move(candidates[i]);
+      ++write;
+    }
+  }
+  candidates.resize(write);
+  return candidates;
+}
 
 /**
  * @brief 対になっていないサロゲートを含むかを判定する
@@ -20341,12 +20363,22 @@ template <typename CharT>
     size_t const data_end = std::basic_string_view<CharT>::npos) {
   struct BucketEntry { uint64_t hash; size_t len; size_t pos; };
   auto const n = data_end == std::basic_string_view<CharT>::npos ? string.size() : data_end;
+  constexpr uint64_t HASH_BASE = 1000003;
   std::vector<BucketEntry> all_entries;
-  RollingHash<CharT> const hasher{string};
-  // 長さごとに全部分文字列のハッシュ・長さ・位置を収集
-  for (size_t len = 2; len < static_cast<size_t>(max_len) && len <= n; ++len) {
-    for (size_t i = 0; i + len <= n; ++i) {
-      all_entries.push_back({hasher.slice(i, len), len, i});
+  if (max_len > 2) {
+    auto const max_l = std::min(static_cast<size_t>(max_len - 1), n);
+    size_t entry_count = 0;
+    for (size_t len = 2; len <= max_l; ++len) {
+      entry_count += n - len + 1;
+    }
+    all_entries.reserve(entry_count);
+  }
+  // 開始位置ごとに長さを伸ばしてハッシュを累積し、全部分文字列を O(N * L) で収集
+  for (size_t i = 0; i + 2 <= n; ++i) {
+    uint64_t h = static_cast<uint64_t>(string[i]);
+    for (size_t len = 2; len < static_cast<size_t>(max_len) && i + len <= n; ++len) {
+      h = h * HASH_BASE + static_cast<uint64_t>(string[i + len - 1]);
+      all_entries.push_back({h, len, i});
     }
   }
   // ハッシュ→長さ→位置の順にソートし、同一部分文字列を隣接させる
@@ -20381,16 +20413,7 @@ template <typename CharT>
       ++gi;
     }
   }
-  // 同一値の候補を除去する
-  std::vector<OrderedCandidate<CharT>> deduped;
-  for (auto const& c : candidates) {
-    bool found = false;
-    for (auto const& d : deduped) {
-      if (d.value == c.value) { found = true; break; }
-    }
-    if (!found) deduped.push_back(c);
-  }
-  return deduped;
+  return dedup_candidates<CharT>(std::move(candidates));
 }
 
 /**
@@ -20509,17 +20532,23 @@ template <typename CharT>
   size_t data_end = string.size();  // データ領域の終端（辞書開始位置）
   auto candidates = build_initial_candidates<CharT>(string, max_len, data_end);
   int replace_pos = static_cast<int>(replacement_characters_utf16.size());
+  // 置換文字はテーブルを後ろから一度ずつ見るだけなので、出現文字は初期状態で足りる
+  std::array<bool, 256> present{};
+  for (auto c : string) {
+    auto const v = static_cast<uint16_t>(c);
+    if (v < present.size())
+      present[v] = true;
+  }
 
   while (true) {
-    // 現在の文字列（辞書含む）に出現する文字を記録し、未使用の置換文字を選ぶ
-    std::bitset<65536> present;
-    for (auto c : string) {
-      if (static_cast<uint16_t>(c) < 65536) present.set(static_cast<uint16_t>(c));
-    }
+    // 未使用の置換文字を選ぶ
     CharT replace_char = 0;
     while (replace_pos > 0) {
       auto const c = replacement_characters_utf16[--replace_pos];
-      if (!present.test(static_cast<uint16_t>(c))) { replace_char = static_cast<CharT>(c); break; }
+      if (!present[static_cast<uint16_t>(c)]) {
+        replace_char = static_cast<CharT>(c);
+        break;
+      }
     }
     if (replace_char == 0) break;  // 使える置換文字が尽きたら終了
 
@@ -20552,23 +20581,14 @@ template <typename CharT>
     data_end = string.size();
     split_string.insert(split_string.begin(), replace_char);
 
-    // 残り候補も同じ置換を反映し、短くなりすぎ・重複したものを除いて再構築
-    struct SeenEntry { std::basic_string<CharT> value; };
-    std::vector<SeenEntry> seen;
+    // 残り候補も同じ置換を反映し、短くなりすぎたものを除いて重複を除去
     std::vector<OrderedCandidate<CharT>> next_cands;
     for (auto& c : candidates) {
       auto rewritten = replace_all_with_char<CharT>(c.value, best_sub, replace_char, c.value.size());
       if (rewritten.size() < 2) continue;
-      bool found = false;
-      for (auto const& s : seen) {
-        if (s.value == rewritten) { found = true; break; }
-      }
-      if (!found) {
-        seen.push_back({rewritten});
-        next_cands.push_back({rewritten, 0});
-      }
+      next_cands.push_back({std::move(rewritten), 0});
     }
-    candidates = std::move(next_cands);
+    candidates = dedup_candidates<CharT>(std::move(next_cands));
     count_candidates<CharT>(string, candidates, data_end);
   }
   return {std::move(string), std::move(split_string)};
