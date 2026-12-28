@@ -471,6 +471,78 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME json_compress_invalid_input
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_compress_invalid_input.cpp
+  EXPECTED_TEXT "frozenchars: json::compress: invalid JSON input"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME json_crush_compress_invalid_input
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_crush_compress_invalid_input.cpp
+  EXPECTED_TEXT "frozenchars: json::crush_compress: invalid JSON input"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME json_decompress_invalid_json
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_decompress_invalid_json.cpp
+  EXPECTED_TEXT "frozenchars: json::decompress: invalid compressed JSON"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME json_decompress_values_not_array
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_decompress_values_not_array.cpp
+  EXPECTED_TEXT "frozenchars: json::decompress: values must be an array"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME json_decompress_missing_root
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_decompress_missing_root.cpp
+  EXPECTED_TEXT "frozenchars: json::decompress: missing root"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME json_decompress_invalid_base62
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_decompress_invalid_base62.cpp
+  EXPECTED_TEXT "frozenchars: json::decompress: invalid Base62 reference"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME json_decompress_reference_out_of_range
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_decompress_reference_out_of_range.cpp
+  EXPECTED_TEXT "frozenchars: json::decompress: reference out of range"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME json_decompress_invalid_value
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_decompress_invalid_value.cpp
+  EXPECTED_TEXT "frozenchars: json::decompress: invalid value table entry"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
+  NAME json_decompress_invalid_root
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/json_decompress_invalid_root.cpp
+  EXPECTED_TEXT "frozenchars: json::decompress: invalid compressed root"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function"
+)
+
+add_compile_fail_test(
   NAME codepoint_to_utf8_out_of_range
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/codepoint_to_utf8_out_of_range.cpp
   EXPECTED_TEXT "codepoint_to_utf8: Codepoint must be a valid Unicode scalar value"

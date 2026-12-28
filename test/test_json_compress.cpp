@@ -1,4 +1,5 @@
 #include "catch2/catch_all.hpp"
+#include <limits>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -10,6 +11,18 @@ using namespace frozenchars::literals;
 
 /** @brief JSON 圧縮 (compress) 関数のテスト。
     @details 繰り返し値の辞書化による JSON 構造の圧縮を検証する。*/
+
+TEST_CASE("from_base62 validates empty input and overflow", "[json][compress]") {
+  using frozenchars::json::detail::from_base62;
+  STATIC_CHECK(from_base62("0").value() == 0);
+  STATIC_CHECK(from_base62("z").value() == 61);
+  STATIC_CHECK(from_base62("10").value() == 62);
+  STATIC_CHECK(from_base62("LygHa16AHYF").value() == std::numeric_limits<uint64_t>::max());
+  STATIC_CHECK(from_base62("").error() == std::errc::invalid_argument);
+  STATIC_CHECK(from_base62("!").error() == std::errc::invalid_argument);
+  STATIC_CHECK(from_base62("LygHa16AHYG").error() == std::errc::result_out_of_range);
+  STATIC_CHECK(from_base62("zzzzzzzzzzz").error() == std::errc::result_out_of_range);
+}
 
 TEST_CASE("compress simple object", "[json][compress]") {
   constexpr auto compressed = frozenchars::json::compress<R"({"a":"value"})"_fs>();

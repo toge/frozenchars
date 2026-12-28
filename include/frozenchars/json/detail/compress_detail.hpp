@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -358,22 +359,29 @@ constexpr auto BASE62_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
  * @brief Base62 文字列を符号なし整数に変換する
  *
  * @param s 変換する Base62 文字列
- * @return std::expected<uint64_t, std::errc> 変換結果。不正文字は invalid_argument
+ * @return std::expected<uint64_t, std::errc> 変換結果。空文字・不正文字は invalid_argument、オーバーフローは result_out_of_range
  */
 [[nodiscard]] constexpr auto from_base62(std::string_view const s) noexcept
   -> std::expected<uint64_t, std::errc> {
+  if (s.empty())
+    return std::unexpected(std::errc::invalid_argument);
+  constexpr auto MAX = std::numeric_limits<uint64_t>::max();
   uint64_t value = 0;
   for (auto const c : s) {
-    value *= 62;
+    uint64_t digit = 0;
     if (c >= '0' && c <= '9') {
-      value += static_cast<uint64_t>(c - '0');
+      digit = static_cast<uint64_t>(c - '0');
     } else if (c >= 'A' && c <= 'Z') {
-      value += static_cast<uint64_t>(c - 'A' + 10);
+      digit = static_cast<uint64_t>(c - 'A' + 10);
     } else if (c >= 'a' && c <= 'z') {
-      value += static_cast<uint64_t>(c - 'a' + 36);
+      digit = static_cast<uint64_t>(c - 'a' + 36);
     } else {
       return std::unexpected(std::errc::invalid_argument);
     }
+    if (value > (MAX - digit) / 62) {
+      return std::unexpected(std::errc::result_out_of_range);
+    }
+    value = value * 62 + digit;
   }
   return value;
 }
