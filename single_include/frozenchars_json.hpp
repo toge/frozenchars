@@ -2623,7 +2623,7 @@ struct formatter<frozenchars::FrozenString<N>, char> {
 
   /// @brief 文字列をフォーマットして出力する（委譲）
   template <typename FormatContext>
-  auto format(frozenchars::FrozenString<N> const& value, FormatContext& ctx) const {
+  constexpr auto format(frozenchars::FrozenString<N> const& value, FormatContext& ctx) const {
     return delegate_.format(value.sv(), ctx);
   }
 };
