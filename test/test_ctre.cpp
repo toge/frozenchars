@@ -114,4 +114,16 @@ TEST_CASE("ctre_search_all<S>() template") {
   REQUIRE(ctre_search_all<pattern>("abcdef").begin() != ctre_search_all<pattern>("abcdef").end());
 }
 
+TEST_CASE("ctre_* wrappers are constexpr") {
+  static constexpr auto pattern = FrozenString{"abcde"};
+  static_assert(ctre_match<pattern>("abcde"));
+  static_assert(!ctre_match<pattern>("abc"));
+  static_assert(ctre_search<pattern>("xabcdey"));
+  static_assert(ctre_starts_with<pattern>("abcdef"));
+  static_assert(ctre_range<pattern>("abcde-abcde").begin() != ctre_range<pattern>("abcde-abcde").end());
+  static_assert(ctre_tokenize<pattern>("abcdeabcde").begin() != ctre_tokenize<pattern>("abcdeabcde").end());
+  static_assert(ctre_split<pattern>("xabcdeyabcdez").begin() != ctre_split<pattern>("xabcdeyabcdez").end());
+  static_assert(ctre_search_all<pattern>("abcde-abcde").begin() != ctre_search_all<pattern>("abcde-abcde").end());
+}
+
 #endif // __has_include(<ctll/fixed_string.hpp>)

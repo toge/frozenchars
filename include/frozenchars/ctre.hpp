@@ -4,6 +4,8 @@
 #include "freeze.hpp"
 #include "detail/pipe.hpp"
 
+#include <utility>
+
 #if __has_include(<ctre.hpp>)
 #include <ctre.hpp>
 
@@ -57,8 +59,8 @@ template <auto S>
  * @return auto CTREのsearch関数の戻り値
  */
 template <frozenchars::FrozenString Pattern>
-auto ctre_match(auto&& text) noexcept {
-  return ctre::match<frozenchars::to_ctre<Pattern>()>(text);
+constexpr auto ctre_match(auto&& text) noexcept {
+  return ctre::match<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
 }
 
 /**
@@ -69,8 +71,8 @@ auto ctre_match(auto&& text) noexcept {
  * @return auto CTREのsearch関数の戻り値
  */
 template <frozenchars::FrozenString Pattern>
-auto ctre_search(auto&& text) noexcept {
-  return ctre::search<frozenchars::to_ctre<Pattern>()>(text);
+constexpr auto ctre_search(auto&& text) noexcept {
+  return ctre::search<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
 }
 
 /**
@@ -81,8 +83,8 @@ auto ctre_search(auto&& text) noexcept {
  * @return auto CTREのstarts_with関数の戻り値
  */
 template <frozenchars::FrozenString Pattern>
-auto ctre_starts_with(auto&& text) noexcept {
-  return ctre::starts_with<frozenchars::to_ctre<Pattern>()>(text);
+constexpr auto ctre_starts_with(auto&& text) noexcept {
+  return ctre::starts_with<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
 }
 
 /**
@@ -93,8 +95,8 @@ auto ctre_starts_with(auto&& text) noexcept {
  * @return auto CTREのrange関数の戻り値
  */
 template <frozenchars::FrozenString Pattern>
-auto ctre_range(auto&& text) noexcept {
-  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(text);
+constexpr auto ctre_range(auto&& text) noexcept {
+  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
 }
 
 /**
@@ -105,8 +107,8 @@ auto ctre_range(auto&& text) noexcept {
  * @return auto CTREのtokenize関数の戻り値
  */
 template <frozenchars::FrozenString Pattern>
-auto ctre_tokenize(auto&& text) noexcept {
-  return ctre::tokenize<frozenchars::to_ctre<Pattern>()>(text);
+constexpr auto ctre_tokenize(auto&& text) noexcept {
+  return ctre::tokenize<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
 }
 
 /**
@@ -117,8 +119,8 @@ auto ctre_tokenize(auto&& text) noexcept {
  * @return auto CTREのsplit関数の戻り値
  */
 template <frozenchars::FrozenString Pattern>
-auto ctre_split(auto&& text) noexcept {
-  return ctre::split<frozenchars::to_ctre<Pattern>()>(text);
+constexpr auto ctre_split(auto&& text) noexcept {
+  return ctre::split<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
 }
 
 /**
@@ -129,8 +131,8 @@ auto ctre_split(auto&& text) noexcept {
  * @return auto CTREのsearch_all関数の戻り値
  */
 template <frozenchars::FrozenString Pattern>
-auto ctre_search_all(auto&& text) noexcept {
-  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(text);
+constexpr auto ctre_search_all(auto&& text) noexcept {
+  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
 }
 
 } // namespace frozenchars
