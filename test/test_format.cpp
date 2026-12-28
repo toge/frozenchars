@@ -18,6 +18,7 @@
 #include <string_view>
 
 #include "frozenchars/format.hpp"
+#include "frozenchars/frozen_format.hpp"
 #include "frozenchars/ops.hpp"
 
 /** @brief FrozenString と std::format / std::print / ostream との連携テスト */
@@ -33,6 +34,19 @@ TEST_CASE("FrozenString works with std::format", "[format]") {
   REQUIRE(formatted == "[MyApp] started");
   REQUIRE(std::format("{:>12}", prefix) == "       MyApp");
 }
+
+#if defined(__cpp_lib_constexpr_format)
+TEST_CASE("FrozenString works with constexpr std::format", "[format]") {
+  auto constexpr prefix = "MyApp"_fs;
+  constexpr auto formatted = std::format("[{}] started", prefix);
+  static_assert(formatted == "[MyApp] started");
+  REQUIRE(formatted == "[MyApp] started");
+
+  constexpr auto padded = frozen_std_format<"{:>12}">(prefix);
+  static_assert(padded.sv() == "       MyApp");
+  REQUIRE(padded.sv() == "       MyApp");
+}
+#endif
 
 TEST_CASE("to_sv bridges FrozenString NTTP into std format family", "[format]") {
   auto formatted = std::string{"prefix:"};
