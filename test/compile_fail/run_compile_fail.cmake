@@ -7,7 +7,7 @@
 #
 # 必須変数: CASE_NAME / CASE_SOURCE / CASE_INCLUDE_DIR / CASE_CXX_COMPILER /
 #           CASE_FLAGS / CASE_OUT_FLAG / CASE_INC_FLAG / CASE_COMPILE_FLAG
-# 任意変数: CASE_EXPECTED_TEXT / CASE_EXPECTED_TEXTS / CASE_WORK_DIR
+# 任意変数: CASE_EXPECTED_TEXT / CASE_EXPECTED_TEXTS / CASE_FORBIDDEN_TEXT / CASE_WORK_DIR
 
 cmake_minimum_required(VERSION 3.25)
 
@@ -56,5 +56,12 @@ if(EXPECTED_POS EQUAL -1)
   endforeach()
   if(EXPECTED_POS EQUAL -1)
     message(FATAL_ERROR "${CASE_NAME}: expected text not found in compiler output\n${COMPILE_OUTPUT}")
+  endif()
+endif()
+
+if(NOT "${CASE_FORBIDDEN_TEXT}" STREQUAL "")
+  string(FIND "${COMPILE_OUTPUT}" "${CASE_FORBIDDEN_TEXT}" FORBIDDEN_POS)
+  if(NOT FORBIDDEN_POS EQUAL -1)
+    message(FATAL_ERROR "${CASE_NAME}: forbidden text found in compiler output: ${CASE_FORBIDDEN_TEXT}\n${COMPILE_OUTPUT}")
   endif()
 endif()
