@@ -38,11 +38,10 @@ TEST_CASE("FrozenString works with std::format", "[format]") {
 #if defined(__cpp_lib_constexpr_format)
 TEST_CASE("FrozenString works with constexpr std::format", "[format]") {
   auto constexpr prefix = "MyApp"_fs;
-  constexpr auto formatted = std::format("[{}] started", prefix);
-  static_assert(formatted == "[MyApp] started");
-  REQUIRE(formatted == "[MyApp] started");
+  static_assert(std::format("[{}] started", prefix) == "[MyApp] started");
+  REQUIRE(std::format("[{}] started", prefix) == "[MyApp] started");
 
-  constexpr auto padded = frozen_std_format<"{:>12}">(prefix);
+  auto constexpr padded = frozen_std_format<"{:>12}">(prefix);
   static_assert(padded.sv() == "       MyApp");
   REQUIRE(padded.sv() == "       MyApp");
 }
