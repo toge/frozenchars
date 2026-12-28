@@ -49,6 +49,15 @@ inline constexpr auto replacement_characters_utf16 = [] {
   return chars;
 }();
 
+// js_crush_utf16 の出現文字判定を std::array<bool, 256> で行うための不変条件
+static_assert([] {
+  for (auto const c : replacement_characters_utf16) {
+    if (c >= 256)
+      return false;
+  }
+  return true;
+}());
+
 /**
  * @brief UTF-8 バイト列から1つのコードポイントをデコードする
  *
@@ -186,25 +195,34 @@ struct OrderedCandidate {
  * @return std::vector<OrderedCandidate<CharT>> 重複除去後の候補一覧
  */
 template <typename CharT>
-[[nodiscard]] constexpr auto dedup_candidates(std::vector<OrderedCandidate<CharT>> candidates)
-    -> std::vector<OrderedCandidate<CharT>> {
-  if (candidates.size() < 2) return candidates;
+[[nodiscard]] constexpr auto dedup_candidates(std::vector<OrderedCandidate<CharT>> candidates) -> std::vector<OrderedCandidate<CharT>> {
+  if (candidates.size() < 2)
+    return candidates;
   std::vector<size_t> order(candidates.size());
-  for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+  for (size_t i = 0; i < order.size(); ++i) {
+    order[i] = i;
+  }
   std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-    if (candidates[a].value != candidates[b].value) return candidates[a].value < candidates[b].value;
+    auto const cmp = candidates[a].value.compare(candidates[b].value);
+    if (cmp != 0)
+      return cmp < 0;
     return a < b;
   });
   std::vector<uint8_t> keep(candidates.size(), 1);
   for (size_t k = 1; k < order.size(); ++k) {
-    if (candidates[order[k]].value == candidates[order[k - 1]].value) keep[order[k]] = 0;
+    if (candidates[order[k]].value == candidates[order[k - 1]].value)
+      keep[order[k]] = 0;
   }
-  std::vector<OrderedCandidate<CharT>> deduped;
-  deduped.reserve(candidates.size());
+  size_t write = 0;
   for (size_t i = 0; i < candidates.size(); ++i) {
-    if (keep[i]) deduped.push_back(std::move(candidates[i]));
+    if (keep[i]) {
+      if (write != i)
+        candidates[write] = std::move(candidates[i]);
+      ++write;
+    }
   }
-  return deduped;
+  candidates.resize(write);
+  return candidates;
 }
 
 /**
@@ -298,6 +316,14 @@ template <typename CharT>
   auto const n = data_end == std::basic_string_view<CharT>::npos ? string.size() : data_end;
   constexpr uint64_t HASH_BASE = 1000003;
   std::vector<BucketEntry> all_entries;
+  if (max_len > 2) {
+    auto const max_l = std::min(static_cast<size_t>(max_len - 1), n);
+    size_t entry_count = 0;
+    for (size_t len = 2; len <= max_l; ++len) {
+      entry_count += n - len + 1;
+    }
+    all_entries.reserve(entry_count);
+  }
   // 開始位置ごとに長さを伸ばしてハッシュを累積し、全部分文字列を O(N * L) で収集
   for (size_t i = 0; i + 2 <= n; ++i) {
     uint64_t h = static_cast<uint64_t>(string[i]);
@@ -457,18 +483,23 @@ template <typename CharT>
   size_t data_end = string.size();  // データ領域の終端（辞書開始位置）
   auto candidates = build_initial_candidates<CharT>(string, max_len, data_end);
   int replace_pos = static_cast<int>(replacement_characters_utf16.size());
+  // 置換文字はテーブルを後ろから一度ずつ見るだけなので、出現文字は初期状態で足りる
+  std::array<bool, 256> present{};
+  for (auto c : string) {
+    auto const v = static_cast<uint16_t>(c);
+    if (v < present.size())
+      present[v] = true;
+  }
 
   while (true) {
-    // 現在の文字列（辞書含む）に出現する文字を記録し、未使用の置換文字を選ぶ
-    std::array<bool, 256> present{};
-    for (auto c : string) {
-      auto const v = static_cast<uint16_t>(c);
-      if (v < present.size()) present[v] = true;
-    }
+    // 未使用の置換文字を選ぶ
     CharT replace_char = 0;
     while (replace_pos > 0) {
       auto const c = replacement_characters_utf16[--replace_pos];
-      if (!present[static_cast<uint16_t>(c)]) { replace_char = static_cast<CharT>(c); break; }
+      if (!present[static_cast<uint16_t>(c)]) {
+        replace_char = static_cast<CharT>(c);
+        break;
+      }
     }
     if (replace_char == 0) break;  // 使える置換文字が尽きたら終了
 
