@@ -22,7 +22,11 @@ template <FrozenString Input>
   auto const input_sv = Input.sv();
 
   // UTF-16 に変換し、内部で使うデリミタが入力に含まれていれば除去
-  auto u16 = *frozenchars::json::detail::utf8_to_utf16(input_sv);
+  auto const u16_exp = frozenchars::json::detail::utf8_to_utf16(input_sv);
+  if (!u16_exp.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush: invalid UTF-8");
+  }
+  auto u16 = *u16_exp;
   {
     std::u16string filtered;
     filtered.reserve(u16.size());
@@ -48,7 +52,11 @@ template <FrozenString Input>
   }
   output_u16.push_back(u'_');
 
-  return *frozenchars::json::detail::utf16_to_utf8(output_u16);
+  auto const output_utf8 = frozenchars::json::detail::utf16_to_utf8(output_u16);
+  if (!output_utf8.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush: output is not valid UTF-8");
+  }
+  return *output_utf8;
 }
 
 /**
@@ -98,7 +106,11 @@ template <FrozenString Input>
     FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: crushed input must end with '_'");
   }
   auto const body_utf8 = input.substr(0, input.size() - 1);
-  auto u16 = *frozenchars::json::detail::utf8_to_utf16(body_utf8);
+  auto const u16_exp = frozenchars::json::detail::utf8_to_utf16(body_utf8);
+  if (!u16_exp.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: invalid UTF-8");
+  }
+  auto u16 = *u16_exp;
 
   // デリミタ U+0001 で body / split に分割
   std::u16string_view body = u16;
