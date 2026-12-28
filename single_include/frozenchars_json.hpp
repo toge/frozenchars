@@ -20578,7 +20578,6 @@ template <typename CharT>
     data_end = string.size() - dict_size;
     string.push_back(replace_char);
     string.append(best_sub);
-    data_end = string.size();
     split_string.insert(split_string.begin(), replace_char);
 
     // 残り候補も同じ置換を反映し、短くなりすぎたものを除いて重複を除去
