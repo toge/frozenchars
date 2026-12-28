@@ -297,18 +297,21 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
     }
     if constexpr (Opts.prettify && !check_opening_handled(Opts)) {
       ctx.depth += check_indentation_width(Opts);
-      if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
-        return;
-      }
-      dump('\n', b, ix);
-      dumpn(check_indentation_char(Opts), ctx.depth, b, ix);
     }
     auto first = true;
     for (auto const& [key, mapped] : value) {
       // glz::opts::skip_null_members（既定 true）に従い null 値のキーを省略する
       if (skip_member<Opts>(mapped))
         continue;
-      if (!first) {
+      if (first) {
+        if constexpr (Opts.prettify && !check_opening_handled(Opts)) {
+          if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
+            return;
+          }
+          dump('\n', b, ix);
+          dumpn(check_indentation_char(Opts), ctx.depth, b, ix);
+        }
+      } else {
         if constexpr (Opts.prettify) {
           if (!ensure_space(ctx, b, ix + 2 + ctx.depth)) [[unlikely]] {
             return;
@@ -346,11 +349,13 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
     }
     if constexpr (Opts.prettify && !check_closing_handled(Opts)) {
       ctx.depth -= check_indentation_width(Opts);
-      if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
-        return;
+      if (!first) {
+        if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
+          return;
+        }
+        dump('\n', b, ix);
+        dumpn(check_indentation_char(Opts), ctx.depth, b, ix);
       }
-      dump('\n', b, ix);
-      dumpn(check_indentation_char(Opts), ctx.depth, b, ix);
     }
     if constexpr (!check_closing_handled(Opts)) {
       if (!ensure_space(ctx, b, ix + 1)) [[unlikely]] {

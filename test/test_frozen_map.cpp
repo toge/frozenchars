@@ -249,6 +249,29 @@ TEST_CASE("frozen_map glaze write_json honors skip_null_members", "[frozen_map][
   REQUIRE(!ec2);
   REQUIRE(kept == R"({"a":1,"b":null})");
 }
+
+TEST_CASE("frozen_map glaze write_json prettifies skipped members without stray whitespace", "[frozen_map][glaze]") {
+  auto empty = make_frozen_map<std::optional<int>, "a"_fs, "b"_fs>(std::pair{"a", std::optional<int>{}}, std::pair{"b", std::optional<int>{}});
+  auto empty_json = std::string{};
+  auto const empty_ec = glz::write<glz::opts{.skip_null_members = true, .prettify = true}>(empty, empty_json);
+  REQUIRE(!empty_ec);
+  REQUIRE(empty_json == "{}");
+
+  auto partial = make_frozen_map<std::optional<int>, "a"_fs, "b"_fs>(std::pair{"a", std::optional<int>{}}, std::pair{"b", std::optional<int>{2}});
+  auto partial_json = std::string{};
+  auto const partial_ec = glz::write<glz::opts{.skip_null_members = true, .prettify = true}>(partial, partial_json);
+  REQUIRE(!partial_ec);
+  REQUIRE(partial_json == "{\n   \"b\": 2\n}");
+
+  using inner_map = frozen_map<std::optional<int>, "a"_fs, "b"_fs>;
+  auto inner_empty = make_frozen_map<std::optional<int>, "a"_fs, "b"_fs>(std::pair{"a", std::optional<int>{}}, std::pair{"b", std::optional<int>{}});
+  auto inner_after = make_frozen_map<std::optional<int>, "a"_fs, "b"_fs>(std::pair{"a", std::optional<int>{}}, std::pair{"b", std::optional<int>{2}});
+  auto outer = make_frozen_map<inner_map, "empty"_fs, "after"_fs>(std::pair{"empty", inner_empty}, std::pair{"after", inner_after});
+  auto outer_json = std::string{};
+  auto const outer_ec = glz::write<glz::opts{.skip_null_members = true, .prettify = true}>(outer, outer_json);
+  REQUIRE(!outer_ec);
+  REQUIRE(outer_json == "{\n   \"empty\": {},\n   \"after\": {\n      \"b\": 2\n   }\n}");
+}
 #endif
 
 TEST_CASE("frozen_map basic shape", "[frozen_map]") {
