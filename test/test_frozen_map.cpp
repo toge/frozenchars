@@ -506,6 +506,10 @@ TEST_CASE("frozen_map iterators model random_access_iterator", "[frozen_map]") {
   static_assert(std::forward_iterator<Map::const_iterator>);
   static_assert(std::random_access_iterator<Map::iterator>);
   static_assert(std::random_access_iterator<Map::const_iterator>);
+  static_assert(std::same_as<typename Map::iterator::iterator_category, std::input_iterator_tag>);
+  static_assert(std::same_as<typename Map::const_iterator::iterator_category, std::input_iterator_tag>);
+  static_assert(std::same_as<typename Map::iterator::iterator_concept, std::random_access_iterator_tag>);
+  static_assert(std::same_as<typename Map::const_iterator::iterator_concept, std::random_access_iterator_tag>);
   auto map = Map{std::array<int, 2>{30, 5}};
   REQUIRE(map.begin()[1].first == "retry");
   REQUIRE(map.begin()[1].second == 5);

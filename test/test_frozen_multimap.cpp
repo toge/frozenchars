@@ -1,6 +1,7 @@
 #include "catch2/catch_all.hpp"
 
 #include <array>
+#include <concepts>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -129,6 +130,10 @@ TEST_CASE("frozen_multimap iterators model random_access_iterator", "[frozen_mul
   using Map = frozen_multimap<int, "gzip"_fs, "deflate"_fs, "gzip"_fs, "br"_fs>;
   static_assert(std::random_access_iterator<Map::iterator>);
   static_assert(std::random_access_iterator<Map::const_iterator>);
+  static_assert(std::same_as<typename Map::iterator::iterator_category, std::input_iterator_tag>);
+  static_assert(std::same_as<typename Map::const_iterator::iterator_category, std::input_iterator_tag>);
+  static_assert(std::same_as<typename Map::iterator::iterator_concept, std::random_access_iterator_tag>);
+  static_assert(std::same_as<typename Map::const_iterator::iterator_concept, std::random_access_iterator_tag>);
   auto const map = Map{std::array<int, 4>{1, 2, 3, 4}};
   // ソート順: br(4), deflate(2), gzip(1), gzip(3)
   REQUIRE(map.begin()[0].second == 4);

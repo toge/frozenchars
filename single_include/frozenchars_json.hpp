@@ -12370,11 +12370,12 @@ struct arrow_proxy {
 template <typename Value, typename Access>
 class indexed_iterator {
 public:
-  using iterator_category = std::random_access_iterator_tag;
   using value_type        = Value;
   using difference_type   = std::ptrdiff_t;
   using size_type         = std::size_t;
   using reference         = std::invoke_result_t<Access const&, size_type>;
+  using iterator_concept = std::random_access_iterator_tag;
+  using iterator_category = std::conditional_t<std::is_reference_v<reference>, std::random_access_iterator_tag, std::input_iterator_tag>;
   using arrow_proxy       = detail::arrow_proxy<reference>;
   using pointer           = std::conditional_t<std::is_reference_v<reference>,
                                                std::remove_reference_t<reference>*, arrow_proxy>;

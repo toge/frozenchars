@@ -1,5 +1,6 @@
 #include "catch2/catch_all.hpp"
 
+#include <concepts>
 #include <iterator>
 #include <string>
 #include <system_error>
@@ -198,6 +199,12 @@ TEST_CASE("frozen_trie iterators model random_access_iterator", "[frozen_trie]")
   static_assert(std::random_access_iterator<Map::iterator>);
   static_assert(std::random_access_iterator<Map::const_iterator>);
   static_assert(std::random_access_iterator<Set::iterator>);
+  static_assert(std::same_as<typename Map::iterator::iterator_category, std::input_iterator_tag>);
+  static_assert(std::same_as<typename Map::const_iterator::iterator_category, std::input_iterator_tag>);
+  static_assert(std::same_as<typename Map::iterator::iterator_concept, std::random_access_iterator_tag>);
+  static_assert(std::same_as<typename Map::const_iterator::iterator_concept, std::random_access_iterator_tag>);
+  static_assert(std::same_as<typename Set::iterator::iterator_category, std::random_access_iterator_tag>);
+  static_assert(std::same_as<typename Set::iterator::iterator_concept, std::random_access_iterator_tag>);
   auto map = Map{std::array<int, 3>{10, 20, 30}};
   CHECK(map.begin()[2].first == "z");
   CHECK(map.begin()[2].second == 30);

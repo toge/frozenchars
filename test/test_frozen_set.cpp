@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <iterator>
-#include <string>
 #include <ranges>
+#include <string>
 
 #include "frozenchars/literals.hpp"
 #include "frozenchars/set.hpp"
@@ -66,6 +67,8 @@ TEST_CASE("frozen_set iterator traversal", "[frozen_set]") {
 TEST_CASE("frozen_set iterator random access", "[frozen_set]") {
   using Set = frozen_set<"a"_fs, "b"_fs, "c"_fs>;
   static_assert(std::random_access_iterator<Set::iterator>);
+  static_assert(std::same_as<typename Set::iterator::iterator_category, std::random_access_iterator_tag>);
+  static_assert(std::same_as<typename Set::iterator::iterator_concept, std::random_access_iterator_tag>);
   auto const s = Set{};
   auto const v0 = s.begin()[0];
   auto const v1 = s.begin()[1];
