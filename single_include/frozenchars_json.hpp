@@ -20616,20 +20616,20 @@ template <FrozenString Input>
   auto const input_sv = Input.sv();
 
   // UTF-16 に変換し、内部で使うデリミタが入力に含まれていれば除去
-  auto u16 = *frozenchars::json::detail::utf8_to_utf16(input_sv);
-  {
-    std::u16string filtered;
-    filtered.reserve(u16.size());
-    for (auto c : u16) {
-      if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) {
-        filtered.push_back(c);
-      }
+  auto const u16_exp = frozenchars::json::detail::utf8_to_utf16(input_sv);
+  if (!u16_exp.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush: invalid UTF-8");
+  }
+  std::u16string filtered;
+  filtered.reserve(u16_exp->size());
+  for (auto c : *u16_exp) {
+    if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) {
+      filtered.push_back(c);
     }
-    u16 = std::move(filtered);
   }
 
   // JSON 構造文字を短い記号へ swap
-  auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(u16, true);
+  auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(filtered, true);
 
   // 繰り返し部分文字列を置換文字へ圧縮
   auto const result = frozenchars::json::detail::js_crush_utf16<char16_t>(swapped);
@@ -20642,7 +20642,11 @@ template <FrozenString Input>
   }
   output_u16.push_back(u'_');
 
-  return *frozenchars::json::detail::utf16_to_utf8(output_u16);
+  auto output_utf8 = frozenchars::json::detail::utf16_to_utf8(output_u16);
+  if (!output_utf8.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush: output is not valid UTF-8");
+  }
+  return std::move(*output_utf8);
 }
 
 /**
@@ -20692,7 +20696,11 @@ template <FrozenString Input>
     FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: crushed input must end with '_'");
   }
   auto const body_utf8 = input.substr(0, input.size() - 1);
-  auto u16 = *frozenchars::json::detail::utf8_to_utf16(body_utf8);
+  auto const u16_exp = frozenchars::json::detail::utf8_to_utf16(body_utf8);
+  if (!u16_exp.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: invalid UTF-8");
+  }
+  auto const& u16 = *u16_exp;
 
   // デリミタ U+0001 で body / split に分割
   std::u16string_view body = u16;
