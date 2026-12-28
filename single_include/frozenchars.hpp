@@ -15166,6 +15166,9 @@ struct enumerator {
   consteval auto cartesian_concat(std::vector<std::vector<std::string>> children) -> std::vector<std::string> {
     std::vector<std::string> acc{""};
     for (auto& child : children) {
+      if (!child.empty() && acc.size() > MaxStrings / child.size()) {
+        FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: enumeration exceeds MaxStrings");
+      }
       std::vector<std::string> next;
       next.reserve(acc.size() * child.size());
       for (auto const& prefix : acc) {
@@ -15325,6 +15328,7 @@ struct frozen_regex {
   /// @tparam MapFn 各キー string_view から値を計算する constexpr ラムダ（キャプチャ不可）
   template <auto MapFn>
   [[nodiscard]] static consteval auto regex_map() {
+    static_assert(count_v > 0, "regex_map requires at least one enumerated key");
     return regex_map_impl<MapFn>(std::make_index_sequence<count_v>{});
   }
 
@@ -15345,6 +15349,7 @@ struct frozen_regex {
   /// @tparam MapFn 各キー string_view から値を計算する constexpr ラムダ（キャプチャ不可）
   template <auto MapFn>
   [[nodiscard]] static consteval auto regex_trie_map() {
+    static_assert(count_v > 0, "regex_trie_map requires at least one enumerated key");
     return regex_trie_map_impl<MapFn>(std::make_index_sequence<count_v>{});
   }
 
@@ -15364,9 +15369,8 @@ private:
   }
 
   template <auto MapFn, std::size_t... Is>
-  static consteval auto regex_map_impl(std::index_sequence<Is...>)
-    -> frozen_map<decltype(MapFn(enumerated_keys_[0].sv())), enumerated_keys_[Is]...> {
-    using V = decltype(MapFn(enumerated_keys_[0].sv()));
+  static consteval auto regex_map_impl(std::index_sequence<Is...>) -> frozen_map<decltype(MapFn(std::string_view{})), enumerated_keys_[Is]...> {
+    using V = decltype(MapFn(std::string_view{}));
     return frozen_map<V, enumerated_keys_[Is]...>{
       std::array<V, count_v>{ MapFn(enumerated_keys_[Is].sv())... }
     };
@@ -15387,9 +15391,8 @@ private:
   }
 
   template <auto MapFn, std::size_t... Is>
-  static consteval auto regex_trie_map_impl(std::index_sequence<Is...>)
-    -> frozen_trie_map<decltype(MapFn(enumerated_keys_[0].sv())), enumerated_keys_[Is]...> {
-    using V = decltype(MapFn(enumerated_keys_[0].sv()));
+  static consteval auto regex_trie_map_impl(std::index_sequence<Is...>) -> frozen_trie_map<decltype(MapFn(std::string_view{})), enumerated_keys_[Is]...> {
+    using V = decltype(MapFn(std::string_view{}));
     return frozen_trie_map<V, enumerated_keys_[Is]...>{
       std::array<V, count_v>{ MapFn(enumerated_keys_[Is].sv())... }
     };
