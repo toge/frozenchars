@@ -897,6 +897,13 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME chrono_format_iso_date_invalid_calendar
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/chrono_format_iso_date_invalid_calendar.cpp
+  EXPECTED_TEXT "format_iso_date: ymd must be a valid calendar date"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
   NAME string_ops_pad_left_width_overflow
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_pad_left_width_overflow.cpp
   EXPECTED_TEXT "pad_left: Width must be less than SIZE_MAX"

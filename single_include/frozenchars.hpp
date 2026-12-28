@@ -18455,6 +18455,7 @@ template <size_t N>
 [[nodiscard]] constexpr auto format_iso_date(std::chrono::year_month_day ymd) noexcept -> FrozenString<11> {
   auto const y = static_cast<int>(ymd.year());
   FROZENCHARS_PRECONDITION(y >= 0 && y <= 9999, "format_iso_date: year must be in 0..9999");
+  FROZENCHARS_PRECONDITION(ymd.ok(), "format_iso_date: ymd must be a valid calendar date");
   auto const m = static_cast<unsigned>(ymd.month());
   auto const d = static_cast<unsigned>(ymd.day());
   auto const yb = detail::to_four_digits(static_cast<unsigned>(y));
