@@ -229,6 +229,33 @@ if(nanobench_FOUND)
   target_include_directories(wildcards INTERFACE ${wildcards_SOURCE_DIR}/single_include)
 endif()
 
+# frozen_std_format は __cpp_lib_constexpr_format 環境でのみ提供されるため、
+# 対応コンパイラかどうかを構成時に判定してテスト登録を切り替える。
+include(CheckCXXSourceCompiles)
+set(_frozenchars_saved_try_compile_target_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+if(MSVC)
+  set(CMAKE_REQUIRED_FLAGS "/std:c++latest")
+else()
+  set(CMAKE_REQUIRED_FLAGS "-std=c++23")
+endif()
+check_cxx_source_compiles([=[
+#include <format>
+#ifndef __cpp_lib_constexpr_format
+#error "constexpr std::format is not available"
+#endif
+constexpr auto value = std::formatted_size("{}", 42);
+static_assert(value == 2);
+int main() { return 0; }
+]=] FROZENCHARS_HAS_CONSTEXPR_FORMAT)
+unset(CMAKE_REQUIRED_FLAGS)
+if(_frozenchars_saved_try_compile_target_type STREQUAL "")
+  unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+else()
+  set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_frozenchars_saved_try_compile_target_type}")
+endif()
+unset(_frozenchars_saved_try_compile_target_type)
+
 # compile-fail ケースは ctest のテストとして登録する。
 # 静的_assert のメッセージを変更したら EXPECTED_TEXT も更新すること。
 function(add_compile_fail_test)
@@ -642,6 +669,16 @@ add_compile_fail_test(
   EXPECTED_TEXT "frozen_format: width must be non-zero"
   EXPECTED_TEXTS "expression did not evaluate to a constant"
 )
+
+if(FROZENCHARS_HAS_CONSTEXPR_FORMAT)
+  add_compile_fail_test(
+    NAME frozen_std_format_capacity_exceeded
+    SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_std_format_capacity_exceeded.cpp
+    EXPECTED_TEXT "frozen_std_format: output exceeds Capacity"
+    EXPECTED_TEXTS "expression did not evaluate to a constant"
+                   "call to immediate function"
+  )
+endif()
 
 add_compile_fail_test(
   NAME frozen_format_arg_type_mismatch_int
