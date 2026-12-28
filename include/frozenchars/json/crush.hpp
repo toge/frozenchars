@@ -26,20 +26,16 @@ template <FrozenString Input>
   if (!u16_exp.has_value()) {
     FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush: invalid UTF-8");
   }
-  auto u16 = *u16_exp;
-  {
-    std::u16string filtered;
-    filtered.reserve(u16.size());
-    for (auto c : u16) {
-      if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) {
-        filtered.push_back(c);
-      }
+  std::u16string filtered;
+  filtered.reserve(u16_exp->size());
+  for (auto c : *u16_exp) {
+    if (c != frozenchars::json::detail::JSON_CRUSH_DELIMITER) {
+      filtered.push_back(c);
     }
-    u16 = std::move(filtered);
   }
 
   // JSON 構造文字を短い記号へ swap
-  auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(u16, true);
+  auto const swapped = frozenchars::json::detail::json_crush_swap<char16_t>(filtered, true);
 
   // 繰り返し部分文字列を置換文字へ圧縮
   auto const result = frozenchars::json::detail::js_crush_utf16<char16_t>(swapped);
@@ -52,11 +48,11 @@ template <FrozenString Input>
   }
   output_u16.push_back(u'_');
 
-  auto const output_utf8 = frozenchars::json::detail::utf16_to_utf8(output_u16);
+  auto output_utf8 = frozenchars::json::detail::utf16_to_utf8(output_u16);
   if (!output_utf8.has_value()) {
     FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush: output is not valid UTF-8");
   }
-  return *output_utf8;
+  return std::move(*output_utf8);
 }
 
 /**
@@ -110,7 +106,7 @@ template <FrozenString Input>
   if (!u16_exp.has_value()) {
     FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::uncrush: invalid UTF-8");
   }
-  auto u16 = *u16_exp;
+  auto const& u16 = *u16_exp;
 
   // デリミタ U+0001 で body / split に分割
   std::u16string_view body = u16;
