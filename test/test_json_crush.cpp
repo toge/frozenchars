@@ -83,6 +83,20 @@ TEST_CASE("uncrush roundtrip", "[json][crush]") {
   // サロゲートペア
   STATIC_CHECK(frozenchars::json::uncrush<
                frozenchars::json::crush<R"({"a":"😀","b":"😀"})"_fs>()>().sv() == R"({"a":"😀","b":"😀"})");
+
+  // 複数の置換候補を使うケース
+  STATIC_CHECK(frozenchars::json::uncrush<frozenchars::json::crush<R"({"alpha":"abcabcabc","beta":"abcabc","gamma":"xyzxyzxyz","delta":"abcabcabc"})"_fs>()>().sv() ==
+               R"({"alpha":"abcabcabc","beta":"abcabc","gamma":"xyzxyzxyz","delta":"abcabcabc"})");
+}
+
+TEST_CASE("js_crush_utf16 keeps dictionary entries immutable", "[json][crush]") {
+  auto const result = frozenchars::json::detail::js_crush_utf16<char16_t>(u"abcdefgh_abcdefgh_abcdefgh_efgh_efgh");
+  REQUIRE(result.split == u"'!");
+  REQUIRE(result.crushed == u"!!!'_'!abcdefgh_'efgh");
+
+  auto const single = frozenchars::json::detail::js_crush_utf16<char16_t>(u"abcdefgh_abcdefgh_abcdefgh_efgh");
+  REQUIRE(single.split == u"!");
+  REQUIRE(single.crushed == u"!!!efgh!abcdefgh_");
 }
 
 TEST_CASE("crush handles swap expansion input", "[json][crush]") {
