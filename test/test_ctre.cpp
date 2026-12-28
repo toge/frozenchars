@@ -6,8 +6,19 @@
 #include <ctre.hpp>
 #include "frozenchars/string_ops.hpp"
 
+#include <string_view>
+
 using namespace frozenchars;
 using namespace frozenchars::literals;
+
+namespace {
+
+struct rvalue_only_sv {
+  std::string_view sv;
+  constexpr operator std::string_view() && noexcept { return sv; }
+};
+
+} // namespace
 
 /** @brief FrozenString から ctll::fixed_string への変換 (to_ctre) と CTRE 正規表現エンジンとの連携をテストする。 */
 // ---- コンパイル時検証: to_ctre パイプ ----
@@ -124,6 +135,15 @@ TEST_CASE("ctre_* wrappers are constexpr") {
   static_assert(ctre_tokenize<pattern>("abcdeabcde").begin() != ctre_tokenize<pattern>("abcdeabcde").end());
   static_assert(ctre_split<pattern>("xabcdeyabcdez").begin() != ctre_split<pattern>("xabcdeyabcdez").end());
   static_assert(ctre_search_all<pattern>("abcde-abcde").begin() != ctre_search_all<pattern>("abcde-abcde").end());
+
+  static_assert(ctre_match<pattern>(rvalue_only_sv{"abcde"}));
+  static_assert(ctre_search<pattern>(rvalue_only_sv{"xabcdey"}));
+  static_assert(ctre_starts_with<pattern>(rvalue_only_sv{"abcdef"}));
+  static_assert(ctre_range<pattern>(rvalue_only_sv{"abcde-abcde"}).begin() != ctre_range<pattern>(rvalue_only_sv{"abcde-abcde"}).end());
+  static_assert(ctre_tokenize<pattern>(rvalue_only_sv{"abcdeabcde"}).begin() != ctre_tokenize<pattern>(rvalue_only_sv{"abcdeabcde"}).end());
+  static_assert(ctre_split<pattern>(rvalue_only_sv{"xabcdeyabcdez"}).begin() != ctre_split<pattern>(rvalue_only_sv{"xabcdeyabcdez"}).end());
+  static_assert(ctre_search_all<pattern>(rvalue_only_sv{"abcde-abcde"}).begin() != ctre_search_all<pattern>(rvalue_only_sv{"abcde-abcde"}).end());
+  SUCCEED();
 }
 
 #endif // __has_include(<ctll/fixed_string.hpp>)
