@@ -262,6 +262,15 @@ TEST_CASE("frozen_map glaze write_json prettifies skipped members without stray 
   auto const partial_ec = glz::write<glz::opts{.skip_null_members = true, .prettify = true}>(partial, partial_json);
   REQUIRE(!partial_ec);
   REQUIRE(partial_json == "{\n   \"b\": 2\n}");
+
+  using inner_map = frozen_map<std::optional<int>, "a"_fs, "b"_fs>;
+  auto inner_empty = make_frozen_map<std::optional<int>, "a"_fs, "b"_fs>(std::pair{"a", std::optional<int>{}}, std::pair{"b", std::optional<int>{}});
+  auto inner_after = make_frozen_map<std::optional<int>, "a"_fs, "b"_fs>(std::pair{"a", std::optional<int>{}}, std::pair{"b", std::optional<int>{2}});
+  auto outer = make_frozen_map<inner_map, "empty"_fs, "after"_fs>(std::pair{"empty", inner_empty}, std::pair{"after", inner_after});
+  auto outer_json = std::string{};
+  auto const outer_ec = glz::write<glz::opts{.skip_null_members = true, .prettify = true}>(outer, outer_json);
+  REQUIRE(!outer_ec);
+  REQUIRE(outer_json == "{\n   \"empty\": {},\n   \"after\": {\n      \"b\": 2\n   }\n}");
 }
 #endif
 
