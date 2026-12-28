@@ -900,6 +900,7 @@ constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec cons
   // 浮動小数点: 型別（f/e/g）の表現生成と符号・配置処理
   } else if constexpr (FloatingPoint<T>) {
     double v = static_cast<double>(arg);
+    auto const is_finite = v == v && v <= std::numeric_limits<double>::max() && v >= -std::numeric_limits<double>::max();
     auto type = spec.type;
     if (type == '\0') type = 'g';  // 型未指定は汎用形式
     int prec = spec.precision;
@@ -945,7 +946,7 @@ constexpr auto format_field(Buf& buf, size_t pos, T const& arg, format_spec cons
     auto align = spec.align;
     if (align == '\0') align = '>';
 
-    if (spec.zero && spec.align == '\0') {
+    if (spec.zero && spec.align == '\0' && is_finite) {
       if (sign_char != '\0' && pos < max_pos) { buf[pos] = sign_char; ++pos; }
       for (size_t p = 0; p < pad; ++p) { if (pos < max_pos) buf[pos] = '0'; ++pos; }
       for (auto j = content_start; j < raw_len; ++j) { if (pos < max_pos) buf[pos] = raw[j]; ++pos; }
