@@ -369,3 +369,27 @@ TEST_CASE("frozen_format supports float precision beyond the legacy 128 byte wor
   auto const general = frozen_format<"{:.300}">(1.5);
   REQUIRE(general.sv() == "1.5");
 }
+#if defined(__cpp_lib_constexpr_format)
+TEST_CASE("frozen_std_format basic formatting", "[frozen_format][frozen_std_format]") {
+  constexpr auto value = frozen_std_format<"value={}"_fs>(42);
+  STATIC_CHECK(value.sv() == "value=42");
+  STATIC_CHECK(value.length == 8);
+  STATIC_CHECK(value.buffer[value.length] == '\0');
+
+  constexpr auto mixed = frozen_std_format<"{}:{:.2f}"_fs>(std::string_view{"pi"}, 3.14159);
+  STATIC_CHECK(mixed.sv() == "pi:3.14");
+}
+
+TEST_CASE("frozen_std_format capacity boundary", "[frozen_format][frozen_std_format]") {
+  // 出力 "42" (2 文字) + 終端 '\0' で Capacity=3 がちょうど収まる上限
+  constexpr auto exact = frozen_std_format<"{}"_fs, 3>(42);
+  STATIC_CHECK(exact.buffer.size() == 3);
+  STATIC_CHECK(exact.length == 2);
+  STATIC_CHECK(exact.sv() == "42");
+  STATIC_CHECK(exact.buffer[exact.length] == '\0');
+
+  constexpr auto roomy = frozen_std_format<"{}"_fs, 8>(42);
+  STATIC_CHECK(roomy.sv() == "42");
+  STATIC_CHECK(roomy.buffer[roomy.length] == '\0');
+}
+#endif
