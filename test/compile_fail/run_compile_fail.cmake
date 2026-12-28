@@ -59,7 +59,7 @@ if(EXPECTED_POS EQUAL -1)
   endif()
 endif()
 
-if(CASE_FORBIDDEN_TEXT)
+if(NOT "${CASE_FORBIDDEN_TEXT}" STREQUAL "")
   string(FIND "${COMPILE_OUTPUT}" "${CASE_FORBIDDEN_TEXT}" FORBIDDEN_POS)
   if(NOT FORBIDDEN_POS EQUAL -1)
     message(FATAL_ERROR "${CASE_NAME}: forbidden text found in compiler output: ${CASE_FORBIDDEN_TEXT}\n${COMPILE_OUTPUT}")

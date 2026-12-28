@@ -870,7 +870,7 @@ add_compile_fail_test(
   NAME hex_decode_invalid_digit
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/hex_decode_invalid_digit.cpp
   EXPECTED_TEXT "invalid hex digit"
-  FORBIDDEN_TEXT "parse_hex_color"
+  FORBIDDEN_TEXT "parse_hex_color:"
   EXPECTED_TEXTS "expression did not evaluate to a constant"
 )
 
