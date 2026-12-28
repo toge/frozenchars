@@ -183,8 +183,8 @@ namespace frozenchars::json::detail {
  */
 template <typename CharT>
 struct OrderedCandidate {
-  std::basic_string<CharT> value;  ///< 候補となる部分文字列
-  int64_t count;                   ///< 出現回数
+  std::basic_string<CharT> value; ///< 候補となる部分文字列
+  int64_t count;                  ///< 出現回数
 };
 
 /**
