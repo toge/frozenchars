@@ -31,8 +31,11 @@ namespace detail {
  */
 template <FrozenString Input>
 [[nodiscard]] consteval auto compressed_size() -> size_t {
-  auto const parsed = *frozenchars::json::detail::parse_json(Input.sv());
-  auto const result = frozenchars::json::detail::compress_to_string(parsed);
+  auto const parsed = frozenchars::json::detail::parse_json(Input.sv());
+  if (!parsed.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::compress: invalid JSON input");
+  }
+  auto const result = frozenchars::json::detail::compress_to_string(*parsed);
   return result.size() + 1;
 }
 
@@ -43,7 +46,11 @@ template <FrozenString Input>
  * @return std::string 復元した JSON テキスト
  */
 [[nodiscard]] consteval auto decompress_to_string(std::string_view const input) -> std::string {
-  auto const parsed = *frozenchars::json::detail::parse_json(input);
+  auto const parsed_exp = frozenchars::json::detail::parse_json(input);
+  if (!parsed_exp.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::decompress: invalid compressed JSON");
+  }
+  auto const& parsed = *parsed_exp;
 
   // 値テーブルの各要素を JSON リテラルテキストへ復元する
   auto literal_of = [](frozenchars::json::detail::json_value const& v) -> std::string {
@@ -53,8 +60,10 @@ template <FrozenString Input>
     case json_type::boolean: return v.bool_val ? "true" : "false";
     case json_type::number: return std::string(v.str_val);
     case json_type::string: return std::string(v.str_val);
-    default: std::unreachable();
+    default:
+      FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::decompress: invalid value table entry");
     }
+    return {};
   };
 
   std::vector<std::string> values;
@@ -66,13 +75,18 @@ template <FrozenString Input>
         key = key.substr(1, key.size() - 2);
       }
       if (key == "values") {
+        if (parsed.arr[i].type != frozenchars::json::detail::json_type::array) {
+          FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::decompress: values must be an array");
+        }
         for (auto const& e : parsed.arr[i].arr) values.push_back(literal_of(e));
       } else if (key == "root") {
         root_val = &parsed.arr[i];
       }
     }
   }
-  if (root_val == nullptr) std::unreachable();
+  if (root_val == nullptr) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::decompress: missing root");
+  }
 
   // root を再帰的に再構築する。文字列は Base62 参照として values へ解決する
   auto rebuild = [&](auto&& self, frozenchars::json::detail::json_value const& v) -> std::string {
@@ -103,12 +117,20 @@ template <FrozenString Input>
       if (ref.size() >= 2 && ref.front() == '"' && ref.back() == '"') {
         ref = ref.substr(1, ref.size() - 2);
       }
-      auto const idx = *frozenchars::json::detail::from_base62(ref);
-      if (idx >= values.size()) std::unreachable();
+      auto const base62_idx = frozenchars::json::detail::from_base62(ref);
+      if (!base62_idx.has_value()) {
+        FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::decompress: invalid Base62 reference");
+      }
+      auto const idx = *base62_idx;
+      if (idx >= values.size()) {
+        FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::decompress: reference out of range");
+      }
       return values[idx];
     }
-    default: std::unreachable();
+    default:
+      FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::decompress: invalid compressed root");
     }
+    return {};
   };
 
   return rebuild(rebuild, *root_val);
@@ -136,11 +158,18 @@ template <FrozenString Input>
   static_assert(frozenchars::detail::is_valid_utf8_string(Input.sv()), "frozenchars: json::crush_compress: invalid UTF-8");
 
   // まず構造圧縮（重複値をテーブル参照へ）
-  auto const parsed = *frozenchars::json::detail::parse_json(Input.sv());
-  auto const compressed_str = frozenchars::json::detail::compress_to_string(parsed);
+  auto const parsed = frozenchars::json::detail::parse_json(Input.sv());
+  if (!parsed.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush_compress: invalid JSON input");
+  }
+  auto const compressed_str = frozenchars::json::detail::compress_to_string(*parsed);
 
   // 続けて JSON-Crush 圧縮：UTF-16変換→デリミタ除去→swap→js_crush
-  auto u16 = *frozenchars::json::detail::utf8_to_utf16(compressed_str);
+  auto const u16_exp = frozenchars::json::detail::utf8_to_utf16(compressed_str);
+  if (!u16_exp.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush_compress: invalid UTF-8");
+  }
+  auto u16 = *u16_exp;
   {
     std::u16string filtered;
     filtered.reserve(u16.size());
@@ -160,7 +189,11 @@ template <FrozenString Input>
     output_u16.append(crush_result.split);
   }
   output_u16.push_back(u'_');
-  return *frozenchars::json::detail::utf16_to_utf8(output_u16);
+  auto const output_utf8 = frozenchars::json::detail::utf16_to_utf8(output_u16);
+  if (!output_utf8.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush_compress: output is not valid UTF-8");
+  }
+  return *output_utf8;
 }
 
 /**
@@ -187,8 +220,11 @@ template <FrozenString Input>
   requires(Input.length > 0)
 [[nodiscard]] consteval auto compress() -> FrozenString<detail::compressed_size<Input>()> {
   constexpr auto N = detail::compressed_size<Input>();
-  auto const parsed = *frozenchars::json::detail::parse_json(Input.sv());
-  auto const result = frozenchars::json::detail::compress_to_string(parsed);
+  auto const parsed = frozenchars::json::detail::parse_json(Input.sv());
+  if (!parsed.has_value()) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::compress: invalid JSON input");
+  }
+  auto const result = frozenchars::json::detail::compress_to_string(*parsed);
 
   auto res = FrozenString<N>{};
   for (size_t i = 0; i < result.size() && i < N - 1; ++i) {
@@ -237,7 +273,7 @@ template <FrozenString Input>
   auto const output_u8 = detail::crush_compress_to_string<Input>();
   // N は出力長から算出する。境界超過は consteval 評価時点でコンパイルエラーになる
   if (output_u8.size() >= N) {
-    std::unreachable();
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush_compress: output exceeds internal buffer");
   }
 
   auto res = result_t{};
