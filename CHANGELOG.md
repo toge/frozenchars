@@ -6,6 +6,43 @@
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-28
+
+### Added
+
+- `frozen_regex`: 量指定子のメタ文字 `\+` / `\*` / `\?` / `\{` / `\}` をエスケープしてリテラルとして扱えるようにした。
+- `frozen_trie_map`: `get_value_or` / `contains_all` / `operator==` を追加し、`make_frozen_trie_map` が pair-like な要素とムーブオンリーな値を扱えるようにした。
+- `fnv1a`: `SizeT` テンプレート引数で 32bit/64bit の符号なし整数を指定可能にし、`FrozenString` オーバーロードも `fnv1a<SizeT>(str)` に対応した。
+
+### Changed
+
+- Glaze 連携 (`glaze_frozen_map.hpp`): 内部ヘルパー `unescape_json_key` / `unescape_json_key_status` / `unescape_json_key_result` を `namespace glz` から `frozenchars::detail` へ移動した（直接利用している場合はソース非互換）。
+- `frozen_map` / `frozen_set`: `detail::lookup_index` で使わない長さテーブル・ソート済みインデックスを `if constexpr` で生成しないようにし、大規模マップ（301 キー CHD）のコンパイル時間・メモリ使用量を約 45% 削減した。
+- `json::crush` / `json::uncrush`: 候補部分文字列のハッシュ計算を累積化し、候補重複排除をソートベース化、出現文字記録を `std::bitset<65536>` から `std::array<bool, 256>` にしてコンパイル時計算量・メモリ消費を削減した。置換時に辞書領域を書き換えないようにしたため、一部入力では圧縮結果が従来と異なる。
+- `frozen_map` / `frozen_multimap` / `frozen_trie_map`: `indexed_iterator` のプロキシ参照時の `iterator_category` を `std::input_iterator_tag` に変更した（`iterator_concept` は `std::random_access_iterator_tag` のままで、C++20 ranges の `random_access_iterator` は維持）。
+- `ctre`: `ctre_match` / `ctre_search` / `ctre_starts_with` / `ctre_range` / `ctre_tokenize` / `ctre_split` / `ctre_search_all` を `constexpr` 対応し、`text` 引数を完全転送するようにした。
+- `frozen_format`: 非有限値（`inf` / `-inf` / `nan`）に対する `0` 埋め指定を無効化し、`std::format` 仕様どおりスペース埋めへフォールバックするようにした。
+- `char_utils`: `hex_digit_to_value` / `parse_hex_byte` の失敗メッセージを汎用の `"invalid hex digit"` に変更した。
+- `map.hpp`: `<map>` / `<unordered_map>` の不要な include を削減し、`std::hash<FrozenString<N>>` を `string.hpp` へ移動した。
+
+### Fixed
+
+- `FrozenString`: 変換コンストラクタに `requires (M <= N)` を付けてバッファ長を超える変換をオーバーロード解決で拒否するようにした。
+- `path`: `join` の連続 `/` 正規化・固定 2048 バッファによる戻り値肥大化・0 引数呼び出しを修正し、`basename` の末尾 `/` 処理を `dirname` と整合させた。
+- `fnv1a`: `SizeT` を符号なし 32/64bit 整数に制限し、`bool`・文字型・cv 修飾型を拒否するようにした。
+- `Hex` / `Bin` / `Oct`: 内部保持型を `unsigned long long` に統一し、`bool` を受け付けないようにした。
+- `chrono`: 不正入力時のコンパイル時診断の連鎖エラーを抑止し、`parse_date_macro` の年範囲（1970〜9999）を制約・README に明記した。`format_iso_date` で `ymd.ok()` による月・日のカレンダー妥当性検証を追加した。
+- `parse_number`（浮動小数点）: `big_uint` の必要容量上界を明記して境界チェックを追加し、最悪ケースで容量不足にならないことを `static_assert` で保証した。
+- `frozen_std_format`: 出力サイズ検査を `consteval` 関数内で行い、C++26 環境でコンパイルエラーにならないようにした。
+- `std::formatter<FrozenString<N>>`: `format` に `constexpr` を付与し、C++26 の `constexpr std::format` に対応した。
+- `utf8_substr` / `codepoint_to_utf8`: `Start + Count` のオーバーフローを回避し、`codepoint_to_utf8` で非 Unicode スカラー値（負数・サロゲート・U+10FFFF 超）をコンパイル時に拒否するようにした。
+- `frozen_regex`: 直積展開の `reserve` 前に `MaxStrings` 超過を検査し、`count_v == 0` のときの配列外参照を修正した。
+- `wildcard_match` / `wildcard_find_all`: プレフィックスとサフィックスが重複する入力を棄却し、`wildcard_find_all` の内部イテレータと range を `constexpr` 対応にした。
+- `json::compress` / `json::decompress` / `json::crush_compress`: `from_base62` の空文字・オーバーフロー検証を追加し、未検証の `std::expected` アンラップと `std::unreachable()` を `FROZENCHARS_CONSTEVAL_FAIL` に置き換えて不正な JSON・Base62 参照・UTF-8 の診断を統一した。
+- `json::crush` / `json::uncrush`: 不正な UTF-8・サロゲートによる展開結果の未検証アンラップを解消して診断を統一し、辞書領域の破損と二重評価を修正した。
+- Glaze 連携 (`glaze_frozen_map.hpp`): prettify で全メンバがスキップされた場合に余分な改行・空白を出さず `"{}"` を出力するようにした。
+- `case_conv.hpp`: 単体インクルード時に必要な `string_ops.hpp` を直接 include するようにした。
+
 ## [0.10.2] - 2026-12-27
 
 ### Changed
@@ -238,7 +275,8 @@
 
 - 一部機能に既知の不具合が残存しています（詳細は Issue を参照）。
 
-[Unreleased]: https://github.com/toge/frozenchars/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/toge/frozenchars/compare/v0.10.3...HEAD
+[0.10.3]: https://github.com/toge/frozenchars/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/toge/frozenchars/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/toge/frozenchars/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/toge/frozenchars/compare/v0.9.0...v0.10.0
