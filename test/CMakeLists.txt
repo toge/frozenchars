@@ -259,7 +259,7 @@ unset(_frozenchars_saved_try_compile_target_type)
 # compile-fail ケースは ctest のテストとして登録する。
 # 静的_assert のメッセージを変更したら EXPECTED_TEXT も更新すること。
 function(add_compile_fail_test)
-  cmake_parse_arguments(ARG "" "NAME;SOURCE;EXPECTED_TEXT" "EXPECTED_TEXTS" ${ARGN})
+  cmake_parse_arguments(ARG "" "NAME;SOURCE;EXPECTED_TEXT;FORBIDDEN_TEXT" "EXPECTED_TEXTS" ${ARGN})
 
   file(SHA256 "${ARG_SOURCE}" TEST_HASH)
   set(_work_dir "${CMAKE_CURRENT_BINARY_DIR}/compile_fail/${TEST_HASH}")
@@ -301,6 +301,7 @@ function(add_compile_fail_test)
             "-DCASE_WORK_DIR=${_work_dir}"
             "-DCASE_EXPECTED_TEXT=${ARG_EXPECTED_TEXT}"
             "-DCASE_EXPECTED_TEXTS=${ARG_EXPECTED_TEXTS}"
+            "-DCASE_FORBIDDEN_TEXT=${ARG_FORBIDDEN_TEXT}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/run_compile_fail.cmake
   )
   set_tests_properties(compile_fail_${ARG_NAME} PROPERTIES TIMEOUT 300)
@@ -869,6 +870,7 @@ add_compile_fail_test(
   NAME hex_decode_invalid_digit
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/hex_decode_invalid_digit.cpp
   EXPECTED_TEXT "invalid hex digit"
+  FORBIDDEN_TEXT "parse_hex_color"
   EXPECTED_TEXTS "expression did not evaluate to a constant"
 )
 
