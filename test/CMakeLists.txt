@@ -829,6 +829,13 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME hex_decode_invalid_digit
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/hex_decode_invalid_digit.cpp
+  EXPECTED_TEXT "invalid hex digit"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
   NAME split_numbers_invalid_token
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/split_numbers_invalid_token.cpp
   EXPECTED_TEXT "split_numbers: token is not a valid number"
