@@ -288,8 +288,8 @@ TEST_CASE("minify_html - 省略可能な終了タグ", "[minifier]")
     "<thead><tr><th>H</th></tr></thead>"
     "<tbody><tr><td>D</td></tr></tbody>"
     "</table>"_fs);
-  static_assert(html7.sv() == "<table><caption>T<thead><tr><th>H<tbody><tr><td>D</table>");
-  REQUIRE(html7.sv() == "<table><caption>T<thead><tr><th>H<tbody><tr><td>D</table>");
+  static_assert(html7.sv() == "<table><caption>T</caption><thead><tr><th>H<tbody><tr><td>D</table>");
+  REQUIRE(html7.sv() == "<table><caption>T</caption><thead><tr><th>H<tbody><tr><td>D</table>");
 }
 
 TEST_CASE("minify_html - オプション", "[minifier]")
@@ -359,7 +359,7 @@ TEST_CASE("minify_markup - 小容量バッファで境界外に書き込まな�
 
   std::array<char, 128> full{};
   auto const full_len = minify_markup(input, full.data(), full.size(), options);
-  REQUIRE(std::string_view(full.data(), full_len) == "<div class=x data-y=z disabled><span>hi</span> a> b</div>");
+  REQUIRE(std::string_view(full.data(), full_len) == "<div class=x data-y=z disabled><span>hi</span> a > b</div>");
 
   // 容量 0: nullptr と実バッファのどちらも書き込まず 0 を返す
   REQUIRE(minify_markup(input, nullptr, 0, options) == 0);
@@ -487,8 +487,8 @@ TEST_CASE("minify_html - <script> 外の // は JS コメント扱いしない",
 {
   auto constexpr r = minify_html(
     "<div>hello // world</div>"_fs);
-  static_assert(r.sv() == "<div>hello//world</div>");
-  REQUIRE(r.sv() == "<div>hello//world</div>");
+  static_assert(r.sv() == "<div>hello // world</div>");
+  REQUIRE(r.sv() == "<div>hello // world</div>");
 }
 
 TEST_CASE("minify_html - auto-preserve <py-script>", "[minifier]")
@@ -1165,6 +1165,147 @@ TEST_CASE("minify_html - <style> 内 CSS 文字列リテラルを保持する", 
   REQUIRE(escaped_trailing_space.sv() == "<style>.a\\ </style>");
 }
 
+TEST_CASE("minify_html - <script type=module> の type を保持する", "[minifier][regression]") {
+  auto constexpr module = minify_html("<script type=\"module\">let x = 1;</script>"_fs);
+  static_assert(module.sv() == "<script type=module>let x=1</script>");
+  REQUIRE(module.sv() == "<script type=module>let x=1</script>");
+
+  auto constexpr text_js = minify_html("<script type=\"text/javascript\">x</script>"_fs);
+  static_assert(text_js.sv() == "<script>x</script>");
+  REQUIRE(text_js.sv() == "<script>x</script>");
+
+  auto constexpr app_js = minify_html("<script type=\"application/javascript\">x</script>"_fs);
+  static_assert(app_js.sv() == "<script>x</script>");
+  REQUIRE(app_js.sv() == "<script>x</script>");
+}
+
+TEST_CASE("minify_html - 本文テキストの > = / 前後空白を保持する", "[minifier][regression]") {
+  auto constexpr symbols = minify_html("<p>a > b = c / d</p>"_fs);
+  static_assert(symbols.sv() == "<p>a > b = c / d");
+  REQUIRE(symbols.sv() == "<p>a > b = c / d");
+
+  auto constexpr inline_gt = minify_html("<p>a > <b>x</b></p>"_fs);
+  static_assert(inline_gt.sv() == "<p>a > <b>x</b>");
+  REQUIRE(inline_gt.sv() == "<p>a > <b>x</b>");
+}
+
+TEST_CASE("minify_html - 属性値の直後に自己閉じ / が来ても値を壊さない", "[minifier][regression]") {
+  auto constexpr quoted_space = minify_html("<input value=\"foo\" />"_fs);
+  static_assert(quoted_space.sv() == "<input value=\"foo\"/>");
+  REQUIRE(quoted_space.sv() == "<input value=\"foo\"/>");
+
+  auto constexpr quoted_no_space = minify_html("<input value=\"foo\"/>"_fs);
+  static_assert(quoted_no_space.sv() == "<input value=\"foo\"/>");
+  REQUIRE(quoted_no_space.sv() == "<input value=\"foo\"/>");
+
+  auto constexpr unquoted = minify_html("<input value=foo />"_fs);
+  static_assert(unquoted.sv() == "<input value=foo />");
+  REQUIRE(unquoted.sv() == "<input value=foo />");
+
+  auto constexpr removed_attr = minify_html("<input value=\"foo\" type=\"text\" />"_fs);
+  static_assert(removed_attr.sv() == "<input value=foo />");
+  REQUIRE(removed_attr.sv() == "<input value=foo />");
+}
+
+TEST_CASE("minify_html - 未終端コメントを末尾まで除去する", "[minifier][regression]") {
+  auto constexpr html = minify_html("<div><!-- abc"_fs);
+  static_assert(html.sv() == "<div>");
+  REQUIRE(html.sv() == "<div>");
+
+  auto constexpr style = minify_html("<style>a{color:red}/* abc"_fs);
+  static_assert(style.sv() == "<style>a{color:red}");
+  REQUIRE(style.sv() == "<style>a{color:red}");
+
+  auto constexpr style_closed = minify_html("<style>a{color:red}/* abc</style>"_fs);
+  static_assert(style_closed.sv() == "<style>a{color:red}</style>");
+  REQUIRE(style_closed.sv() == "<style>a{color:red}</style>");
+}
+
+TEST_CASE("minify_html - <style> CSS の構文を壊さない", "[minifier][regression]") {
+  auto constexpr selector_colon = minify_html("<style>.parent :hover { color: red; }</style>"_fs);
+  static_assert(selector_colon.sv() == "<style>.parent :hover{color:red}</style>");
+  REQUIRE(selector_colon.sv() == "<style>.parent :hover{color:red}</style>");
+
+  auto constexpr selector_colon_no_space = minify_html("<style>.parent:hover { color: red; }</style>"_fs);
+  static_assert(selector_colon_no_space.sv() == "<style>.parent:hover{color:red}</style>");
+  REQUIRE(selector_colon_no_space.sv() == "<style>.parent:hover{color:red}</style>");
+
+  auto constexpr comment_close = minify_html("<style>a{/* </style><p>hi</p>"_fs);
+  static_assert(comment_close.sv() == "<style>a{</style><p>hi");
+  REQUIRE(comment_close.sv() == "<style>a{</style><p>hi");
+
+  auto constexpr custom_prop = minify_html("<style>:root{--dark: ; color: red;}</style>"_fs);
+  static_assert(custom_prop.sv() == "<style>:root{--dark: ;color:red}</style>");
+  REQUIRE(custom_prop.sv() == "<style>:root{--dark: ;color:red}</style>");
+
+  auto constexpr custom_prop_space_before_brace = minify_html("<style>:root { --dark: ; }</style>"_fs);
+  static_assert(custom_prop_space_before_brace.sv() == "<style>:root{--dark: }</style>");
+  REQUIRE(custom_prop_space_before_brace.sv() == "<style>:root{--dark: }</style>");
+
+  auto constexpr custom_prop_multiline = minify_html("<style>:root {\n  --dark: ;\n}</style>"_fs);
+  static_assert(custom_prop_multiline.sv() == "<style>:root{--dark: }</style>");
+  REQUIRE(custom_prop_multiline.sv() == "<style>:root{--dark: }</style>");
+
+  auto constexpr custom_prop_no_semicolon = minify_html("<style>:root { --dark: }</style>"_fs);
+  static_assert(custom_prop_no_semicolon.sv() == "<style>:root{--dark: }</style>");
+  REQUIRE(custom_prop_no_semicolon.sv() == "<style>:root{--dark: }</style>");
+
+  auto constexpr self_closing = minify_html("<style/><span> hi </span>"_fs);
+  static_assert(self_closing.sv() == "<style/><span> hi </span>");
+  REQUIRE(self_closing.sv() == "<style/><span> hi </span>");
+
+  // 属性値の末尾 '/' を自己閉じタグと誤認せず CSS を minify する
+  auto constexpr attr_url_slash = minify_html("<style data-url=\"https://example.com/\">.a { color: red; }</style>"_fs);
+  static_assert(attr_url_slash.sv() == "<style data-url=https://example.com/>.a{color:red}</style>");
+  REQUIRE(attr_url_slash.sv() == "<style data-url=https://example.com/>.a{color:red}</style>");
+
+  auto constexpr attr_url_slash_comment = minify_html("<style data-url=\"https://example.com/\"><!--</style><p>hi</p>"_fs);
+  static_assert(attr_url_slash_comment.sv() == "<style data-url=https://example.com/><!--</style><p>hi");
+  REQUIRE(attr_url_slash_comment.sv() == "<style data-url=https://example.com/><!--</style><p>hi");
+
+  auto constexpr attr_unquoted_slash = minify_html("<style data-path=/a/> .a { color: red; }</style>"_fs);
+  static_assert(attr_unquoted_slash.sv() == "<style data-path=/a/>.a{color:red}</style>");
+  REQUIRE(attr_unquoted_slash.sv() == "<style data-path=/a/>.a{color:red}</style>");
+
+  auto constexpr attr_quoted_self_closing = minify_html("<style data-x=\"y\"/><span> hi </span>"_fs);
+  static_assert(attr_quoted_self_closing.sv() == "<style data-x=\"y\"/><span> hi </span>");
+  REQUIRE(attr_quoted_self_closing.sv() == "<style data-x=\"y\"/><span> hi </span>");
+
+  auto constexpr boolean_attr_self_closing = minify_html("<style scoped/><span> hi </span>"_fs);
+  static_assert(boolean_attr_self_closing.sv() == "<style scoped/><span> hi </span>");
+  REQUIRE(boolean_attr_self_closing.sv() == "<style scoped/><span> hi </span>");
+
+  auto constexpr another_boolean_attr_self_closing = minify_html("<style hidden/><span> hi </span>"_fs);
+  static_assert(another_boolean_attr_self_closing.sv() == "<style hidden/><span> hi </span>");
+  REQUIRE(another_boolean_attr_self_closing.sv() == "<style hidden/><span> hi </span>");
+}
+
+TEST_CASE("minify_html - boolean 属性・省略可能終了タグのテーブル修正", "[minifier][regression]") {
+  auto constexpr novalidate = minify_html("<input novalidate=\"novalidate\" />"_fs);
+  static_assert(novalidate.sv() == "<input novalidate/>");
+  REQUIRE(novalidate.sv() == "<input novalidate/>");
+
+  auto constexpr formnovalidate = minify_html("<input formnovalidate=\"formnovalidate\" />"_fs);
+  static_assert(formnovalidate.sv() == "<input formnovalidate/>");
+  REQUIRE(formnovalidate.sv() == "<input formnovalidate/>");
+
+  auto constexpr open_attr = minify_html("<details open=\"open\"></details>"_fs);
+  static_assert(open_attr.sv() == "<details open></details>");
+  REQUIRE(open_attr.sv() == "<details open></details>");
+
+  auto constexpr opened_not_boolean = minify_html("<div opened=\"opened\"></div>"_fs);
+  static_assert(opened_not_boolean.sv() == "<div opened=opened></div>");
+  REQUIRE(opened_not_boolean.sv() == "<div opened=opened></div>");
+
+  auto constexpr truncated_autopl = minify_html("<div autopl=\"autopl\"></div>"_fs);
+  static_assert(truncated_autopl.sv() == "<div autopl=autopl></div>");
+  REQUIRE(truncated_autopl.sv() == "<div autopl=autopl></div>");
+
+  auto constexpr optgroup = minify_html("<select><optgroup label=x><option>a</option></optgroup></select>"_fs);
+  static_assert(optgroup.sv() == "<select><optgroup label=x><option>a</select>");
+  REQUIRE(optgroup.sv() == "<select><optgroup label=x><option>a</select>");
+}
+
 TEST_CASE("minify_xml - <style>/<script> に HTML 専用処理を適用しない", "[minifier]") {
   // XML では <style> 内の CSS を minify しない（通常の空白正規化のみ）
   auto constexpr result = "<svg><style>/* comment */.foo { color: red; }</style></svg>"_fs
@@ -1174,7 +1315,7 @@ TEST_CASE("minify_xml - <style>/<script> に HTML 専用処理を適用しない
 
   // XML では <script> 内を JS として minify しない（通常の空白正規化のみ）
   using frozenchars::minify_xml;
-  static_assert(minify_xml("<root><script>var x = 1; // c\nvar y = 2;</script></root>").sv() == "<root><script>var x=1;//c var y=2;</script></root>");
+  static_assert(minify_xml("<root><script>var x = 1; // c\nvar y = 2;</script></root>").sv() == "<root><script>var x = 1; // c var y = 2;</script></root>");
 }
 
 TEST_CASE("minify_xml - HTML5 固有最適化を適用しない", "[minifier][regression]") {
