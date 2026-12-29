@@ -16,15 +16,15 @@
 - `dedent`: **挙動変更**。混在インデントの共通削除幅を空白文字数から先頭空白の完全一致プレフィクス長に変更した。`"  foo\n\tbar"` は先頭空白が削除されなくなり、空白のみの行は共通プレフィクスの計算から除外される。
 - `word_wrap`: **挙動変更**。単語間の連続空白の長さをまとめて折り返し幅と比較するようにし、幅に収まれば空白の個数を保持、超える場合は空白列をまとめて改行に置き換える。
 - `indent` / `word_wrap`: **ソース非互換**。戻り値の `FrozenString<N>` のバッファ長を必要なサイズに変更した。`indent<Width, Char>` は `N * (Width + 1) + 1`（従来は最低 2048）、`word_wrap` は `N`（従来は `N * 2`）になる。
+- `frozen_map` / `frozen_multimap` / `frozen_trie_map`: **ソース非互換**。`reference` / `const_reference` のキー型を `std::string_view const` に変更し、`indexed_iterator` に iterator→const_iterator 変換と関連型同士の異種比較・距離計算を追加、`arrow_proxy` に `first` / `second` 参照メンバを追加した（PR #223）。
+- `minify_html` / `minify_markup`: **挙動変更**。構文破壊バグ修正に伴い、出力が変わる入力がある（`<script type="module">` の `type` 保持、本文中の `>` / `=` / `/` 前後空白保持、`<style>` CSS セレクタの `:` 前空白保持など、PR #230）。
+- `frozen_regex`: **挙動変更**。中間の選択・連結列挙を重複除去し、一意化後の件数で `MaxStrings` を判定するように変更した。重複の多いパターンで上限判定の結果が変わる（PR #243）。
+- `constexpr_log` (`log.hpp`): `WithTimestamp = true` のタイムスタンプを 5 番目のテンプレート引数 `Timestamp`（`FrozenString` NTTP）で明示的に渡す方式に変更した（`__DATE__` / `__TIME__` をヘッダ内の inline / テンプレート本体から参照しないため。例: `constexpr_log<256, 8, true, log_level::trace, build_timestamp()>`）。`WithTimestamp = true` の既存コードは `Timestamp` の指定が必要（ソース非互換）。
+- `build_timestamp()` (`log.hpp`): 内部リンク（`static constexpr`）にし、解析処理を `detail::parse_build_timestamp(date, time)` に分離した。`build_timestamp()` は呼び出し側で `constexpr_log` の `Timestamp` NTTP に渡して使う。
 
 ### Deprecated
 
 - `json::crush` / `json::uncrush` / `json::compress` / `json::decompress` / `json::crush_compress`: JSON 圧縮・クラッシュ実装を [yase-json](https://github.com/toge/yase-json) へ移管する方針のため deprecated にした。0.11.0 で削除予定。移管先の対応 API は `yase_json::try_crush` / `try_uncrush` / `try_compress` / `try_decompress`。
-
-### Changed
-
-- `constexpr_log` (`log.hpp`): `WithTimestamp = true` のタイムスタンプを 5 番目のテンプレート引数 `Timestamp`（`FrozenString` NTTP）で明示的に渡す方式に変更した（`__DATE__` / `__TIME__` をヘッダ内の inline / テンプレート本体から参照しないため。例: `constexpr_log<256, 8, true, log_level::trace, build_timestamp()>`）。`WithTimestamp = true` の既存コードは `Timestamp` の指定が必要（ソース非互換）。
-- `build_timestamp()` (`log.hpp`): 内部リンク（`static constexpr`）にし、解析処理を `detail::parse_build_timestamp(date, time)` に分離した。`build_timestamp()` は呼び出し側で `constexpr_log` の `Timestamp` NTTP に渡して使う。
 
 ### Fixed
 
@@ -33,6 +33,7 @@
 - `freeze`: `freeze(FrozenString<N>)` を `constexpr` に変更し、`freeze(bool)` が `"true"` / `"false"` を返すようにした。
 - `constexpr_log::append_line` (`log.hpp`): 容量チェックの符号なし整数オーバーフローを修正し、`msg.size()` が巨大な場合のバッファ範囲外書き込み（UB）を防止した。
 - `frozen_map` / `frozen_set`: `detail::hash_impl` で CRC32C に加えてシードを 64bit 全体へ拡散した 64bit 補助ハッシュ（加算・奇数乗算・xor-shift）を合成し、CRC32C の GF(2) 線形性により同長キーが全シードで衝突してシード探索が失敗する問題を修正した。16 バイト（2 ワード）の同長衝突キーにも対応した。
+- Glaze 連携 (`CMakeLists.txt`): `FROZENCHARS_ENABLE_GLAZE=OFF` のとき、親プロジェクトの `glaze_FOUND` により `frozenchars::glaze` ターゲットが生成されてしまう問題を修正した（PR #238）。
 
 ## [0.10.3] - 2026-12-28
 
