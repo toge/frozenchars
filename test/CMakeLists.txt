@@ -679,6 +679,20 @@ add_compile_fail_test(
   EXPECTED_TEXTS "expression did not evaluate to a constant"
 )
 
+add_compile_fail_test(
+  NAME frozen_format_brace_fill
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_brace_fill.cpp
+  EXPECTED_TEXT "frozen_format: fill character cannot be '{' or '}'"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME frozen_format_brace_fill_close
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_format_brace_fill_close.cpp
+  EXPECTED_TEXT "frozen_format: fill character cannot be '{' or '}'"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
 if(FROZENCHARS_HAS_CONSTEXPR_FORMAT)
   add_compile_fail_test(
     NAME frozen_std_format_capacity_exceeded

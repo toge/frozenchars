@@ -66,14 +66,15 @@ struct format_spec {
   ++i;
   if (i >= end) return spec;
 
-  if (data[i] != '<' && data[i] != '>' && data[i] != '^') {
-    if (i + 1 < end) {
-      auto next = data[i + 1];
-      if (next == '<' || next == '>' || next == '^') {
-        spec.fill = data[i];
-        spec.align = next;
-        i += 2;
+  if (i + 1 < end) {
+    auto next = data[i + 1];
+    if (next == '<' || next == '>' || next == '^') {
+      if (data[i] == '{' || data[i] == '}') {
+        FROZENCHARS_CONSTEVAL_FAIL("frozen_format: fill character cannot be '{' or '}'");
       }
+      spec.fill = data[i];
+      spec.align = next;
+      i += 2;
     }
   }
   if (spec.align == '\0' && i < end) {
@@ -394,8 +395,10 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
     }
     return n;
   };
-  if (value != value)
-    return write_str("nan");
+  if (value != value) {
+    auto const negative = (std::bit_cast<std::uint64_t>(value) >> 63) != 0;
+    return write_str(negative ? "-nan" : "nan");
+  }
   if (value > std::numeric_limits<double>::max())
     return write_str("inf");
   if (value < -std::numeric_limits<double>::max())
@@ -522,8 +525,10 @@ constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int p
     }
     return n;
   };
-  if (value != value)
-    return write_str("nan");
+  if (value != value) {
+    auto const negative = (std::bit_cast<std::uint64_t>(value) >> 63) != 0;
+    return write_str(negative ? "-nan" : "nan");
+  }
   if (value > std::numeric_limits<double>::max())
     return write_str("inf");
   if (value < -std::numeric_limits<double>::max())
@@ -627,7 +632,7 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
   bool const explicit_precision = precision >= 0;
   if (precision < 0) precision = 6;
   if (explicit_precision)
-    precision = std::min(std::max(precision, 1), 18) - 1; // 科学計数法の小数桁数
+    precision = std::max(precision, 1) - 1; // 科学計数法の小数桁数
 
   std::array<char, WorkSize> fixed_buf{};  // 固定小数点表現の作業バッファ
   std::array<char, WorkSize> sci_buf{};    // 科学計数法表現の作業バッファ
@@ -717,16 +722,38 @@ constexpr auto write_sign(Buf& buf, size_t pos, bool is_negative, char sign_mode
  */
 [[nodiscard]] consteval auto max_precision_in(char const* data, size_t len) noexcept -> size_t {
   auto max_precision = 0uz;
-  for (auto i = 0uz; i + 1 < len; ++i) {
-    if (data[i] != '.') continue;
-    auto j = i + 1;
-    auto p = 0u;
-    while (j < len && data[j] >= '0' && data[j] <= '9') {
-      p = p * 10 + static_cast<unsigned>(data[j] - '0');
-      if (p > 9999) p = 9999;
-      ++j;
+  for (auto i = 0uz; i < len; ++i) {
+    if (data[i] == '{') {
+      if (i + 1 < len && data[i + 1] == '{') {
+        ++i;
+        continue;
+      }
+      auto j = i + 1;
+      while (j < len && data[j] != '}' && data[j] != ':')
+        ++j;
+      if (j < len && data[j] == ':') {
+        ++j;
+        while (j < len && data[j] != '}') {
+          if (data[j] != '.') {
+            ++j;
+            continue;
+          }
+          ++j;
+          auto p = 0u;
+          while (j < len && data[j] >= '0' && data[j] <= '9') {
+            p = p * 10 + static_cast<unsigned>(data[j] - '0');
+            if (p > 9999)
+              p = 9999;
+            ++j;
+          }
+          if (p > max_precision)
+            max_precision = p;
+        }
+        i = j;
+      }
+    } else if (data[i] == '}' && i + 1 < len && data[i + 1] == '}') {
+      ++i;
     }
-    if (j > i + 1 && p > max_precision) max_precision = p;
   }
   return max_precision;
 }
@@ -1107,12 +1134,11 @@ template <FrozenString Fmt, size_t Capacity = 4096, typename... Args>
 template <FrozenString Fmt, size_t Capacity = 4096, typename... Args>
 [[nodiscard]] consteval auto frozen_std_format(Args const&... args) noexcept {
   constexpr std::string_view fmt = Fmt.sv();
-  auto const size = std::formatted_size(fmt, args...);
-  if (size >= Capacity) {
-    FROZENCHARS_CONSTEVAL_FAIL("frozen_std_format: output exceeds Capacity");
-  }
   auto result = FrozenString<Capacity>{};
   auto const [ptr, count] = std::format_to_n(result.buffer.data(), Capacity - 1, fmt, args...);
+  if (static_cast<size_t>(count) >= Capacity) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozen_std_format: output exceeds Capacity");
+  }
   result.length = static_cast<size_t>(count);
   *ptr = '\0';
   return result;
