@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   linux-gcc:
     runs-on: ubuntu-latest
@@ -408,8 +411,8 @@ jobs:
 
       - name: Install wasi-sdk
         run: |
-          if [ ! -d /opt/wasi-sdk/bin/clang ]; then
-            curl -L https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+          if [ ! -x /opt/wasi-sdk/bin/clang ]; then
+            curl --fail -sSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
               -o /tmp/wasi-sdk.tar.gz
             mkdir -p /opt/wasi-sdk
             tar -xzf /tmp/wasi-sdk.tar.gz -C /opt/wasi-sdk --strip-components=1
@@ -432,9 +435,9 @@ jobs:
           path: |
             ~/vcpkg
             build/vcpkg_installed
-          key: ${{ runner.os }}-wasi-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-wasip1-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-wasi-vcpkg-
+            ${{ runner.os }}-wasip1-vcpkg-
 
       - name: Install vcpkg
         run: |
@@ -496,8 +499,8 @@ jobs:
 
       - name: Install wasi-sdk
         run: |
-          if [ ! -d /opt/wasi-sdk/bin/clang ]; then
-            curl -L https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz -o /tmp/wasi-sdk.tar.gz
+          if [ ! -x /opt/wasi-sdk/bin/clang ]; then
+            curl --fail -sSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz -o /tmp/wasi-sdk.tar.gz
             mkdir -p /opt/wasi-sdk
             tar -xzf /tmp/wasi-sdk.tar.gz -C /opt/wasi-sdk --strip-components=1
           fi
@@ -519,9 +522,9 @@ jobs:
           path: |
             ~/vcpkg
             build/vcpkg_installed
-          key: ${{ runner.os }}-wasi-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-wasip2-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-wasi-vcpkg-
+            ${{ runner.os }}-wasip2-vcpkg-
 
       - name: Install vcpkg
         run: |
