@@ -2608,6 +2608,11 @@ target_link_libraries(myapp PRIVATE frozenchars::glaze)
 `frozenchars::frozenchars` はコア機能だけを提供し、Glaze へ依存しません。`frozenchars::glaze` が同梱されるかは
 frozenchars の構成・ビルド時に Glaze を検出できたかで決まり、下流の利用時に検出をやり直してターゲットを追加することはありません。
 
+構成時の検出は CMake オプション `FROZENCHARS_ENABLE_GLAZE`（既定 `ON`）で制御します。`OFF` の場合は
+`find_package(glaze)` を実行せず、親プロジェクトで既に Glaze が見つかっていても `glaze_FOUND` を理由に
+`frozenchars::glaze` を生成・インストールしません。サブディレクトリ／`FetchContent` で組み込む場合は
+`add_subdirectory` の前に `set(FROZENCHARS_ENABLE_GLAZE OFF)` を指定します。
+
 ### インストール
 
 ```bash
