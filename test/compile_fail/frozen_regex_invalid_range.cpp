@@ -1,5 +1,5 @@
-#include "frozenchars/literals.hpp"
 #include "frozenchars/frozen_regex.hpp"
+#include "frozenchars/literals.hpp"
 
 using namespace frozenchars::literals;
 
