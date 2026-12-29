@@ -1,9 +1,12 @@
 #include "catch2/catch_all.hpp"
 
+#include <array>
 #include <concepts>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 
 #include "frozenchars/literals.hpp"
@@ -264,6 +267,38 @@ TEST_CASE("frozen_trie iterators model random_access_iterator", "[frozen_trie]")
   CHECK(map.begin()[2].second == 30);
   CHECK(Set::begin()[1] == "beta");
   CHECK(Set::end()[-1] == "gamma");
+}
+
+TEST_CASE("frozen_trie_map iterator converts to const_iterator and compares across types", "[frozen_trie]") {
+  using Map = frozen_trie_map<int, "x"_fs, "y"_fs, "z"_fs>;
+  static_assert(std::convertible_to<Map::iterator, Map::const_iterator>);
+  static_assert(!std::convertible_to<Map::const_iterator, Map::iterator>);
+  auto map = Map{std::array<int, 3>{10, 20, 30}};
+  Map::const_iterator ci = map.begin();
+  REQUIRE(ci == map.begin());
+  REQUIRE(map.begin() == ci);
+  REQUIRE(map.cbegin() == map.begin());
+  REQUIRE(map.end() == map.cend());
+  REQUIRE_FALSE(map.begin() == map.cend());
+  REQUIRE(map.cend() - map.begin() == 3);
+  REQUIRE(map.begin() < map.cend());
+  REQUIRE((map.cbegin() <=> map.end()) < 0);
+  REQUIRE(ci->first == "x");
+  REQUIRE(ci->second == 10);
+  REQUIRE(ci->first == (*ci).first);
+  REQUIRE(ci->second == (*ci).second);
+}
+
+TEST_CASE("frozen_trie_map reference key is const", "[frozen_trie]") {
+  using Map = frozen_trie_map<int, "x"_fs, "y"_fs>;
+  static_assert(std::same_as<typename Map::reference, std::pair<std::string_view const, int&>>);
+  static_assert(std::same_as<typename Map::const_reference, std::pair<std::string_view const, int const&>>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::iterator>().operator->()->first), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::iterator>().operator->()->key), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::const_iterator>().operator->()->first), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::const_iterator>().operator->()->key), std::string_view>);
+  static_assert(std::is_assignable_v<decltype(std::declval<Map::iterator>().operator->()->second), int>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::const_iterator>().operator->()->second), int>);
 }
 
 TEST_CASE("frozen_trie_index supports keys at the 255 character limit", "[frozen_trie]") {

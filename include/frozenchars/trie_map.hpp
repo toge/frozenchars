@@ -33,13 +33,13 @@ class frozen_trie_map {
   static_assert(sizeof...(Keys) > 0, "frozen_trie_map requires at least one key");
 
 public:
-  using key_type        = std::string_view;
-  using mapped_type     = T;
-  using size_type       = std::size_t;
+  using key_type = std::string_view;
+  using mapped_type = T;
+  using size_type = std::size_t;
   using difference_type = std::ptrdiff_t;
-  using value_type      = std::pair<std::string_view const, T>;
-  using reference       = std::pair<std::string_view, T&>;
-  using const_reference = std::pair<std::string_view, T const&>;
+  using value_type = std::pair<std::string_view const, T>;
+  using reference = std::pair<std::string_view const, T&>;
+  using const_reference = std::pair<std::string_view const, T const&>;
 
   /**
    * @brief イテレータ用の要素取り出し（宣言順のキー + 所有側の値配列）
@@ -50,6 +50,11 @@ public:
   template <typename Owner, typename Ref>
   struct entry_access {
     Owner* owner{};
+    constexpr entry_access() noexcept = default;
+    constexpr entry_access(Owner* o) noexcept : owner{o} {}
+    template <typename OtherOwner, typename OtherRef>
+      requires std::convertible_to<OtherOwner*, Owner*>
+    constexpr entry_access(entry_access<OtherOwner, OtherRef> const& other) noexcept : owner{other.owner} {}
     constexpr auto operator()(size_type i) const noexcept -> Ref { return Ref{lookup_::k_key_views_[i], owner->values_[i]}; }
   };
 

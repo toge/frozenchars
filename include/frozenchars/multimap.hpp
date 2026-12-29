@@ -101,8 +101,8 @@ public:
   using size_type = std::size_t;
   using difference_type = std::ptrdiff_t;
   using value_type = std::pair<std::string_view const, T>;
-  using reference = std::pair<std::string_view, T&>;
-  using const_reference = std::pair<std::string_view, T const&>;
+  using reference = std::pair<std::string_view const, T&>;
+  using const_reference = std::pair<std::string_view const, T const&>;
 
   /**
    * @brief イテレータ用の要素取り出し（ソート順のキー + ソート位置→宣言順で引いた値）
@@ -113,7 +113,14 @@ public:
   template <typename Owner, typename Ref>
   struct entry_access {
     Owner* owner{};
-    constexpr auto operator()(size_type i) const noexcept -> Ref { return Ref{lookup_::sorted_key_views_[i], owner->values_[static_cast<size_type>(lookup_::sorted_indices_[i])]}; }
+    constexpr entry_access() noexcept = default;
+    constexpr entry_access(Owner* o) noexcept : owner{o} {}
+    template <typename OtherOwner, typename OtherRef>
+      requires std::convertible_to<OtherOwner*, Owner*>
+    constexpr entry_access(entry_access<OtherOwner, OtherRef> const& other) noexcept : owner{other.owner} {}
+    constexpr auto operator()(size_type i) const noexcept -> Ref {
+      return Ref{lookup_::sorted_key_views_[i], owner->values_[static_cast<size_type>(lookup_::sorted_indices_[i])]};
+    }
   };
 
   using iterator = detail::indexed_iterator<value_type, entry_access<frozen_multimap, reference>>;

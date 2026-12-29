@@ -11,8 +11,10 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -524,6 +526,75 @@ TEST_CASE("frozen_map default-constructed iterators compare equal by type", "[fr
   REQUIRE(Map::const_iterator{} == Map::const_iterator{});
 }
 
+TEST_CASE("frozen_map iterator converts to const_iterator and compares across types", "[frozen_map]") {
+  using Map = frozen_map<int, "timeout"_fs, "retry"_fs>;
+  static_assert(std::convertible_to<Map::iterator, Map::const_iterator>);
+  static_assert(!std::convertible_to<Map::const_iterator, Map::iterator>);
+  auto map = Map{std::array<int, 2>{30, 5}};
+
+  Map::const_iterator ci = map.begin();
+  REQUIRE(ci == map.begin());
+  REQUIRE(map.begin() == ci);
+  REQUIRE(map.cbegin() == map.begin());
+  REQUIRE(map.begin() == map.cbegin());
+  REQUIRE(map.end() == map.cend());
+  REQUIRE(map.cend() == map.end());
+  REQUIRE_FALSE(map.begin() == map.cend());
+  REQUIRE(map.begin() != map.cend());
+  REQUIRE(map.cend() - map.begin() == 2);
+  REQUIRE(map.end() - ci == 2);
+  REQUIRE(ci - map.end() == -2);
+  REQUIRE(map.begin() < map.cend());
+  REQUIRE(map.cend() > map.begin());
+  REQUIRE((map.cbegin() <=> map.end()) < 0);
+  REQUIRE((map.begin() <=> map.cend()) < 0);
+  REQUIRE(ci->key == "timeout");
+  REQUIRE(ci->value == 30);
+}
+
+TEST_CASE("frozen_map iterator arrow_proxy exposes first and second", "[frozen_map]") {
+  auto map = make_frozen_map<int, "timeout"_fs, "retry"_fs>(std::pair{"retry", 5}, std::pair{"timeout", 30});
+  auto it = map.find("timeout");
+  REQUIRE(it != map.end());
+  static_assert(std::same_as<decltype(it->first), std::string_view const&>);
+  static_assert(std::same_as<decltype(it->second), int&>);
+  static_assert(std::same_as<decltype(it->first), decltype(it->key)>);
+  static_assert(std::same_as<decltype(it->second), decltype(it->value)>);
+  REQUIRE(it->first == "timeout");
+  REQUIRE(it->second == 30);
+  REQUIRE(it->first == (*it).first);
+  REQUIRE(it->second == (*it).second);
+  it->second += 2;
+  REQUIRE(map["timeout"] == 32);
+
+  auto const cmap = make_frozen_map<int, "timeout"_fs>(std::pair{"timeout", 30});
+  auto cit = cmap.find("timeout");
+  static_assert(std::same_as<decltype(cit->first), std::string_view const&>);
+  static_assert(std::same_as<decltype(cit->second), int const&>);
+  REQUIRE(cit->first == (*cit).first);
+  REQUIRE(cit->second == (*cit).second);
+}
+
+TEST_CASE("frozen_map reference key is const", "[frozen_map]") {
+  using Map = frozen_map<int, "timeout"_fs, "retry"_fs>;
+  static_assert(std::same_as<typename Map::reference, std::pair<std::string_view const, int&>>);
+  static_assert(std::same_as<typename Map::const_reference, std::pair<std::string_view const, int const&>>);
+  auto map = Map{std::array<int, 2>{30, 5}};
+  using Iter = Map::iterator;
+  using CIter = Map::const_iterator;
+  static_assert(!std::is_assignable_v<decltype((*std::declval<Iter>()).first), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype((*std::declval<CIter>()).first), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Iter>().operator->()->first), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Iter>().operator->()->key), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<CIter>().operator->()->first), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<CIter>().operator->()->key), std::string_view>);
+  static_assert(std::is_assignable_v<decltype((*std::declval<Iter>()).second), int>);
+  static_assert(std::is_assignable_v<decltype(std::declval<Iter>().operator->()->second), int>);
+  static_assert(!std::is_assignable_v<decltype((*std::declval<CIter>()).second), int>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<CIter>().operator->()->second), int>);
+  REQUIRE((*map.begin()).first == "timeout");
+}
+
 TEST_CASE("frozen_map iterator operator-> exposes key and value", "[frozen_map]") {
   auto map = make_frozen_map<int, "timeout"_fs, "retry"_fs>(
     std::pair{"retry", 5},
@@ -568,12 +639,18 @@ TEST_CASE("frozen_map iterator arrow_proxy copy rebinds references", "[frozen_ma
   REQUIRE(&first.ref_v.first != &copy.ref_v.first);
   REQUIRE(&copy.key == &copy.ref_v.first);
   REQUIRE(&copy.value == &copy.ref_v.second);
+  REQUIRE(&copy.first == &copy.ref_v.first);
+  REQUIRE(&copy.second == &copy.ref_v.second);
   REQUIRE(copy.key == "hello");
   REQUIRE(copy.value == 1);
+  REQUIRE(copy.first == "hello");
+  REQUIRE(copy.second == 1);
 
   auto moved = std::move(copy);
   REQUIRE(&moved.key == &moved.ref_v.first);
   REQUIRE(&moved.value == &moved.ref_v.second);
+  REQUIRE(&moved.first == &moved.ref_v.first);
+  REQUIRE(&moved.second == &moved.ref_v.second);
   REQUIRE(moved.key == "hello");
   REQUIRE(moved.value == 1);
 }
