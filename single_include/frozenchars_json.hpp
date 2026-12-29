@@ -9144,6 +9144,16 @@ FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_brace_kind(char const* output, 
   if (had_newline && (word == "return" || word == "yield")) {
     return 0;
   }
+  // export default の '{' はオブジェクトリテラル（default: のラベルは ':' 経由で判定済み）
+  if (word == "default") {
+    auto k = start;
+    while (k > 0 && (output[k - 1] == ' ' || output[k - 1] == '\t' || output[k - 1] == '\n' || output[k - 1] == '\r'))
+      --k;
+    auto const prev_end = k;
+    while (k > 0 && is_word(output[k - 1]))
+      --k;
+    return k < prev_end && std::string_view{output + k, prev_end - k} == "export" ? 1 : 0;
+  }
   constexpr std::string_view keywords[] = {"return", "yield", "await", "typeof", "case", "in", "of", "new", "delete", "void", "throw"};
   for (auto const kw : keywords) {
     if (word == kw)
