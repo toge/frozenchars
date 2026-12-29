@@ -1097,7 +1097,7 @@ template <size_t Width, char Fill = ' ', typename T>
  */
 template <FrozenString Delim, size_t ElemN, size_t Count>
 [[nodiscard]] auto consteval join(std::array<FrozenString<ElemN>, Count> const& arr) noexcept {
-  constexpr auto NEW_SIZE = (ElemN * Count) + (Delim.size() * (Count > 0 ? Count - 1 : 0)) + 1;
+  constexpr auto NEW_SIZE = ((ElemN - 1) * Count) + (Delim.size() * (Count > 0 ? Count - 1 : 0)) + 1;
   auto           res      = FrozenString<NEW_SIZE>{};
   auto           offset   = 0uz;
   for (auto i = 0uz; i < Count; ++i) {
@@ -1124,7 +1124,7 @@ template <FrozenString Delim, size_t ElemN, size_t Count>
 template <FrozenString Delim, typename... Args>
   requires(sizeof...(Args) > 0)
 [[nodiscard]] auto consteval join(Args const&... args) noexcept {
-  constexpr auto NEW_SIZE = (sizeof(freeze(args).buffer) + ... + 0uz) + Delim.size() * (sizeof...(Args) - 1) + 1;
+  constexpr auto NEW_SIZE = ((sizeof(freeze(args).buffer) - 1) + ... + 0uz) + Delim.size() * (sizeof...(Args) - 1) + 1;
   auto res = FrozenString<NEW_SIZE>{};
   auto offset = 0uz;
   auto first = true;

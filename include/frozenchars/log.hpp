@@ -33,8 +33,12 @@ namespace detail {
  *
  * @details __DATE__ / __TIME__ マクロを含まないため、複数 TU で安全に共有できる。
  *
- * @param date __DATE__ 形式の日付文字列 "Mmm DD YYYY"
- * @param time __TIME__ 形式の時刻文字列 "HH:MM:SS"
+ * @param date __DATE__ 形式の日付文字列 "Mmm DD YYYY"（長さ 11 以上。書式検証は行わない）
+ * @param time __TIME__ 形式の時刻文字列 "HH:MM:SS"（長さ 8 以上。書式検証は行わない）
+ * @pre date は `__DATE__` と同じ書式（月名 3 文字・空白・日 2 文字（1 桁日は先頭空白）・空白・年 4 桁）、time は `__TIME__` と同じ書式（2 桁ずつの時:分:秒）であること。
+ *      値の書式は検証されない。date の長さ不足や年が 0..9999 の範囲外になる不正入力では、
+ *      後段の `FROZENCHARS_PRECONDITION` により定数評価時はコンパイルエラー、実行時は `std::abort()` になる。
+ *      time の長さ不足は 0 秒として扱われる。
  * @return FrozenString<21> ローカル日時文字列（length は 19、末尾に '\0' を含む）
  */
 [[nodiscard]] constexpr auto parse_build_timestamp(std::string_view date, std::string_view time) noexcept -> FrozenString<21> {

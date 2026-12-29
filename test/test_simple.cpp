@@ -396,9 +396,12 @@ TEST_CASE("variadic join") {
   static_assert(res2.sv() == "one - two");
   REQUIRE(res2.sv() == "one - two");
 
-  // 結果バッファは各引数のバッファ長 + 区切り + 終端のみ（2048 固定を廃止）
+  // 結果バッファは各引数の最大文字数 + 区切り + 終端のみ（2048 固定を廃止）
   auto constexpr small = join<",">("a"_fs, "b"_fs, "c"_fs);
-  static_assert(sizeof(small.buffer) == 9);
+  static_assert(sizeof(small.buffer) == 6);
+  auto constexpr arr_join = join<",">(std::array{"a"_fs, "b"_fs, "c"_fs});
+  static_assert(sizeof(arr_join.buffer) == 6);
+  static_assert(arr_join.sv() == "a,b,c");
 
   // 2048 バイト超の引数も受け付ける
   auto constexpr big = join<",">("x"_fs, repeat_char<2100, 'a'>(), "y"_fs);
