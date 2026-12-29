@@ -106,6 +106,17 @@ TEST_CASE("frozen_format alignment", "[frozen_format]") {
     auto r = frozen_format<"{:^10}"_fs>(-42);
     REQUIRE(strcmp(r.sv().data(), "   -42    ") == 0);
   }
+  SECTION("alignment characters are accepted as fill") {
+    constexpr auto r1 = frozen_format<"{:<<5}"_fs>(42);
+    static_assert(r1.sv() == "42<<<");
+    REQUIRE(r1.sv() == "42<<<");
+    constexpr auto r2 = frozen_format<"{:>>5}"_fs>(42);
+    static_assert(r2.sv() == ">>>42");
+    REQUIRE(r2.sv() == ">>>42");
+    constexpr auto r3 = frozen_format<"{:^^6}"_fs>(42);
+    static_assert(r3.sv() == "^^42^^");
+    REQUIRE(r3.sv() == "^^42^^");
+  }
 }
 
 TEST_CASE("frozen_format sign", "[frozen_format]") {
@@ -227,6 +238,39 @@ TEST_CASE("frozen_format general format with explicit precision", "[frozen_forma
   REQUIRE(frozen_format<"{:.3}"_fs>(12.3456).sv() == "12.3");
   REQUIRE(frozen_format<"{:.1g}"_fs>(0.0).sv() == "0");
   REQUIRE(frozen_format<"{:.3G}"_fs>(1234.0).sv() == "1.23E+03");
+  // 丸め繰り上がりで 10 進指数が増える境界
+  REQUIRE(frozen_format<"{:.1g}"_fs>(9.999).sv() == "1e+01");
+  REQUIRE(frozen_format<"{:.2g}"_fs>(99.99).sv() == "1e+02");
+  // long long 範囲を超える値でも固定小数点表現を選択した場合は正確な 10 進展開を使う
+  REQUIRE(frozen_format<"{:.20g}"_fs>(1.5e19).sv() == "15000000000000000000");
+  REQUIRE(frozen_format<"{:.20g}"_fs>(9.223372036854776e18).sv() == "9223372036854775808");
+  REQUIRE(frozen_format<"{:.20g}"_fs>(-1.5e19).sv() == "-15000000000000000000");
+  REQUIRE(frozen_format<"{:.20g}"_fs>(1.2345678901234567e20).sv() == "1.2345678901234566758e+20");
+  REQUIRE(frozen_format<"{:.25g}"_fs>(1.2345678901234567e20).sv() == "123456789012345667584");
+}
+
+TEST_CASE("frozen_format general default precision handles extreme exponents", "[frozen_format]") {
+  constexpr auto huge = frozen_format<"{}"_fs>(1e100);
+  static_assert(huge.sv() == "1e+100");
+  REQUIRE(huge.sv() == "1e+100");
+  REQUIRE(frozen_format<"{}"_fs>(-1e100).sv() == "-1e+100");
+  REQUIRE(frozen_format<"{:g}"_fs>(1e308).sv() == "1e+308");
+  REQUIRE(frozen_format<"{:g}"_fs>(1e-100).sv() == "1e-100");
+  REQUIRE(frozen_format<"{}"_fs>(std::numeric_limits<double>::max()).sv() == "1.797693e+308");
+}
+
+TEST_CASE("frozen_format preserves negative NaN sign", "[frozen_format]") {
+  constexpr auto neg_nan = -std::numeric_limits<double>::quiet_NaN();
+  constexpr auto pos_nan = std::numeric_limits<double>::quiet_NaN();
+  constexpr auto r1 = frozen_format<"{:f}"_fs>(neg_nan);
+  static_assert(r1.sv() == "-nan");
+  REQUIRE(r1.sv() == "-nan");
+  REQUIRE(frozen_format<"{:+f}"_fs>(neg_nan).sv() == "-nan");
+  REQUIRE(frozen_format<"{:e}"_fs>(neg_nan).sv() == "-nan");
+  REQUIRE(frozen_format<"{:g}"_fs>(neg_nan).sv() == "-nan");
+  REQUIRE(frozen_format<"{:F}"_fs>(neg_nan).sv() == "-NAN");
+  REQUIRE(frozen_format<"{:f}"_fs>(pos_nan).sv() == "nan");
+  REQUIRE(frozen_format<"{:+f}"_fs>(pos_nan).sv() == "+nan");
 }
 
 TEST_CASE("frozen_format preserves negative zero", "[frozen_format]") {
@@ -346,6 +390,24 @@ TEST_CASE("frozen_format huge width and precision saturate", "[frozen_format]") 
   constexpr std::string_view huge_precision = "{:.99999999999f}";
   constexpr auto spec_p = detail::parse_spec(huge_precision.data(), huge_precision.size(), 0, huge_precision.size() - 1);
   static_assert(spec_p.precision == 9999 && spec_p.type == 'f');
+}
+
+TEST_CASE("frozen_format general precision is not clamped to 18 digits", "[frozen_format]") {
+  constexpr auto third = frozen_format<"{:.25g}"_fs>(1.0 / 3.0);
+  static_assert(third.sv() == "0.3333333333333333148296163");
+  REQUIRE(third.sv() == "0.3333333333333333148296163");
+  REQUIRE(frozen_format<"{:.20g}"_fs>(1.0 / 3.0).sv() == "0.33333333333333331483");
+}
+
+TEST_CASE("max_precision_in ignores text outside format fields", "[frozen_format]") {
+  constexpr std::string_view literal = "192.168.0.10000 {}";
+  static_assert(detail::max_precision_in(literal.data(), literal.size()) == 0);
+  constexpr std::string_view fields = "{:.25g} {:3d} {{.999}}";
+  static_assert(detail::max_precision_in(fields.data(), fields.size()) == 25);
+
+  constexpr auto r = frozen_format<"192.168.0.10000 {}"_fs>(42);
+  static_assert(r.sv() == "192.168.0.10000 42");
+  REQUIRE(r.sv() == "192.168.0.10000 42");
 }
 
 TEST_CASE("frozen_format float rounding matches exact double value", "[frozen_format]") {

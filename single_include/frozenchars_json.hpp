@@ -17856,14 +17856,16 @@ struct format_spec {
   ++i;
   if (i >= end) return spec;
 
-  if (data[i] != '<' && data[i] != '>' && data[i] != '^') {
-    if (i + 1 < end) {
-      auto next = data[i + 1];
-      if (next == '<' || next == '>' || next == '^') {
-        spec.fill = data[i];
-        spec.align = next;
-        i += 2;
+  if (i + 1 < end) {
+    auto next = data[i + 1];
+    if (next == '<' || next == '>' || next == '^') {
+      // '}' はフィールド終端として先に区切られるため fill になり得ない
+      if (data[i] == '{') {
+        FROZENCHARS_CONSTEVAL_FAIL("frozen_format: fill character cannot be '{'");
       }
+      spec.fill = data[i];
+      spec.align = next;
+      i += 2;
     }
   }
   if (spec.align == '\0' && i < end) {
@@ -18165,46 +18167,35 @@ constexpr auto make_exact_decimal(double value) noexcept -> format_exact_decimal
   return out;
 }
 
-template <typename Buf>
-constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int precision) noexcept -> size_t;
+/**
+ * @brief 10 進展開の keep 桁目以降を最近接偶数丸めで切り上げるか判定する
+ *
+ * @param dec 非負有限値の正確な 10 進展開
+ * @param keep 保持する先頭桁数（1 以上かつ dec.length 未満）
+ * @return bool 切り上げるなら true
+ */
+constexpr auto format_decimal_round_up(format_exact_decimal const& dec, size_t keep) noexcept -> bool {
+  auto const next = dec.digits[keep];
+  if (next > '5')
+    return true;
+  if (next < '5')
+    return false;
+  for (size_t i = keep + 1; i < dec.length; ++i) {
+    if (dec.digits[i] != '0')
+      return true;
+  }
+  return ((dec.digits[keep - 1] - '0') & 1) != 0;
+}
 
 /**
- * @brief 浮動小数点数を固定小数点形式でバッファに書き込む
+ * @brief 非負有限値の正確な 10 進展開を固定小数点形式でバッファに書き込む
  *
- * 小数部は入力 double の正確な 10 進値に対する最近接偶数丸め（std::format と同じ）。
- * long long で正確に表せない巨大値は科学計数法へフォールバックする。
+ * 上位関数で符号・NaN・無限大は処理済みとする。
  */
 template <typename Buf>
-constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precision) noexcept -> size_t {
-  auto const write_str = [&](std::string_view s) noexcept {
-    auto n = 0uz;
-    for (auto const ch : s) {
-      buf[pos + n] = ch;
-      ++n;
-    }
-    return n;
-  };
-  if (value != value)
-    return write_str("nan");
-  if (value > std::numeric_limits<double>::max())
-    return write_str("inf");
-  if (value < -std::numeric_limits<double>::max())
-    return write_str("-inf");
-
+constexpr auto format_float_fixed_decimal(Buf& buf, size_t pos, format_exact_decimal const& dec, int precision) noexcept -> size_t {
   auto written = 0uz;
-  if (detail::is_negative(value)) {
-    buf[pos + written] = '-';
-    ++written;
-    value = -value;
-  }
-
-  // long long で正確に表せない値は科学計数法で出力する
-  if (value >= static_cast<double>(std::numeric_limits<long long>::max())) {
-    return written + format_float_scientific(buf, pos + written, value, precision);
-  }
-
   auto const p = std::max(precision, 0);
-  auto const dec = make_exact_decimal(value);
   auto const quotient_digits = dec.point + p;
 
   std::array<char, 1024> rounded{};
@@ -18231,38 +18222,23 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
     for (size_t i = 0; i < keep; ++i)
       rounded[i] = dec.digits[i];
     rounded_len = keep;
-    if (keep < dec.length) {
-      auto const next = dec.digits[keep];
-      auto round_up = next > '5';
-      if (next == '5') {
-        auto nonzero_tail = false;
-        for (size_t i = keep + 1; i < dec.length; ++i) {
-          if (dec.digits[i] != '0') {
-            nonzero_tail = true;
-            break;
-          }
+    if (keep < dec.length && format_decimal_round_up(dec, keep)) {
+      size_t idx = rounded_len;
+      auto carry = true;
+      while (idx > 0 && carry) {
+        --idx;
+        if (rounded[idx] < '9') {
+          rounded[idx] = static_cast<char>(rounded[idx] + 1);
+          carry = false;
+        } else {
+          rounded[idx] = '0';
         }
-        if (nonzero_tail || ((rounded[keep - 1] - '0') & 1) != 0)
-          round_up = true;
       }
-      if (round_up) {
-        size_t idx = rounded_len;
-        auto carry = true;
-        while (idx > 0 && carry) {
-          --idx;
-          if (rounded[idx] < '9') {
-            rounded[idx] = static_cast<char>(rounded[idx] + 1);
-            carry = false;
-          } else {
-            rounded[idx] = '0';
-          }
-        }
-        if (carry) {
-          for (size_t i = rounded_len; i > 0; --i)
-            rounded[i] = rounded[i - 1];
-          rounded[0] = '1';
-          ++rounded_len;
-        }
+      if (carry) {
+        for (size_t i = rounded_len; i > 0; --i)
+          rounded[i] = rounded[i - 1];
+        rounded[0] = '1';
+        ++rounded_len;
       }
     }
   }
@@ -18297,38 +18273,15 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
 }
 
 /**
- * @brief 浮動小数点数を科学計数法(例:1.2e+03)でバッファに書き込む
+ * @brief 非負有限値の正確な 10 進展開を科学計数法でバッファに書き込む
  *
- * 仮数部は入力 double の正確な 10 進値に対する最近接偶数丸め。
- * 繰り上がりで 9.99 -> 1.00e+01 のように指数が増える。
+ * 上位関数で符号・NaN・無限大は処理済みとする。
  */
 template <typename Buf>
-constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int precision) noexcept -> size_t {
-  auto const write_str = [&](std::string_view s) noexcept {
-    auto n = 0uz;
-    for (auto const ch : s) {
-      buf[pos + n] = ch;
-      ++n;
-    }
-    return n;
-  };
-  if (value != value)
-    return write_str("nan");
-  if (value > std::numeric_limits<double>::max())
-    return write_str("inf");
-  if (value < -std::numeric_limits<double>::max())
-    return write_str("-inf");
-
+constexpr auto format_float_scientific_decimal(Buf& buf, size_t pos, format_exact_decimal const& dec, int precision) noexcept -> size_t {
   auto written = 0uz;
-  if (detail::is_negative(value)) {
-    buf[pos + written] = '-';
-    ++written;
-    value = -value;
-  }
-
   auto const p = std::max(precision, 0);
   auto const sig_digits = static_cast<size_t>(p) + 1;
-  auto const dec = make_exact_decimal(value);
   std::array<char, 1024> rounded{};
   size_t stored = 0;
   auto exponent = 0;
@@ -18342,20 +18295,7 @@ constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int p
       for (size_t i = 0; i < sig_digits; ++i)
         rounded[i] = dec.digits[i];
       stored = sig_digits;
-      auto const next = dec.digits[sig_digits];
-      auto round_up = next > '5';
-      if (next == '5') {
-        auto nonzero_tail = false;
-        for (size_t i = sig_digits + 1; i < dec.length; ++i) {
-          if (dec.digits[i] != '0') {
-            nonzero_tail = true;
-            break;
-          }
-        }
-        if (nonzero_tail || ((rounded[sig_digits - 1] - '0') & 1) != 0)
-          round_up = true;
-      }
-      if (round_up) {
+      if (format_decimal_round_up(dec, sig_digits)) {
         size_t idx = stored;
         auto carry = true;
         while (idx > 0 && carry) {
@@ -18403,6 +18343,107 @@ constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int p
 }
 
 /**
+ * @brief 科学計数法で丸めた後の 10 進指数を返す
+ */
+constexpr auto format_scientific_exponent(format_exact_decimal const& dec, int precision) noexcept -> int {
+  auto const p = std::max(precision, 0);
+  auto const sig_digits = static_cast<size_t>(p) + 1;
+  auto const is_zero = dec.length == 1 && dec.digits[0] == '0';
+  if (is_zero)
+    return 0;
+  auto exponent = dec.point - 1;
+  if (sig_digits < dec.length && format_decimal_round_up(dec, sig_digits)) {
+    auto all_nines = true;
+    for (size_t i = 0; i < sig_digits; ++i) {
+      if (dec.digits[i] != '9') {
+        all_nines = false;
+        break;
+      }
+    }
+    if (all_nines)
+      ++exponent;
+  }
+  return exponent;
+}
+
+/**
+ * @brief 浮動小数点数を固定小数点形式でバッファに書き込む
+ *
+ * 小数部は入力 double の正確な 10 進値に対する最近接偶数丸め（std::format と同じ）。
+ * long long で正確に表せない巨大値は科学計数法へフォールバックする。
+ */
+template <typename Buf>
+constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precision) noexcept -> size_t {
+  auto const write_str = [&](std::string_view s) noexcept {
+    auto n = 0uz;
+    for (auto const ch : s) {
+      buf[pos + n] = ch;
+      ++n;
+    }
+    return n;
+  };
+  if (value != value) {
+    auto const negative = (std::bit_cast<std::uint64_t>(value) >> 63) != 0;
+    return write_str(negative ? "-nan" : "nan");
+  }
+  if (value > std::numeric_limits<double>::max())
+    return write_str("inf");
+  if (value < -std::numeric_limits<double>::max())
+    return write_str("-inf");
+
+  auto written = 0uz;
+  if (detail::is_negative(value)) {
+    buf[pos + written] = '-';
+    ++written;
+    value = -value;
+  }
+
+  auto const dec = make_exact_decimal(value);
+
+  // long long で正確に表せない値は科学計数法で出力する
+  if (value >= static_cast<double>(std::numeric_limits<long long>::max())) {
+    return written + format_float_scientific_decimal(buf, pos + written, dec, precision);
+  }
+  return written + format_float_fixed_decimal(buf, pos + written, dec, precision);
+}
+
+/**
+ * @brief 浮動小数点数を科学計数法(例:1.2e+03)でバッファに書き込む
+ *
+ * 仮数部は入力 double の正確な 10 進値に対する最近接偶数丸め。
+ * 繰り上がりで 9.99 -> 1.00e+01 のように指数が増える。
+ */
+template <typename Buf>
+constexpr auto format_float_scientific(Buf& buf, size_t pos, double value, int precision) noexcept -> size_t {
+  auto const write_str = [&](std::string_view s) noexcept {
+    auto n = 0uz;
+    for (auto const ch : s) {
+      buf[pos + n] = ch;
+      ++n;
+    }
+    return n;
+  };
+  if (value != value) {
+    auto const negative = (std::bit_cast<std::uint64_t>(value) >> 63) != 0;
+    return write_str(negative ? "-nan" : "nan");
+  }
+  if (value > std::numeric_limits<double>::max())
+    return write_str("inf");
+  if (value < -std::numeric_limits<double>::max())
+    return write_str("-inf");
+
+  auto written = 0uz;
+  if (detail::is_negative(value)) {
+    buf[pos + written] = '-';
+    ++written;
+    value = -value;
+  }
+
+  auto const dec = make_exact_decimal(value);
+  return written + format_float_scientific_decimal(buf, pos + written, dec, precision);
+}
+
+/**
  * @brief 浮動小数点数を汎用形式でバッファに書き込む
  *
  * 固定小数点と科学計数法の短い方（指数が範囲外なら科学計数法）を選び、
@@ -18417,49 +18458,57 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
   bool const explicit_precision = precision >= 0;
   if (precision < 0) precision = 6;
   if (explicit_precision)
-    precision = std::min(std::max(precision, 1), 18) - 1; // 科学計数法の小数桁数
+    precision = std::max(precision, 1) - 1; // 科学計数法の小数桁数
 
-  std::array<char, WorkSize> fixed_buf{};  // 固定小数点表現の作業バッファ
-  std::array<char, WorkSize> sci_buf{};    // 科学計数法表現の作業バッファ
-  auto const sci_len = format_float_scientific(sci_buf, 0, value, precision);
-  auto const sci_trim = trim_float_repr(sci_buf, sci_len);
-
-  // 科学計数法の 10 進指数（'e' が無ければ 0）
-  auto exp10 = 0;
-  for (auto i = 0uz; i < sci_trim; ++i) {
-    if (sci_buf[i] != 'e')
-      continue;
-    auto j = i + 1;
-    bool neg = false;
-    if (j < sci_trim && (sci_buf[j] == '+' || sci_buf[j] == '-')) {
-      neg = sci_buf[j] == '-';
-      ++j;
-    }
-    while (j < sci_trim && sci_buf[j] >= '0' && sci_buf[j] <= '9') {
-      exp10 = exp10 * 10 + (sci_buf[j] - '0');
-      ++j;
-    }
-    if (neg)
-      exp10 = -exp10;
-    break;
+  if (value != value || value > std::numeric_limits<double>::max() || value < -std::numeric_limits<double>::max()) {
+    return format_float_scientific(buf, pos, value, precision);
   }
+
+  bool const negative = detail::is_negative(value);
+  auto const magnitude = negative ? -value : value;
+  auto const dec = make_exact_decimal(magnitude);
+  auto const exp10 = format_scientific_exponent(dec, precision);
+  auto const sign_len = negative ? 1uz : 0uz;
+  if (negative)
+    buf[pos] = '-';
+  auto const dest = pos + sign_len;
 
   // 明示精度: 指数が -4 以上かつ有効桁数未満なら固定小数点、それ以外は科学計数法
   if (explicit_precision) {
     bool const use_sci = exp10 < -4 || exp10 >= precision + 1;
-    auto const src_len = use_sci ? sci_trim : trim_float_repr(fixed_buf, format_float_fixed(fixed_buf, 0, value, precision - exp10));
-    auto const src = use_sci ? sci_buf.data() : fixed_buf.data();
-    for (auto j = 0uz; j < src_len; ++j) {
-      buf[pos + j] = src[j];
+    std::array<char, WorkSize> work{};
+    size_t len;
+    if (use_sci) {
+      len = format_float_scientific_decimal(work, 0, dec, precision);
+    } else {
+      len = format_float_fixed_decimal(work, 0, dec, precision - exp10);
     }
-    return src_len;
+    auto const trimmed = trim_float_repr(work, len);
+    for (auto j = 0uz; j < trimmed; ++j)
+      buf[dest + j] = work[j];
+    return sign_len + trimmed;
   }
 
-  auto const fixed_len = format_float_fixed(fixed_buf, 0, value, precision);
+  // 未指定精度 (precision=6) では科学計数法が必ず選ばれる指数範囲は
+  // 固定小数点用バッファを作らず直接科学計数法で出力する
+  if (exp10 < -4 || exp10 >= 13) {
+    std::array<char, WorkSize> sci_buf{};
+    auto const sci_len = format_float_scientific_decimal(sci_buf, 0, dec, precision);
+    auto const trimmed = trim_float_repr(sci_buf, sci_len);
+    for (auto j = 0uz; j < trimmed; ++j)
+      buf[dest + j] = sci_buf[j];
+    return sign_len + trimmed;
+  }
+
+  std::array<char, WorkSize> fixed_buf{}; // 固定小数点表現の作業バッファ
+  std::array<char, WorkSize> sci_buf{};   // 科学計数法表現の作業バッファ
+  auto const sci_len = format_float_scientific_decimal(sci_buf, 0, dec, precision);
+  auto const sci_trim = trim_float_repr(sci_buf, sci_len);
+  auto const fixed_len = format_float_fixed_decimal(fixed_buf, 0, dec, precision);
   auto const fixed_trim = trim_float_repr(fixed_buf, fixed_len);
 
-  bool use_sci = (exp10 < -4) || (exp10 >= 6 && sci_trim <= fixed_trim);
-  if (value != 0 && [&] {
+  bool use_sci = (exp10 >= 6 && sci_trim <= fixed_trim);
+  if (magnitude != 0 && [&] {
         for (auto i = 0uz; i < fixed_trim; ++i) {
           if (fixed_buf[i] >= '1' && fixed_buf[i] <= '9')
             return false;
@@ -18472,9 +18521,9 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
   auto const src = use_sci ? sci_buf.data() : fixed_buf.data();
   auto const src_len = use_sci ? sci_trim : fixed_trim;
   for (auto j = 0uz; j < src_len; ++j) {
-    buf[pos + j] = src[j];
+    buf[dest + j] = src[j];
   }
-  return src_len;
+  return sign_len + src_len;
 }
 
 /**
@@ -18488,16 +18537,38 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
  */
 [[nodiscard]] consteval auto max_precision_in(char const* data, size_t len) noexcept -> size_t {
   auto max_precision = 0uz;
-  for (auto i = 0uz; i + 1 < len; ++i) {
-    if (data[i] != '.') continue;
-    auto j = i + 1;
-    auto p = 0u;
-    while (j < len && data[j] >= '0' && data[j] <= '9') {
-      p = p * 10 + static_cast<unsigned>(data[j] - '0');
-      if (p > 9999) p = 9999;
-      ++j;
+  for (auto i = 0uz; i < len; ++i) {
+    if (data[i] == '{') {
+      if (i + 1 < len && data[i + 1] == '{') {
+        ++i;
+        continue;
+      }
+      auto j = i + 1;
+      while (j < len && data[j] != '}' && data[j] != ':')
+        ++j;
+      if (j < len && data[j] == ':') {
+        ++j;
+        while (j < len && data[j] != '}') {
+          if (data[j] != '.') {
+            ++j;
+            continue;
+          }
+          ++j;
+          auto p = 0u;
+          while (j < len && data[j] >= '0' && data[j] <= '9') {
+            p = p * 10 + static_cast<unsigned>(data[j] - '0');
+            if (p > 9999)
+              p = 9999;
+            ++j;
+          }
+          if (p > max_precision)
+            max_precision = p;
+        }
+        i = j;
+      }
+    } else if (data[i] == '}' && i + 1 < len && data[i + 1] == '}') {
+      ++i;
     }
-    if (j > i + 1 && p > max_precision) max_precision = p;
   }
   return max_precision;
 }
@@ -18878,12 +18949,11 @@ template <FrozenString Fmt, size_t Capacity = 4096, typename... Args>
 template <FrozenString Fmt, size_t Capacity = 4096, typename... Args>
 [[nodiscard]] consteval auto frozen_std_format(Args const&... args) noexcept {
   constexpr std::string_view fmt = Fmt.sv();
-  auto const size = std::formatted_size(fmt, args...);
-  if (size >= Capacity) {
-    FROZENCHARS_CONSTEVAL_FAIL("frozen_std_format: output exceeds Capacity");
-  }
   auto result = FrozenString<Capacity>{};
   auto const [ptr, count] = std::format_to_n(result.buffer.data(), Capacity - 1, fmt, args...);
+  if (static_cast<size_t>(count) >= Capacity) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozen_std_format: output exceeds Capacity");
+  }
   result.length = static_cast<size_t>(count);
   *ptr = '\0';
   return result;
