@@ -55,11 +55,10 @@ template <size_t Count, auto IsDelimiter = detail::is_any_whitespace, size_t N>
   auto res = std::array<FrozenString<N>, Count>{};
   for (auto& token : res) token.length = 0;
 
-  auto const token_limit = std::min(Count, split_count<IsDelimiter>(str));
   auto src = 0uz;
   auto dst = 0uz;
 
-  while (src < str.length && dst < token_limit) {
+  while (src < str.length && dst < Count) {
     while (src < str.length && IsDelimiter(str.buffer[src])) ++src;
     if (src >= str.length) break;
 
@@ -82,11 +81,10 @@ template <size_t Count, size_t N, typename Pred>
   auto res = std::array<FrozenString<N>, Count>{};
   for (auto& token : res) token.length = 0;
 
-  auto const token_limit = std::min(Count, split_count(str, is_delimiter));
   auto src = 0uz;
   auto dst = 0uz;
 
-  while (src < str.length && dst < token_limit) {
+  while (src < str.length && dst < Count) {
     while (src < str.length && is_delimiter(str.buffer[src])) ++src;
     if (src >= str.length) break;
 
@@ -107,6 +105,14 @@ template <size_t Count, size_t N, typename Pred>
 template <size_t Count, auto IsDelimiter = detail::is_any_whitespace, size_t N>
 [[nodiscard]] auto consteval split(char const (&str)[N]) noexcept {
   return split<Count, IsDelimiter>(FrozenString{str});
+}
+
+/**
+ * @brief 文字列リテラルを区切り判定関数で分割する（実行時引数版）
+ */
+template <size_t Count, size_t N, typename Pred>
+[[nodiscard]] auto consteval split(char const (&str)[N], Pred is_delimiter) noexcept {
+  return split<Count>(FrozenString{str}, is_delimiter);
 }
 
 namespace detail {
@@ -167,14 +173,25 @@ template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = 
 [[nodiscard]] auto consteval split_numbers(FrozenString<N> const& str) {
   using Result = std::remove_cv_t<Int>;
   auto res = std::array<Result, N>{};
-  auto const token_count = split_count<IsDelimiter>(str);
-  auto const tokens = split<N, IsDelimiter>(str);
-  for (auto i = 0uz; i < token_count; ++i) {
-    auto const value = frozenchars::parse_number<Result>(tokens[i]);
+  auto token = FrozenString<N>{};
+  auto dst = 0uz;
+  auto src = 0uz;
+  while (src < str.length) {
+    while (src < str.length && IsDelimiter(str.buffer[src]))
+      ++src;
+    if (src >= str.length)
+      break;
+    auto token_len = 0uz;
+    while (src < str.length && !IsDelimiter(str.buffer[src])) {
+      token.buffer[token_len++] = str.buffer[src++];
+    }
+    token.buffer[token_len] = '\0';
+    token.length = token_len;
+    auto const value = frozenchars::parse_number<Result>(token);
     if (!value) {
       FROZENCHARS_CONSTEVAL_FAIL("split_numbers: token is not a valid number");
     }
-    res[i] = *value;
+    res[dst++] = *value;
   }
   return res;
 }
@@ -182,18 +199,29 @@ template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = 
 /**
  * @brief 文字列を区切り判定関数で分割し数値配列へ変換する（実行時引数版）
  */
-template <typename Pred, ParseNumberTarget Int = int, size_t N>
+template <ParseNumberTarget Int = int, size_t N, typename Pred>
 [[nodiscard]] auto consteval split_numbers(FrozenString<N> const& str, Pred is_delimiter) {
   using Result = std::remove_cv_t<Int>;
   auto res = std::array<Result, N>{};
-  auto const token_count = split_count(str, is_delimiter);
-  auto const tokens = split<N>(str, is_delimiter);
-  for (auto i = 0uz; i < token_count; ++i) {
-    auto const value = frozenchars::parse_number<Result>(tokens[i]);
+  auto token = FrozenString<N>{};
+  auto dst = 0uz;
+  auto src = 0uz;
+  while (src < str.length) {
+    while (src < str.length && is_delimiter(str.buffer[src]))
+      ++src;
+    if (src >= str.length)
+      break;
+    auto token_len = 0uz;
+    while (src < str.length && !is_delimiter(str.buffer[src])) {
+      token.buffer[token_len++] = str.buffer[src++];
+    }
+    token.buffer[token_len] = '\0';
+    token.length = token_len;
+    auto const value = frozenchars::parse_number<Result>(token);
     if (!value) {
       FROZENCHARS_CONSTEVAL_FAIL("split_numbers: token is not a valid number");
     }
-    res[i] = *value;
+    res[dst++] = *value;
   }
   return res;
 }

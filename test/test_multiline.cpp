@@ -6,6 +6,59 @@
 using namespace frozenchars;
 using namespace frozenchars::literals;
 
+
+TEST_CASE("multiline edge cases: newline, empty comment seq, CRLF") {
+  // remove_leading_spaces_if は改行を空白として消費しない
+  auto constexpr lead = remove_leading_spaces_if<detail::is_any_whitespace>("  \n  hello"_fs);
+  static_assert(lead.sv() == "\nhello");
+  REQUIRE(lead.sv() == "\nhello");
+
+  // 空の comment_seq は入力を変更しない
+  auto constexpr src = "a # c\nb\nc"_fs;
+  auto constexpr same_lines = remove_comment_lines(src, "");
+  static_assert(same_lines.sv() == src.sv());
+  REQUIRE(same_lines.sv() == src.sv());
+  auto constexpr same_comments = remove_comments(src, "");
+  static_assert(same_comments.sv() == src.sv());
+  REQUIRE(same_comments.sv() == src.sv());
+
+  // CRLF を行区切りとして保持する
+  auto constexpr crlf = "a\r\nb\r\n"_fs;
+  auto constexpr pref = prefix_lines(crlf, "> "_fs);
+  static_assert(pref.sv() == "> a\r\n> b\r\n");
+  REQUIRE(pref.sv() == "> a\r\n> b\r\n");
+  auto constexpr post = postfix_lines(crlf, ";"_fs);
+  static_assert(post.sv() == "a;\r\nb;\r\n");
+  REQUIRE(post.sv() == "a;\r\nb;\r\n");
+  auto constexpr surr = surround_lines(crlf, "["_fs, "]"_fs);
+  static_assert(surr.sv() == "[a]\r\n[b]\r\n");
+  REQUIRE(surr.sv() == "[a]\r\n[b]\r\n");
+  auto constexpr joined_crlf = join_lines(crlf, ",");
+  static_assert(joined_crlf.sv() == "a,b");
+  REQUIRE(joined_crlf.sv() == "a,b");
+#if !defined(_MSC_VER)
+  auto constexpr joined_crlf_nttp = join_lines<","_fs>(crlf);
+  static_assert(joined_crlf_nttp.sv() == "a,b");
+  REQUIRE(joined_crlf_nttp.sv() == "a,b");
+#endif
+
+  auto constexpr comments_crlf = remove_comments("code # c\r\nnext\r\n"_fs);
+  static_assert(comments_crlf.sv() == "code \r\nnext\r\n");
+  REQUIRE(comments_crlf.sv() == "code \r\nnext\r\n");
+  auto constexpr comment_lines_crlf = remove_comment_lines("a\r\n# c\r\nb\r\n"_fs, "#");
+  static_assert(comment_lines_crlf.sv() == "a\r\nb\r\n");
+  REQUIRE(comment_lines_crlf.sv() == "a\r\nb\r\n");
+  auto constexpr trimmed_crlf = trim_trailing_spaces("line1  \r\nline2\t\r\n"_fs);
+  static_assert(trimmed_crlf.sv() == "line1\r\nline2\r\n");
+  REQUIRE(trimmed_crlf.sv() == "line1\r\nline2\r\n");
+  auto constexpr rtrimmed_crlf = remove_trailing_spaces("line1  \r\nline2 \r\n"_fs);
+  static_assert(rtrimmed_crlf.sv() == "line1\r\nline2\r\n");
+  REQUIRE(rtrimmed_crlf.sv() == "line1\r\nline2\r\n");
+  auto constexpr ltrimmed_crlf = remove_leading_spaces("  a\r\n  b\r\n"_fs);
+  static_assert(ltrimmed_crlf.sv() == "a\r\nb\r\n");
+  REQUIRE(ltrimmed_crlf.sv() == "a\r\nb\r\n");
+}
+
 TEST_CASE("remove_leading_spaces") {
   auto constexpr src = "  line1\n    line2\n  line3"_fs;
   auto constexpr res = remove_leading_spaces(src, 2);

@@ -788,6 +788,20 @@ TEST_CASE("pipe operator join pad replace adaptors") {
   static_assert(replaced_fixed.sv() == "bar");
 }
 
+TEST_CASE("split with runtime predicate on string literal") {
+  auto constexpr tokens = split<2>("a,b", [](char c) { return c == ','; });
+  static_assert(tokens[0].sv() == "a");
+  static_assert(tokens[1].sv() == "b");
+  REQUIRE(tokens[0].sv() == "a");
+  REQUIRE(tokens[1].sv() == "b");
+
+  auto constexpr values = split_numbers<double>("1.5,2.25"_fs, [](char c) { return c == ','; });
+  static_assert(values[0] == 1.5);
+  static_assert(values[1] == 2.25);
+  REQUIRE(values[0] == 1.5);
+  REQUIRE(values[1] == 2.25);
+}
+
 TEST_CASE("split_numbers float and double") {
   auto constexpr fvalues = split_numbers<float>("1.5 -2.25 +3.0"_fs);
   static_assert(fvalues[0] == 1.5f);
