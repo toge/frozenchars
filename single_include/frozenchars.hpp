@@ -8926,9 +8926,13 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
   auto quote         = '\0';
   // テンプレートリテラル内の ${} 補間状態（ネスト対応）
   struct template_frame {
-    size_t brace_depth = 0; ///< 0 はテンプレート本文、>0 は補間式 ${...} 内
-    char expr_quote = '\0'; ///< 補間式内の文字列クォート
-    bool escaped = false;   ///< 補間式内の文字列エスケープ状態
+    size_t brace_depth = 0;                ///< 0 はテンプレート本文、>0 は補間式 ${...} 内
+    char expr_quote = '\0';                ///< 補間式内の文字列クォート
+    bool escaped = false;                  ///< 補間式内の文字列エスケープ状態
+    size_t last_sig_offset = 0;            ///< 補間式内で最後に有意な文字を出力した位置
+    std::array<bool, 64> control_parens{}; ///< 補間式内で制御構文の条件部か
+    size_t paren_depth = 0;                ///< 補間式内の括弧深度
+    bool after_control = false;            ///< 補間式内で制御構文の直後か
   };
   auto template_stack = std::array<template_frame, 16>{};
   auto template_depth = 0uz;
@@ -8959,14 +8963,25 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           }
           if (c == '`') {
             --template_depth;
-            if (template_depth == 0)
+            if (template_depth == 0) {
               quote = '\0';
+            } else {
+              auto& parent = template_stack[template_depth - 1];
+              parent.last_sig_offset = offset;
+              parent.after_control = false;
+            }
             ++i;
             continue;
           }
           if (c == '$' && i + 1 < len && input[i + 1] == '{') {
             put('{');
             frame.brace_depth = 1;
+            frame.expr_quote = '\0';
+            frame.escaped = false;
+            frame.last_sig_offset = offset;
+            frame.control_parens.fill(false);
+            frame.paren_depth = 0;
+            frame.after_control = false;
             i += 2;
             continue;
           }
@@ -8976,32 +8991,109 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
         // 補間式 ${...} 内: クォートとネストしたテンプレートを追跡しつつそのまま保持する
         if (frame.expr_quote != '\0') {
           put(c);
+          frame.last_sig_offset = offset;
           if (frame.escaped) {
             frame.escaped = false;
           } else if (c == '\\') {
             frame.escaped = true;
           } else if (c == frame.expr_quote) {
             frame.expr_quote = '\0';
+            frame.after_control = false;
           }
           ++i;
           continue;
         }
         if (c == '\'' || c == '"') {
           frame.expr_quote = c;
+          frame.after_control = false;
           put(c);
+          frame.last_sig_offset = offset;
           ++i;
           continue;
         }
         if (c == '`') {
-          put(c);
-          if (template_depth < template_stack.size()) {
-            template_stack[template_depth] = {};
-            ++template_depth;
+          if (template_depth >= template_stack.size()) {
+            // 入れ子上限超過時は意味を壊さないよう残りを未圧縮のまま出力する
+            for (; i < len; ++i) {
+              put(input[i]);
+            }
+            return offset;
           }
+          put(c);
+          frame.last_sig_offset = offset;
+          frame.after_control = false;
+          template_stack[template_depth] = {};
+          ++template_depth;
           ++i;
           continue;
         }
+        // 補間式内のコメントと正規表現は文字列リテラルと同様に追跡し、内部の ` や {} で状態を壊さない
+        if (c == '/' && i + 1 < len && input[i + 1] == '/') {
+          while (i < len && input[i] != '\n' && input[i] != '\r') {
+            put(input[i++]);
+          }
+          continue;
+        }
+        if (c == '/' && i + 1 < len && input[i + 1] == '*') {
+          put(input[i++]);
+          put(input[i++]);
+          while (i < len) {
+            put(input[i++]);
+            if (i < len && input[i - 1] == '*' && input[i] == '/') {
+              put(input[i++]);
+              break;
+            }
+          }
+          continue;
+        }
+        if (c == '/' && js_regex_can_start(output, frame.last_sig_offset, frame.after_control)) {
+          put('/');
+          ++i;
+          bool in_class = false;
+          while (i < len) {
+            auto const rc = input[i];
+            if (rc == '\\' && i + 1 < len) {
+              put(rc);
+              put(input[i + 1]);
+              i += 2;
+              continue;
+            }
+            if (rc == '\n' || rc == '\r') {
+              break;
+            }
+            put(rc);
+            ++i;
+            if (rc == '[') {
+              in_class = true;
+            } else if (rc == ']') {
+              in_class = false;
+            } else if (rc == '/' && !in_class) {
+              break;
+            }
+          }
+          frame.last_sig_offset = offset;
+          frame.after_control = false;
+          continue;
+        }
+        if (is_any_whitespace(c)) {
+          put(c);
+          ++i;
+          continue;
+        }
+        auto closes_control = false;
+        if (c == '(') {
+          if (frame.paren_depth < frame.control_parens.size()) {
+            frame.control_parens[frame.paren_depth] = js_output_ends_with_word(output, frame.last_sig_offset, "if") || js_output_ends_with_word(output, frame.last_sig_offset, "while") ||
+                                                      js_output_ends_with_word(output, frame.last_sig_offset, "for") || js_output_ends_with_word(output, frame.last_sig_offset, "with");
+          }
+          ++frame.paren_depth;
+        } else if (c == ')' && frame.paren_depth > 0) {
+          --frame.paren_depth;
+          closes_control = frame.paren_depth < frame.control_parens.size() && frame.control_parens[frame.paren_depth];
+        }
+        frame.after_control = closes_control;
         put(c);
+        frame.last_sig_offset = offset;
         if (c == '{') {
           ++frame.brace_depth;
         } else if (c == '}') {
@@ -9582,9 +9674,9 @@ template <size_t N>
  * およびエスケープシーケンス内の内容は保持します。
  *
  * @note このミニファイヤーは上記の限定的な処理のみを行います。
- *       変数名の短縮、デッドコード除去、正規表現リテラルの検出などは
- *       行いません。正規表現内の `/` はコメント開始と誤認識される
- *       可能性があります。
+ *       変数名の短縮、デッドコード除去などは行いません。テンプレート補間
+ *       `${...}` の入れ子は 16 段まで追跡し、上限を超えた場合は以降を
+ *       テンプレート内として未圧縮のまま出力します（意味は壊しません）。
  *
  * @tparam N 文字列長（終端文字を含む）
  * @param str 対象文字列
