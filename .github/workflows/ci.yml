@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -17,10 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # main push では全バージョン、PR / 手動実行では最新 GCC (Fedora 45) のみ
         # gcc 16 : Fedora 45
         # gcc 15 : Fedora 43
         # gcc 14 : Fedora 41
-        fedora_version: ["45", "43", "41"]
+        fedora_version: ${{ github.event_name == 'push' && fromJSON('["45", "43", "41"]') || fromJSON('["45"]') }}
 
     # 定義したバージョンを動的にコンテナへ割り当て
     container: fedora:${{ matrix.fedora_version }}
@@ -125,11 +131,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # main push では全バージョン、PR / 手動実行では最新 Clang (Fedora 45) のみ
+        # clang 23 : Fedora 45
         # clang 22 : Fedora 44
         # clang 21 : Fedora 43
         # clang 20 : Fedora 42
         # clang 19 : Fedora 41
-        fedora_version: ["44", "43", "42", "41"]
+        fedora_version: ${{ github.event_name == 'push' && fromJSON('["45", "44", "43", "42", "41"]') || fromJSON('["45"]') }}
 
     container: fedora:${{ matrix.fedora_version }}
 
@@ -281,7 +289,7 @@ jobs:
 
   linux-sanitizers:
     runs-on: ubuntu-latest
-    container: fedora:44
+    container: fedora:45
 
     steps:
       - uses: actions/checkout@v4
@@ -295,9 +303,9 @@ jobs:
           path: |
             ~/vcpkg
             build/vcpkg_installed
-          key: ${{ runner.os }}-sanitizers-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-fedora-45-sanitizers-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-sanitizers-vcpkg-
+            ${{ runner.os }}-fedora-45-sanitizers-vcpkg-
 
       - name: Install vcpkg
         run: |
@@ -334,7 +342,7 @@ jobs:
 
   linux-coverage:
     runs-on: ubuntu-latest
-    container: fedora:44
+    container: fedora:45
 
     steps:
       - uses: actions/checkout@v4
@@ -348,9 +356,9 @@ jobs:
           path: |
             ~/vcpkg
             build/vcpkg_installed
-          key: ${{ runner.os }}-coverage-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-fedora-45-coverage-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-coverage-vcpkg-
+            ${{ runner.os }}-fedora-45-coverage-vcpkg-
 
       - name: Install vcpkg
         run: |
@@ -395,7 +403,7 @@ jobs:
 
   linux-wasip1:
     runs-on: ubuntu-latest
-    container: fedora:44
+    container: fedora:45
 
     steps:
       - uses: actions/checkout@v4
@@ -435,9 +443,9 @@ jobs:
           path: |
             ~/vcpkg
             build/vcpkg_installed
-          key: ${{ runner.os }}-wasip1-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-fedora-45-wasip1-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-wasip1-vcpkg-
+            ${{ runner.os }}-fedora-45-wasip1-vcpkg-
 
       - name: Install vcpkg
         run: |
@@ -483,7 +491,7 @@ jobs:
 
   linux-wasip2:
     runs-on: ubuntu-latest
-    container: fedora:44
+    container: fedora:45
 
     steps:
       - uses: actions/checkout@v4
@@ -522,9 +530,9 @@ jobs:
           path: |
             ~/vcpkg
             build/vcpkg_installed
-          key: ${{ runner.os }}-wasip2-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-fedora-45-wasip2-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-wasip2-vcpkg-
+            ${{ runner.os }}-fedora-45-wasip2-vcpkg-
 
       - name: Install vcpkg
         run: |
