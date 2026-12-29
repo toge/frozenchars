@@ -1306,10 +1306,72 @@ TEST_CASE("minify_html - boolean 属性・省略可能終了タグのテーブ�
   REQUIRE(optgroup.sv() == "<select><optgroup label=x><option>a</select>");
 }
 
+TEST_CASE("minify_xml - 混合コンテンツと xml:space / pre の空白を保持する", "[minifier][regression]") {
+  using frozenchars::minify_xml;
+  static_assert(minify_xml("<p>hello <custom>x</custom> world</p>").sv() == "<p>hello <custom>x</custom> world</p>");
+  static_assert(minify_xml("<p>hello <custom>x</custom> world </p>").sv() == "<p>hello <custom>x</custom> world</p>");
+  static_assert(minify_xml("<root>text <child>x</child> more</root>").sv() == "<root>text <child>x</child> more</root>");
+  static_assert(minify_xml("<root><a>x</a> y</root>").sv() == "<root><a>x</a> y</root>");
+  static_assert(minify_xml("<root>text <child>x</child>\n</root>").sv() == "<root>text <child>x</child></root>");
+  REQUIRE(minify_xml("<p>hello <custom>x</custom> world</p>").sv() == "<p>hello <custom>x</custom> world</p>");
+  REQUIRE(minify_xml("<p>hello <custom>x</custom> world </p>").sv() == "<p>hello <custom>x</custom> world</p>");
+
+  static_assert(minify_xml("<root><code xml:space=\"preserve\">  a   b\n c </code><x> y </x></root>").sv() == "<root><code xml:space=\"preserve\">  a   b\n c </code><x>y</x></root>");
+  static_assert(minify_xml("<root><code xml:space='preserve'><b>  x  </b></code></root>").sv() == "<root><code xml:space='preserve'><b>  x  </b></code></root>");
+  static_assert(minify_xml("<root><pre>  a   b\n c </pre><x> y </x></root>").sv() == "<root><pre>  a   b\n c </pre><x>y</x></root>");
+  REQUIRE(minify_xml("<root><code xml:space=\"preserve\">  a   b\n c </code><x> y </x></root>").sv() == "<root><code xml:space=\"preserve\">  a   b\n c </code><x>y</x></root>");
+  REQUIRE(minify_xml("<root><pre>  a   b\n c </pre><x> y </x></root>").sv() == "<root><pre>  a   b\n c </pre><x>y</x></root>");
+
+  static_assert(minify_xml("<p><custom>a</custom> <custom>b</custom> world</p>").sv() == "<p><custom>a</custom> <custom>b</custom> world</p>");
+  static_assert(minify_xml("<root><![CDATA[a]]> <custom>x</custom></root>").sv() == "<root><![CDATA[a]]> <custom>x</custom></root>");
+  static_assert(minify_xml("<root><code xml:space=\"preserve\">  a  <b>  b  </b><?app don't ?>  <![CDATA[</code>]]>  <!-- </code> --></code><x> y </x></root>").sv() ==
+                "<root><code xml:space=\"preserve\">  a  <b>  b  </b><?app don't ?>  <![CDATA[</code>]]>  <!-- </code> --></code><x>y</x></root>");
+  static_assert(minify_xml("<root><code xml:space=\"preserve\">  a  <sub xml:space=\"default\">  b   c  </sub>  d  </code></root>").sv() ==
+                "<root><code xml:space=\"preserve\">  a  <sub xml:space=\"default\">b c</sub>  d  </code></root>");
+  static_assert(minify_xml("<root><Pre>  a   b  </Pre></root>").sv() == "<root><Pre>a b</Pre></root>");
+  static_assert(minify_xml("<?xml version=\"1.0\"?>\n<root>\n  <a>1</a>\n</root>").sv() == "<?xml version=\"1.0\"?><root><a>1</a></root>");
+  static_assert(minify_xml("<!DOCTYPE root>\n<root>\n  <x>1</x>\n</root>").sv() == "<!DOCTYPE root><root><x>1</x></root>");
+  static_assert(minify_xml("<root>\n  <?pi target?>\n  <child>x</child>\n</root>").sv() == "<root><?pi target?><child>x</child></root>");
+  static_assert(minify_xml("<p>hello\n<custom>x</custom>\nworld</p>").sv() == "<p>hello <custom>x</custom> world</p>");
+  static_assert(minify_xml("<root><custom>x</custom> <![CDATA[a]]></root>").sv() == "<root><custom>x</custom> <![CDATA[a]]></root>");
+  static_assert(minify_xml("<root>hello<?pi target?> world</root>").sv() == "<root>hello<?pi target?> world</root>");
+  static_assert(minify_xml("<root>\n  <a>\n    1\n  </a>\n</root>").sv() == "<root><a>1</a></root>");
+  static_assert(minify_xml("<root>\n  <a>1</a>\n  <b>2</b>\n</root>").sv() == "<root><a>1</a><b>2</b></root>");
+  static_assert(minify_xml("  <root>x</root>").sv() == "<root>x</root>");
+  static_assert(minify_xml("<!-- c --> <root/>").sv() == "<root/>");
+  static_assert(minify_xml("<root><code xml:space=\"preserve\"><pre xml:space=\"default\">  a   b  </pre></code></root>").sv() ==
+                "<root><code xml:space=\"preserve\"><pre xml:space=\"default\">a b</pre></code></root>");
+  static_assert(minify_xml("<x xml:space preserve>  a   b  </x>").sv() == "<x xml:space preserve>a b</x>");
+  static_assert(minify_xml("<!DOCTYPE root [\n  <!-- don't -->\n  <!ELEMENT root EMPTY>\n]>\n<root>\n  <x> 1 </x>\n</root>").sv() ==
+                "<!DOCTYPE root [\n  <!-- don't -->\n  <!ELEMENT root EMPTY>\n]><root><x>1</x></root>");
+  static_assert(minify_xml("<!DOCTYPE root [\n  <!ENTITY c \"<!--\">\n  <!ENTITY p \"<?\">\n  <!ELEMENT root EMPTY>\n]>\n<root>\n  <x> 1 </x>\n</root>").sv() ==
+                "<!DOCTYPE root [\n  <!ENTITY c \"<!--\">\n  <!ENTITY p \"<?\">\n  <!ELEMENT root EMPTY>\n]><root><x>1</x></root>");
+  static_assert(minify_xml("<root><code xml:space=\"preserve\"/><x> y </x></root>").sv() == "<root><code xml:space=\"preserve\"/><x>y</x></root>");
+  static_assert(minify_xml("<root><code xml:space = 'preserve'>  a  b  </code></root>").sv() == "<root><code xml:space='preserve'>  a  b  </code></root>");
+  static_assert(minify_xml("<root><code xml:space=\"preserve\"><code/> <code>  z  </code></code></root>").sv() == "<root><code xml:space=\"preserve\"><code/> <code>  z  </code></code></root>");
+  REQUIRE(minify_xml("<p><custom>a</custom> <custom>b</custom> world</p>").sv() == "<p><custom>a</custom> <custom>b</custom> world</p>");
+  REQUIRE(minify_xml("<root><![CDATA[a]]> <custom>x</custom></root>").sv() == "<root><![CDATA[a]]> <custom>x</custom></root>");
+  REQUIRE(minify_xml("<?xml version=\"1.0\"?>\n<root>\n  <a>1</a>\n</root>").sv() == "<?xml version=\"1.0\"?><root><a>1</a></root>");
+  static_assert(
+      minify_xml(
+          "<root>hello "
+          "<n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><"
+          "n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n>"
+          "<n><n><n><n><n>x</n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></"
+          "n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></"
+          "n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n> <c>z</c> world</root>")
+          .sv() ==
+      "<root>hello "
+      "<n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n>"
+      "<n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n><n>"
+      "<n><n>x</n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></"
+      "n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></"
+      "n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n></n> <c>z</c> world</root>");
+}
+
 TEST_CASE("minify_xml - <style>/<script> に HTML 専用処理を適用しない", "[minifier]") {
   // XML では <style> 内の CSS を minify しない（通常の空白正規化のみ）
-  auto constexpr result = "<svg><style>/* comment */.foo { color: red; }</style></svg>"_fs
-    | frozenchars::ops::minify_xml;
+  auto constexpr result = "<svg><style>/* comment */.foo { color: red; }</style></svg>"_fs | frozenchars::ops::minify_xml;
   static_assert(result.sv() == "<svg><style>/* comment */.foo { color: red; }</style></svg>");
   REQUIRE(result.sv() == "<svg><style>/* comment */.foo { color: red; }</style></svg>");
 
