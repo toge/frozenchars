@@ -8308,14 +8308,12 @@ inline constexpr std::string_view INLINE_TAG_NAMES[] = {
     "sup", "var", "abbr", "cite", "code", "data", "mark", "samp", "span", "time", "input", "label", "small", "button", "strong",
 };
 
-// CSS 文字種フラグ（1: エスケープ, 2: 文字列引用符, 4: ブロック開始, 8: ブロック終了）
+// CSS 文字種フラグ（1: エスケープ, 2: 文字列引用符）
 inline constexpr std::array<uint8_t, 256> CSS_CHAR_FLAGS = [] {
   std::array<uint8_t, 256> flags{};
   flags[static_cast<unsigned char>('\\')] = 1;
   flags[static_cast<unsigned char>('"')] = 2;
   flags[static_cast<unsigned char>('\'')] = 2;
-  flags[static_cast<unsigned char>('{')] = 4;
-  flags[static_cast<unsigned char>('}')] = 8;
   return flags;
 }();
 
@@ -9385,7 +9383,6 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
   char css_quote = '\0';
   auto css_escaped = false;
   auto css_last_escaped = false;
-  auto css_brace_depth = 0uz;
   auto xml_last_tag_closed = false;
   auto xml_after_cdata = false;
   auto pending_space_multiline = false;
@@ -9446,7 +9443,6 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
         css_quote = '\0';
         css_escaped = false;
         css_last_escaped = false;
-        css_brace_depth = 0;
         if (emit_close_tag(input, len, i, output, offset, output_capacity, options, is_xml)) {
           last_tag_inline = false;
           after_tag = true;
@@ -9496,12 +9492,11 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
           --offset;
         }
 
-        // セレクタ部（brace depth 0）の ':' 前空白と `--prop: ;` / `--prop: }` の空白は保持する
+        // ネスト規則・@media 内のセレクタを区別できないため ':' 前空白は常に保持し、`--prop: ;` / `--prop: }` の空白も保持する
         if (pending_space) {
-          auto const preserve_colon_space = c == ':' && css_brace_depth == 0;
           auto const preserve_custom_prop_space = (c == ';' || c == '}') && offset > 0 && output[offset - 1] == ':';
           // CSS 構文文字の前の不要な空白を除去
-          if ((c == '{' || c == '}' || (c == ':' && !preserve_colon_space) || c == ';') && !preserve_custom_prop_space) {
+          if ((c == '{' || c == '}' || c == ';') && !preserve_custom_prop_space) {
             if (!css_last_escaped && offset > 0 && output[offset - 1] == ' ' && !(offset >= 2 && output[offset - 2] == ':'))
               --offset;
             pending_space = false;
@@ -9511,7 +9506,7 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
           if (pending_space && offset > 0) {
             auto const prev = output[offset - 1];
             auto const prev_ok = prev != '\0' && (css_last_escaped || (prev != '<' && prev != '>' && prev != '=' && prev != '/' && prev != '{' && prev != ':' && prev != ';'));
-            auto const next_ok = c != '>' && c != '=' && c != '/' && c != '{' && (c != '}' || preserve_custom_prop_space) && (c != ':' || preserve_colon_space);
+            auto const next_ok = c != '>' && c != '=' && c != '/' && c != '{' && (c != '}' || preserve_custom_prop_space);
             auto const emit_css = (prev_ok || preserve_custom_prop_space) && next_ok;
             if (emit_css && offset < output_capacity) {
               output[offset++] = ' ';
@@ -9540,11 +9535,6 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
           if (flags & 2) {
             css_quote = c;
             css_escaped = false;
-          }
-          if (flags & 4) {
-            ++css_brace_depth;
-          } else if (flags & 8 && css_brace_depth > 0) {
-            --css_brace_depth;
           }
         }
         if (offset < output_capacity) output[offset++] = c;
@@ -9698,7 +9688,6 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
         after_tag = true;
         if (!is_xml && is_tag("style") && !self_closing) {
           in_style = true;
-          css_brace_depth = 0;
           css_quote = '\0';
           css_escaped = false;
           css_last_escaped = false;
