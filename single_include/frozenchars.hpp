@@ -7727,16 +7727,14 @@ namespace frozenchars {
  */
 template <size_t N>
 auto constexpr remove_regex_comment(FrozenString<N> const& pattern) noexcept {
-  auto constexpr is_extended_mode_whitespace = [](char const c) noexcept {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
-  };
+  auto constexpr is_extended_mode_whitespace = [](char const c) noexcept { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; };
 
+  auto prefix_pos = 0uz;
+  while (prefix_pos < pattern.length && is_extended_mode_whitespace(pattern.buffer[prefix_pos])) {
+    ++prefix_pos;
+  }
   auto const has_extended_mode_prefix =
-    pattern.length >= 4
-    && pattern.buffer[0] == '('
-    && pattern.buffer[1] == '?'
-    && pattern.buffer[2] == 'x'
-    && pattern.buffer[3] == ')';
+      pattern.length >= prefix_pos + 4 && pattern.buffer[prefix_pos] == '(' && pattern.buffer[prefix_pos + 1] == '?' && pattern.buffer[prefix_pos + 2] == 'x' && pattern.buffer[prefix_pos + 3] == ')';
 
   auto result = FrozenString<N>{};
   auto offset = 0uz;
@@ -7746,7 +7744,7 @@ auto constexpr remove_regex_comment(FrozenString<N> const& pattern) noexcept {
   auto class_can_negate = false;
   auto in_comment = false;
 
-  for (auto i = has_extended_mode_prefix ? 4uz : 0uz; i < pattern.length; ++i) {
+  for (auto i = has_extended_mode_prefix ? prefix_pos + 4 : 0uz; i < pattern.length; ++i) {
     auto const c = pattern.buffer[i];
 
     if (in_comment) {
@@ -7773,6 +7771,24 @@ auto constexpr remove_regex_comment(FrozenString<N> const& pattern) noexcept {
         class_start = false;
         class_can_negate = false;
       }
+      continue;
+    }
+
+    if (!in_char_class && c == '(' && i + 2 < pattern.length && pattern.buffer[i + 1] == '?' && pattern.buffer[i + 2] == '#') {
+      auto j = i + 3;
+      auto comment_escaped = false;
+      while (j < pattern.length) {
+        auto const cc = pattern.buffer[j];
+        ++j;
+        if (comment_escaped) {
+          comment_escaped = false;
+        } else if (cc == '\\') {
+          comment_escaped = true;
+        } else if (cc == ')') {
+          break;
+        }
+      }
+      i = j - 1;
       continue;
     }
 

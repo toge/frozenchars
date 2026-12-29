@@ -75,3 +75,11 @@ TEST_CASE("remove_regex_comment pipe adaptor normalizes an extended regex patter
   static_assert(pattern.sv() == "^a\\ b\\#[ # ]c$");
   REQUIRE(pattern.sv() == "^a\\ b\\#[ # ]c$");
 }
+
+TEST_CASE("remove_regex_comment handles inline comments and leading (?x)") {
+  static_assert(remove_regex_comment("(?# inline)abc"_fs).sv() == "abc");
+  static_assert(remove_regex_comment("a(?# inline)b(?# c\\)d)e"_fs).sv() == "abe");
+  static_assert(remove_regex_comment("\n  (?x)\n  a b\n"_fs).sv() == "ab");
+  static_assert(remove_regex_comment("  (?x) a b"_fs).sv() == "ab");
+  static_assert(remove_regex_comment("a\vb"_fs).sv() == "ab");
+}
