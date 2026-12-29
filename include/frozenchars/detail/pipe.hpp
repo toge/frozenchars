@@ -1,5 +1,8 @@
 #pragma once
 
+#include "frozenchars/concepts.hpp"
+
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <tuple>
@@ -38,20 +41,20 @@ struct composed_adaptor : pipe_adaptor_base {
   consteval explicit composed_adaptor(Adaptors... args) : adaptors(std::move(args)...) {}
 
   /**
-   * @brief FrozenString に全アダプタを左から順に適用する
-   * @tparam N 入力文字列のバッファ長
-   * @param str 対象文字列
-   * @return auto 変換後の文字列
+   * @brief 入力値に全アダプタを左から順に適用する
+   * @tparam T 入力値の型
+   * @param str 対象値
+   * @return auto 変換後の値
    */
-  template <size_t N>
-  [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const {
+  template <typename T>
+  [[nodiscard]] consteval auto operator()(T const& str) const {
     return apply_impl<0>(str);
   }
 
 private:
   /// @brief I 番目以降のアダプタを順に適用する（コンパイル時再帰）
-  template <size_t I, size_t N>
-  [[nodiscard]] consteval auto apply_impl(FrozenString<N> const& str) const {
+  template <size_t I, typename T>
+  [[nodiscard]] consteval auto apply_impl(T const& str) const {
     if constexpr (I == sizeof...(Adaptors)) {
       return str;
     } else {
@@ -86,6 +89,22 @@ template <size_t N, PipeAdaptor Adaptor>
 template <size_t N, PipeAdaptor Adaptor>
 [[nodiscard]] auto consteval operator|(char const (&lhs)[N], Adaptor const& rhs) noexcept(noexcept(rhs(FrozenString<N>{lhs}))) {
   return rhs(FrozenString<N>{lhs});
+}
+
+/**
+ * @brief std::array に対してアダプタを適用するパイプ演算子
+ */
+template <typename T, size_t Count, PipeAdaptor Adaptor>
+[[nodiscard]] consteval auto operator|(std::array<T, Count> const& lhs, Adaptor const& rhs) noexcept(noexcept(rhs(lhs))) {
+  return rhs(lhs);
+}
+
+/**
+ * @brief 整数型に対してアダプタを適用するパイプ演算子
+ */
+template <Integral T, PipeAdaptor Adaptor>
+[[nodiscard]] auto consteval operator|(T const& lhs, Adaptor const& rhs) noexcept(noexcept(rhs(lhs))) {
+  return rhs(lhs);
 }
 
 } // namespace frozenchars

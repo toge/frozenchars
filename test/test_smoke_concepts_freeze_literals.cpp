@@ -50,6 +50,8 @@ TEST_CASE("Hex/Bin/Oct/Precision freeze yields expected string", "[freeze][conce
   STATIC_CHECK(freeze(Precision{1.5, 20}).sv() == "1.50000000000000000000");
   STATIC_CHECK(freeze(42).sv() == "42");
   STATIC_CHECK(freeze(-42).sv() == "-42");
+  STATIC_CHECK(freeze(true).sv() == "true");
+  STATIC_CHECK(freeze(false).sv() == "false");
   STATIC_CHECK(freeze(2.5).sv() == "2.50");
   STATIC_CHECK(freeze("hello"_fs).sv() == "hello");
 }

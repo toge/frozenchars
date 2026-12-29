@@ -395,6 +395,8 @@ namespace frozenchars::detail {
 // ---- end frozenchars/config.hpp ----
 // ---- begin frozenchars/detail/pipe.hpp ----
 
+
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <tuple>
@@ -433,20 +435,20 @@ struct composed_adaptor : pipe_adaptor_base {
   consteval explicit composed_adaptor(Adaptors... args) : adaptors(std::move(args)...) {}
 
   /**
-   * @brief FrozenString に全アダプタを左から順に適用する
-   * @tparam N 入力文字列のバッファ長
-   * @param str 対象文字列
-   * @return auto 変換後の文字列
+   * @brief 入力値に全アダプタを左から順に適用する
+   * @tparam T 入力値の型
+   * @param str 対象値
+   * @return auto 変換後の値
    */
-  template <size_t N>
-  [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const {
+  template <typename T>
+  [[nodiscard]] consteval auto operator()(T const& str) const {
     return apply_impl<0>(str);
   }
 
 private:
   /// @brief I 番目以降のアダプタを順に適用する（コンパイル時再帰）
-  template <size_t I, size_t N>
-  [[nodiscard]] consteval auto apply_impl(FrozenString<N> const& str) const {
+  template <size_t I, typename T>
+  [[nodiscard]] consteval auto apply_impl(T const& str) const {
     if constexpr (I == sizeof...(Adaptors)) {
       return str;
     } else {
@@ -481,6 +483,22 @@ template <size_t N, PipeAdaptor Adaptor>
 template <size_t N, PipeAdaptor Adaptor>
 [[nodiscard]] auto consteval operator|(char const (&lhs)[N], Adaptor const& rhs) noexcept(noexcept(rhs(FrozenString<N>{lhs}))) {
   return rhs(FrozenString<N>{lhs});
+}
+
+/**
+ * @brief std::array に対してアダプタを適用するパイプ演算子
+ */
+template <typename T, size_t Count, PipeAdaptor Adaptor>
+[[nodiscard]] consteval auto operator|(std::array<T, Count> const& lhs, Adaptor const& rhs) noexcept(noexcept(rhs(lhs))) {
+  return rhs(lhs);
+}
+
+/**
+ * @brief 整数型に対してアダプタを適用するパイプ演算子
+ */
+template <Integral T, PipeAdaptor Adaptor>
+[[nodiscard]] auto consteval operator|(T const& lhs, Adaptor const& rhs) noexcept(noexcept(rhs(lhs))) {
+  return rhs(lhs);
 }
 
 } // namespace frozenchars
@@ -1611,7 +1629,7 @@ namespace frozenchars {
  * FrozenString自体の場合はそのまま返す
 \*/
 template <size_t N>
-[[nodiscard]] auto consteval freeze(FrozenString<N> const& arg) noexcept {
+[[nodiscard]] auto constexpr freeze(FrozenString<N> const& arg) noexcept {
   return arg;
 }
 
@@ -1804,6 +1822,22 @@ template <typename Alloc>
   auto res = FrozenString<2>{};
   res.buffer[0] = arg;
   res.length    = 1;
+  return res;
+}
+
+/**
+ * @brief 真偽値を "true" / "false" の文字列に変換する
+ *
+ * `bool` は `Integral` を満たすが、`frozen_format` と同様に
+ * 数値ではなく真偽値として文字列化するため、非テンプレートのこのオーバーロードを優先する。
+ */
+[[nodiscard]] auto consteval freeze(bool const arg) noexcept -> FrozenString<6> {
+  auto res = FrozenString<6>{};
+  auto const text = std::string_view{arg ? "true" : "false"};
+  for (size_t i = 0; i < text.size(); ++i) {
+    res.buffer[i] = text[i];
+  }
+  res.length = text.size();
   return res;
 }
 
@@ -19452,6 +19486,14 @@ template <size_t M>
 }
 
 /**
+ * @brief 各行に接頭辞を付与するパイプアダプタを生成（文字列リテラル版）
+ */
+template <size_t M>
+[[nodiscard]] consteval auto prefix_lines(char const (&prefix)[M]) noexcept {
+  return prefix_lines_adaptor<M>{FrozenString<M>{prefix}};
+}
+
+/**
  * @brief 各行に接尾辞を付与するパイプアダプタを生成
  * @tparam M 接尾辞のバッファ長
  * @param postfix 付与する接尾辞
@@ -19459,6 +19501,14 @@ template <size_t M>
 template <size_t M>
 [[nodiscard]] consteval auto postfix_lines(FrozenString<M> const& postfix) noexcept {
   return postfix_lines_adaptor<M>{postfix};
+}
+
+/**
+ * @brief 各行に接尾辞を付与するパイプアダプタを生成（文字列リテラル版）
+ */
+template <size_t M>
+[[nodiscard]] consteval auto postfix_lines(char const (&postfix)[M]) noexcept {
+  return postfix_lines_adaptor<M>{FrozenString<M>{postfix}};
 }
 
 /**
@@ -19474,6 +19524,14 @@ template <size_t M1, size_t M2>
 }
 
 /**
+ * @brief 各行の両端に文字列を付与するパイプアダプタを生成（文字列リテラル版）
+ */
+template <size_t M1, size_t M2>
+[[nodiscard]] consteval auto surround_lines(char const (&prefix)[M1], char const (&postfix)[M2]) noexcept {
+  return surround_lines_adaptor<M1, M2>{FrozenString<M1>{prefix}, FrozenString<M2>{postfix}};
+}
+
+/**
  * @brief 各行の両端に同一文字列を付与するパイプアダプタを生成
  * @tparam M バッファ長
  * @param both 接頭辞・接尾辞両方に使う文字列
@@ -19481,6 +19539,15 @@ template <size_t M1, size_t M2>
 template <size_t M>
 [[nodiscard]] consteval auto surround_lines(FrozenString<M> const& both) noexcept {
   return surround_lines_adaptor<M, M>{both, both};
+}
+
+/**
+ * @brief 各行の両端に同一文字列を付与するパイプアダプタを生成（文字列リテラル版）
+ */
+template <size_t M>
+[[nodiscard]] consteval auto surround_lines(char const (&both)[M]) noexcept {
+  auto const str = FrozenString<M>{both};
+  return surround_lines_adaptor<M, M>{str, str};
 }
 
 /**
@@ -19539,14 +19606,6 @@ struct join_adaptor : pipe_adaptor_base {
 
 template <FrozenString Delim>
 inline constexpr join_adaptor<Delim> join{};  ///< NTTP 区切り文字で配列結合
-
-/**
- * @brief FrozenString 配列に join アダプタをパイプ適用する演算子
- */
-template <size_t ElemN, size_t Count, FrozenString Delim>
-[[nodiscard]] consteval auto operator|(std::array<FrozenString<ElemN>, Count> const& lhs, join_adaptor<Delim> const& rhs) noexcept(noexcept(rhs(lhs))) {
-  return rhs(lhs);
-}
 
 /**
  * @brief 指定幅と埋め文字で左詰めするパイプアダプタ
@@ -19874,14 +19933,6 @@ struct dedent_adaptor : pipe_adaptor_base {
 };
 
 inline constexpr dedent_adaptor dedent{};  ///< 共通インデント除去
-
-/**
- * @brief 数値型に対してアダプタを適用するパイプ演算子
- */
-template <Integral T, PipeAdaptor Adaptor>
-[[nodiscard]] auto consteval operator|(T const& lhs, Adaptor const& rhs) noexcept(noexcept(rhs(lhs))) {
-  return rhs(lhs);
-}
 
 }  // namespace frozenchars::ops
 // ---- end frozenchars/ops.hpp ----

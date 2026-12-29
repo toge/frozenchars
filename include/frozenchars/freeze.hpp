@@ -21,7 +21,7 @@ namespace frozenchars {
  * FrozenString自体の場合はそのまま返す
 \*/
 template <size_t N>
-[[nodiscard]] auto consteval freeze(FrozenString<N> const& arg) noexcept {
+[[nodiscard]] auto constexpr freeze(FrozenString<N> const& arg) noexcept {
   return arg;
 }
 
@@ -214,6 +214,22 @@ template <typename Alloc>
   auto res = FrozenString<2>{};
   res.buffer[0] = arg;
   res.length    = 1;
+  return res;
+}
+
+/**
+ * @brief 真偽値を "true" / "false" の文字列に変換する
+ *
+ * `bool` は `Integral` を満たすが、`frozen_format` と同様に
+ * 数値ではなく真偽値として文字列化するため、非テンプレートのこのオーバーロードを優先する。
+ */
+[[nodiscard]] auto consteval freeze(bool const arg) noexcept -> FrozenString<6> {
+  auto res = FrozenString<6>{};
+  auto const text = std::string_view{arg ? "true" : "false"};
+  for (size_t i = 0; i < text.size(); ++i) {
+    res.buffer[i] = text[i];
+  }
+  res.length = text.size();
   return res;
 }
 

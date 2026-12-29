@@ -1729,6 +1729,7 @@ constexpr auto msg5 = frozen_format<"{:+} {:+}"_fs>(1, -1);
 | 分類                        | 対応型                                                                         | 例                                | `constexpr` のまま実現可否                          | 備考                                 |
 | --------------------------- | ------------------------------------------------------------------------------ | --------------------------------- | --------------------------------------------------- | ------------------------------------ |
 | 文字列リテラル              | `char const (&)[N]`                                                            | `freeze("hello")`            | ✅ 可                                               | `FrozenString<N>` を返します         |
+| `FrozenString<N>`           | `FrozenString<N>`                                                              | `freeze(fs)`                 | ✅ 可（実行時も可）                                 | そのまま返します                     |
 | C文字列ポインタ             | `char const*`, `char*`                                                         | `freeze(ptr)`                | ⚠️ 条件付き可（ポインタ値と参照先が定数評価可能） | `nullptr` は空文字                   |
 | 符号付き/なしバイトポインタ | `signed char const*`, `signed char*`, `unsigned char const*`, `unsigned char*` | `freeze(uptr)`               | ⚠️ 条件付き可（ポインタ値と参照先が定数評価可能） | 値 `0` を終端として扱います          |
 | `span`                      | `std::span<char/signed char/unsigned char/std::byte>`（const 含む）            | `freeze(std::span{buf})`     | ⚠️ 条件付き可（`span` と参照先が定数評価可能）    | 値 `0` までを文字列化                |
@@ -1736,6 +1737,7 @@ constexpr auto msg5 = frozen_format<"{:+} {:+}"_fs>(1, -1);
 | `vector`                    | `std::vector<char/signed char/unsigned char/std::byte>`                        | `freeze(vec)`                | ❌ ランタイム向け                                   | `span` 版へ委譲                      |
 | 数値（2進）                 | `Bin`                                                                          | `freeze(Bin(255))`           | ✅ 可                                               | `"11111111"`                             |
 | 数値（8進）                 | `Oct`                                                                          | `freeze(Oct(255))`           | ✅ 可                                               | `"377"`                             |
+| 真偽値                      | `bool`                                                                         | `freeze(true)`               | ✅ 可                                               | `"true"` / `"false"`                 |
 | 数値（10進）                | 整数型 (`Integral`)                                                            | `freeze(42)`                 | ✅ 可                                               | `"42"`                               |
 | 数値（16進）                | `Hex`                                                                          | `freeze(Hex(255))`           | ✅ 可                                               | `"ff"`                               |
 | 浮動小数点                  | `Precision`, `FloatingPoint`                                                   | `freeze(Precision(3.14, 2))` | ✅ 可                                               | `FloatingPoint` はデフォルト精度 `2` |
@@ -1766,6 +1768,7 @@ constexpr auto msg5 = frozen_format<"{:+} {:+}"_fs>(1, -1);
 | `freeze(Bin(255))`                                 | `"11111111"`           | 16進タグ                      |
 | `freeze(Oct(255))`                                 | `"377"`                | 16進タグ                      |
 | `freeze(42)`                                       | `"42"`                 | 整数（10進）                  |
+| `freeze(true)`                                     | `"true"`               | 真偽値                        |
 | `freeze(Hex(255))`                                 | `"ff"`                 | 16進タグ                      |
 | `freeze(Precision(3.14159, 2))`                    | `"3.14"`               | 精度指定                      |
 | `freeze(std::string("hello"))`                     | `"hello"`              | `string_view` 変換可能型      |
