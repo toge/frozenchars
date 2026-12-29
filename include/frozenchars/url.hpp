@@ -27,12 +27,22 @@ concept Freezable = requires(T const& t) {
   - std::get<0>(t) と std::get<1>(t) がfreeze可能であること
   - 例えば std::pair や std::tuple の要素がfreeze可能であればこのコンセプトを満たす
  */
-template<typename T>
-concept FreezablePair = requires(T const& t) {
+template <typename T>
+concept FreezablePair = (!Freezable<T>) && requires(T const& t) {
   { freeze(std::get<0>(t)).sv() } -> std::convertible_to<std::string_view>;
   { freeze(std::get<1>(t)).sv() } -> std::convertible_to<std::string_view>;
   requires std::tuple_size_v<std::remove_cvref_t<T>> == 2;
 };
+
+/**
+ * @brief キー・バリューをまとめたタプルからクエリ文字列を生成する
+ * @param args キーと値を交互に並べたタプル
+ * @return "key1=val1&key2=val2" 形式の文字列
+ */
+template <FreezablePair T>
+[[nodiscard]] auto consteval make_querystring_impl(T&& t) noexcept {
+  return concat(url_encode(freeze(std::get<0>(t))), "=", url_encode(freeze(std::get<1>(t))));
+}
 
 /**
  * @brief キー・バリューペアからクエリ文字列を生成する
@@ -51,7 +61,7 @@ requires (Freezable<Key> && Freezable<Value>)
  * @brief キー・バリューペアと残りの引数からクエリ文字列を生成する（再帰用）
  */
 template <class Key, class Value, class... Tail>
-requires (sizeof...(Tail) % 2 == 0 && Freezable<Key> && Freezable<Value>)
+  requires(sizeof...(Tail) > 0 && Freezable<Key> && Freezable<Value>)
 [[nodiscard]] auto consteval make_querystring_impl(Key&& key, Value&& value, Tail&&... tail) noexcept {
   return concat(
     url_encode(freeze(key)), "=", url_encode(freeze(value)),
@@ -68,18 +78,6 @@ inline constexpr bool is_std_tuple_v = false;
 
 template <typename... Ts>
 inline constexpr bool is_std_tuple_v<std::tuple<Ts...>> = true;
-
-/**
- * @brief キー・バリューをまとめたタプルからクエリ文字列を生成する
- * @param args キーと値を交互に並べたタプル
- * @return "key1=val1&key2=val2" 形式の文字列
- */
-template <FreezablePair T>
-[[nodiscard]] auto consteval make_querystring_impl(T&& t) noexcept {
-  return concat(
-    url_encode(freeze(std::get<0>(t))), "=", url_encode(freeze(std::get<1>(t)))
-  );
-}
 
 /**
  * @brief タプルと残りの引数からクエリ文字列を生成する（再帰用）
@@ -115,7 +113,7 @@ template <typename... Args, std::size_t... Is>
  * @return クエリ文字列（先頭に '?' が付く）
  */
 template <class... Args>
-  requires((!detail::is_std_tuple_v<std::remove_cvref_t<Args>>) && ...)
+  requires(sizeof...(Args) > 0 && (sizeof...(Args) != 1 || (!detail::is_std_tuple_v<std::remove_cvref_t<Args>> && ...)))
 [[nodiscard]] auto consteval make_querystring(Args&&... args) noexcept {
   return concat("?", detail::make_querystring_impl(args...));
 }

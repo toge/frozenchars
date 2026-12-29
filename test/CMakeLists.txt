@@ -979,3 +979,9 @@ if(Python3_Interpreter_FOUND AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT E
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools_test.py
   )
 endif()
+
+add_compile_fail_test(
+  NAME make_querystring_invalid_args
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/make_querystring_invalid_args.cpp
+  EXPECTED_TEXT "make_querystring requires at least one key-value pair"
+)

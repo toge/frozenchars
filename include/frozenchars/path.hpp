@@ -135,6 +135,7 @@ template <size_t N>
  * @brief パス文字列から拡張子を切り出す
  *
  * basename 中の最後の '.' 以降を返す。ただし先頭の '.' はドットファイルとして扱い無視する。
+ * "." と ".." はディレクトリ参照として拡張子なしとみなす。
  * 拡張子がない場合は空文字列を返す。
  *
  * @tparam N パス文字列の長さ (終端文字'\0'を含む)
@@ -144,7 +145,7 @@ template <size_t N>
 template <size_t N>
 [[nodiscard]] auto consteval extension(FrozenString<N> const& path_str) noexcept -> FrozenString<N> {
   auto const name = basename(path_str);
-  if (name.length == 0) {
+  if (name.length == 0 || name.sv() == "." || name.sv() == "..") {
     return FrozenString<N>{};
   }
 
@@ -184,6 +185,7 @@ template <size_t N>
  *
  * basename 中の最後の '.' より前を返す。
  * ドットファイル（先頭 '.'）は拡張子の対象としない。
+ * "." と ".." はディレクトリ参照としてそのまま返す。
  *
  * @tparam N パス文字列の長さ (終端文字'\0'を含む)
  * @param path_str 対象パス
@@ -196,9 +198,11 @@ template <size_t N>
     return FrozenString<N>{};
   }
   auto dot_pos = std::string_view::npos;
-  for (auto i = 1uz; i < name.length; ++i) {
-    if (name.buffer[i] == '.') {
-      dot_pos = i;
+  if (name.sv() != "." && name.sv() != "..") {
+    for (auto i = 1uz; i < name.length; ++i) {
+      if (name.buffer[i] == '.') {
+        dot_pos = i;
+      }
     }
   }
   if (dot_pos == std::string_view::npos) {
