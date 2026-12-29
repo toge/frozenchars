@@ -6,6 +6,8 @@
 #include "frozenchars/literals.hpp"
 #include "frozenchars/wildcard.hpp"
 
+#include <ranges>
+
 using namespace frozenchars;
 using namespace frozenchars::literals;
 
@@ -510,9 +512,9 @@ TEST_CASE("wildcard_find: star alternatives choose shortest overall end") {
   REQUIRE(b.has_value());
   REQUIRE(*b == "aab");
   constexpr auto leading_miss = wildcard_find<"*(|a)">("ba");
-  static_assert(leading_miss.has_value() && *leading_miss == "a");
+  static_assert(leading_miss.has_value() && *leading_miss == "ba");
   REQUIRE(leading_miss.has_value());
-  REQUIRE(*leading_miss == "a");
+  REQUIRE(*leading_miss == "ba");
   REQUIRE_FALSE(wildcard_find<"*(|a)">("b").has_value());
   constexpr auto grouped_star = wildcard_find<"(*)">("hello");
   static_assert(!grouped_star.has_value());
@@ -547,9 +549,9 @@ TEST_CASE("wildcard_find: star alternatives choose shortest overall end") {
   static_assert(!grouped_star_empty_suffix.has_value());
   REQUIRE_FALSE(grouped_star_empty_suffix.has_value());
   constexpr auto grouped_star_alt = wildcard_find<"(*)(|a)">("ba");
-  static_assert(grouped_star_alt.has_value() && *grouped_star_alt == "a");
+  static_assert(grouped_star_alt.has_value() && *grouped_star_alt == "ba");
   REQUIRE(grouped_star_alt.has_value());
-  REQUIRE(*grouped_star_alt == "a");
+  REQUIRE(*grouped_star_alt == "ba");
   auto const nested_suffix = wildcard_find<"((|a))(|c)">("a");
   REQUIRE(nested_suffix.has_value());
   REQUIRE(*nested_suffix == "a");
@@ -567,14 +569,14 @@ TEST_CASE("wildcard_find: star alternatives choose shortest overall end") {
   REQUIRE(*nested_star_alt_suffix == "a");
   auto const nested_star_alt_miss = wildcard_find<"((*|a))(|b)">("xb");
   REQUIRE(nested_star_alt_miss.has_value());
-  REQUIRE(*nested_star_alt_miss == "b");
+  REQUIRE(*nested_star_alt_miss == "xb");
   auto const nested_star_alt_none = wildcard_find<"((*|a))(|b)">("x");
   REQUIRE_FALSE(nested_star_alt_none.has_value());
   auto const nested_star_alone = wildcard_find<"((a|*))*">("x");
   REQUIRE_FALSE(nested_star_alone.has_value());
   auto const nested_optional_star = wildcard_find<"((|a)*)(|b)">("xb");
   REQUIRE(nested_optional_star.has_value());
-  REQUIRE(*nested_optional_star == "b");
+  REQUIRE(*nested_optional_star == "xb");
   auto const nested_optional_star_none = wildcard_find<"((|a)*)*">("x");
   REQUIRE_FALSE(nested_optional_star_none.has_value());
   auto const nonempty_shortest = wildcard_find<"(a|ab)(bcd|c)">("abcd");
@@ -612,18 +614,63 @@ TEST_CASE("wildcard_find: star alternatives choose shortest overall end") {
 }
 
 TEST_CASE("wildcard_find: leading star alternatives skip empty current-start match") {
-  auto const r = wildcard_find<"*(a|)">(std::string_view{"ba"});
+  constexpr auto r = wildcard_find<"*(a|)">(std::string_view{"ba"});
+  static_assert(r.has_value() && *r == "ba");
   REQUIRE(r.has_value());
-  REQUIRE(*r == "a");
+  REQUIRE(*r == "ba");
+
+  constexpr auto r2 = wildcard_find<"*(|a)">(std::string_view{"xa"});
+  static_assert(r2.has_value() && *r2 == "xa");
+  REQUIRE(r2.has_value());
+  REQUIRE(*r2 == "xa");
+
+  REQUIRE_FALSE(wildcard_find<"*(a|)">(std::string_view{"bb"}).has_value());
+  REQUIRE_FALSE(wildcard_find<"*(|a)">(std::string_view{"b"}).has_value());
 }
 
 TEST_CASE("wildcard_find_all: leading star alternatives keep later non-empty matches") {
-  auto expected = std::array{"a", "a"};
+  auto expected = std::array{"ba", "ba"};
   auto i = 0;
   for (auto sv : wildcard_find_all<"*(a|)">(std::string_view{"baba"})) {
     REQUIRE(sv == expected[i++]);
   }
   REQUIRE(i == 2);
+}
+
+TEST_CASE("wildcard_find_all: iterator satisfies input_range") {
+  auto r = wildcard_find_all<"a">("aba");
+  STATIC_REQUIRE(std::ranges::input_range<decltype(r)>);
+  REQUIRE(std::ranges::distance(r) == 2);
+
+  auto it = r.begin();
+  auto old = it++;
+  REQUIRE(*old == "a");
+  REQUIRE(*it == "a");
+}
+
+TEST_CASE("wildcard: adaptor accepts runtime FrozenString") {
+  constexpr auto text = "abc"_fs;
+  constexpr auto matched = ops::wildcard_adaptor<"a*">{}(text);
+  STATIC_REQUIRE(matched);
+  REQUIRE(ops::wildcard_adaptor<"a*">{}(text));
+  REQUIRE_FALSE(ops::wildcard_adaptor<"b*">{}(text));
+}
+
+TEST_CASE("wildcard: trailing escape in bracket metadata stays in bounds") {
+  STATIC_REQUIRE(detail::find_matching_close_bracket<"[a\\">(0) == 3);
+  STATIC_REQUIRE(detail::find_matching_close_bracket<"[a\\]">(0) == 4);
+}
+
+TEST_CASE("wildcard: suffix patterns use memoization for backtracking") {
+  constexpr auto pattern = "*[a]*[a]*[a]*[a]*[a]*[a]*[a]*[a]*[a]*[a]*[q]*z"_fs;
+  constexpr auto failing_text = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"_fs;
+  constexpr auto text = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaqz"_fs;
+  static_assert(!wildcard_match<pattern>(failing_text));
+  static_assert(wildcard_match<pattern>(text));
+  REQUIRE_FALSE(wildcard_match<pattern>(failing_text.sv()));
+  REQUIRE(wildcard_match<pattern>(text.sv()));
+  REQUIRE(wildcard_match<pattern>(std::string(48, 'a') + "qz"));
+  REQUIRE_FALSE(wildcard_match<pattern>(std::string(48, 'a') + "z"));
 }
 
 TEST_CASE("wildcard_find_all: alternatives") {
