@@ -192,6 +192,13 @@ TEST_CASE("format_iso_datetime - runtime") {
   REQUIRE(format_iso_datetime(tp) == "2024-12-31T23:59:59Z"_fs);
 }
 
+TEST_CASE("format_iso_datetime - boundary years") {
+  STATIC_CHECK(format_iso_datetime(sys_days{year{0} / 1 / 1}) == "0000-01-01T00:00:00Z"_fs);
+  // MSVC の minutes は int 表現のため、sys_days に hours/minutes を直接足すと
+  // int の範囲を超えて値が壊れる。sys_seconds に変換してから加算する。
+  STATIC_CHECK(format_iso_datetime(sys_seconds{sys_days{year{9999} / 12 / 31}} + hours{23} + minutes{59} + seconds{59}) == "9999-12-31T23:59:59Z"_fs);
+}
+
 // ========== ラウンドトリップ ==========
 
 TEST_CASE("roundtrip date") {
