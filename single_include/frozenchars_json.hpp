@@ -13706,9 +13706,9 @@ public:
    * @param value 検索する値
    * @return std::optional<std::string_view> 対応するキー、未検出は std::nullopt
    */
-  template <typename U = T> requires std::equality_comparable_with<T const&, U const&>
-  [[nodiscard]] constexpr auto by_value(U const& value) const
-      -> std::optional<std::string_view> {
+  template <typename U = T>
+    requires std::equality_comparable_with<T const&, U const&>
+  [[nodiscard]] constexpr auto by_value(U const& value) const -> std::optional<std::string_view> {
     for (auto it = this->begin(); it != this->end(); ++it) {
       auto const& [key, mapped] = *it;
       if (mapped == value) {
@@ -13725,7 +13725,8 @@ public:
    * @param value 検索する値
    * @return bool 存在すれば true
    */
-  template <typename U = T> requires std::equality_comparable_with<T const&, U const&>
+  template <typename U = T>
+    requires std::equality_comparable_with<T const&, U const&>
   [[nodiscard]] constexpr auto contains_value(U const& value) const -> bool {
     return by_value(value).has_value();
   }
@@ -13735,9 +13736,9 @@ public:
    * @param values キー順に対応する値の初期化リスト
    * @return std::expected<frozen_bimap, std::errc> 構築結果。要素数不一致は std::errc::invalid_argument
    */
-  static constexpr auto try_make(std::initializer_list<T> values) noexcept(
-    std::is_nothrow_copy_constructible_v<T>&& std::is_nothrow_move_constructible_v<T>)
-    -> std::expected<frozen_bimap, std::errc> requires std::constructible_from<T, T const&> {
+  static constexpr auto try_make(std::initializer_list<T> values) noexcept(std::is_nothrow_copy_constructible_v<T> && std::is_nothrow_move_constructible_v<T>) -> std::expected<frozen_bimap, std::errc>
+    requires std::constructible_from<T, T const&>
+  {
     auto result = frozen_map<T, Keys...>::try_make(values);
     if (!result) {
       return std::unexpected(result.error());
@@ -13750,9 +13751,7 @@ public:
    * @param entries キー・値ペアの配列
    * @return std::expected<frozen_bimap, std::errc> 構築結果。未知キー・重複・欠落は std::errc::invalid_argument
    */
-  static constexpr auto try_make(std::array<frozen_map_entry<T>, sizeof...(Keys)> entries) noexcept(
-    std::is_nothrow_move_constructible_v<T>)
-    -> std::expected<frozen_bimap, std::errc> {
+  static constexpr auto try_make(std::array<frozen_map_entry<T>, sizeof...(Keys)> entries) noexcept(std::is_nothrow_move_constructible_v<T>) -> std::expected<frozen_bimap, std::errc> {
     auto result = frozen_map<T, Keys...>::try_make(std::move(entries));
     if (!result) {
       return std::unexpected(result.error());
@@ -13765,8 +13764,7 @@ private:
    * @brief frozen_map から frozen_bimap を構築する（try_make 内部用）
    * @param base 構築済みの frozen_map
    */
-  explicit constexpr frozen_bimap(frozen_map<T, Keys...>&& base) noexcept(std::is_nothrow_move_constructible_v<T>)
-    : frozen_map<T, Keys...>(std::move(base)) {}
+  explicit constexpr frozen_bimap(frozen_map<T, Keys...>&& base) noexcept(std::is_nothrow_move_constructible_v<T>) : frozen_map<T, Keys...>(std::move(base)) {}
 };
 
 /**
