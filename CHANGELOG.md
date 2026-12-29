@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `frozen_trie_index` / `frozen_trie_set` / `frozen_trie_map`: **挙動変更**。`keys()` が返すキー配列を宣言順から辞書順に変更し、宣言順のキー配列を返す `keys_in_declaration_order()` を追加した。イテレーション順は宣言順のまま。
+- `frozen_multimap`: **挙動変更**。`equal_range(key)` の未検出時の戻り値を `[end(), end())` から、挿入位置を指す空範囲（`lower_bound(key) == upper_bound(key)`）に変更した（標準 multimap と同じ挙動）。`lower_bound` / `upper_bound` も追加した。
+- `case_conv`: **挙動変更**。`to_camel_case` で先頭の `_` を除去した直後の文字を大文字にしないようにした。`to_camel_case("_leading")` は `"Leading"` ではなく `"leading"` になる。
+- `Hex` / `Bin` / `Oct`: **挙動変更**。`char` 引数を符号付き/符号なし環境によらず `unsigned char` の値として扱うようにした。符号付き `char` 環境で `freeze(Hex{char(-1)})` が `"ffffffffffffffff"` から `"ff"` になる。
+- `ctre.hpp`: **ソース非互換**。`freeze.hpp` の推移的 include を削除した。`ctre.hpp` のみ include して `freeze` を使用していた場合は `freeze.hpp` を include する必要がある。
+- `dedent`: **挙動変更**。混在インデントの共通削除幅を空白文字数から先頭空白の完全一致プレフィクス長に変更した。`"  foo\n\tbar"` は先頭空白が削除されなくなり、空白のみの行は共通プレフィクスの計算から除外される。
+- `word_wrap`: **挙動変更**。単語間の連続空白の長さをまとめて折り返し幅と比較するようにし、幅に収まれば空白の個数を保持、超える場合は空白列をまとめて改行に置き換える。
+- `indent` / `word_wrap`: **ソース非互換**。戻り値の `FrozenString<N>` のバッファ長を必要なサイズに変更した。`indent<Width, Char>` は `N * (Width + 1) + 1`（従来は最低 2048）、`word_wrap` は `N`（従来は `N * 2`）になる。
+
 ### Deprecated
 
 - `json::crush` / `json::uncrush` / `json::compress` / `json::decompress` / `json::crush_compress`: JSON 圧縮・クラッシュ実装を [yase-json](https://github.com/toge/yase-json) へ移管する方針のため deprecated にした。0.11.0 で削除予定。移管先の対応 API は `yase_json::try_crush` / `try_uncrush` / `try_compress` / `try_decompress`。
