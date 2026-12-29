@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -685,25 +686,6 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
     buf[pos + j] = src[j];
   }
   return src_len;
-}
-
-/**
- * @brief フィールド先頭に符号文字を書き込む
- *
- * @param buf 出力バッファ
- * @param pos 書き込み位置
- * @param is_negative 値が負かどうか
- * @param sign_mode 符号表示モード（'+' / ' ' / その他は負のみ）
- * @return size_t 書き込んだバイト数（符号なしなら 0）
- */
-template <typename Buf>
-constexpr auto write_sign(Buf& buf, size_t pos, bool is_negative, char sign_mode, size_t max_pos) noexcept -> size_t {
-  if (pos < max_pos) {
-    if (is_negative) { buf[pos] = '-'; return 1; }
-    if (sign_mode == '+') { buf[pos] = '+'; return 1; }
-    if (sign_mode == ' ') { buf[pos] = ' '; return 1; }
-  }
-  return 0;
 }
 
 /**

@@ -3,6 +3,7 @@
 #include "frozenchars/literals.hpp"
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
@@ -98,6 +99,17 @@ TEST_CASE("string switch dispatch") {
   REQUIRE(status_for("BREW") == 405);
 }
 
+template <typename... Args>
+concept can_hash_combine = requires(Args... args) { hash_combine(args...); };
+
+template <typename... Args>
+concept can_hash_combine_empty_pack = requires(Args... args) { hash_combine<>(args...); };
+
+template <typename Hash, typename Value>
+concept can_hash_with = requires(Hash const& h, Value const& v) {
+  { h(v) } -> std::convertible_to<std::size_t>;
+};
+
 TEST_CASE("hash_combine") {
   static_assert(hash_combine(1uz, 2uz) != 1uz);
   static_assert(hash_combine(1uz, 2uz) == hash_combine(1uz, 2uz));
@@ -105,10 +117,25 @@ TEST_CASE("hash_combine") {
   // 可変長版は左から順に畳み込む
   static_assert(hash_combine(1uz, 2uz, 3uz) == hash_combine(hash_combine(1uz, 2uz), 3uz));
   REQUIRE(hash_combine(1uz, 2uz, 3uz) == hash_combine(hash_combine(1uz, 2uz), 3uz));
+  static_assert(hash_combine(1uz, 2uz, 3u) == hash_combine(hash_combine(1uz, 2uz), 3uz));
+
+  // 制約: 可変長版は 1 個以上の Rest と std::size_t への変換可能性を要求する
+  static_assert(can_hash_combine<std::size_t, std::size_t>);
+  static_assert(can_hash_combine<std::size_t, std::size_t, int>);
+  static_assert(!can_hash_combine<std::size_t, std::size_t, std::string_view>);
+  static_assert(!can_hash_combine_empty_pack<std::size_t, std::size_t>);
 }
 
 TEST_CASE("constexpr_hash functor") {
   auto constexpr hasher = constexpr_hash<std::string_view>{};
   static_assert(hasher(std::string_view{"hello"}) == fnv1a("hello"));
   REQUIRE(hasher(std::string_view{"hello"}) == fnv1a("hello"));
+
+  // std::unordered_map 等の heterogeneous lookup 用に型を透過にする
+  static_assert(std::same_as<typename constexpr_hash<std::string_view>::is_transparent, void>);
+  static_assert(can_hash_with<constexpr_hash<std::string_view>, std::string_view>);
+  static_assert(can_hash_with<constexpr_hash<std::string_view>, std::string>);
+  static_assert(can_hash_with<constexpr_hash<std::string>, std::string_view>);
+  static_assert(!can_hash_with<constexpr_hash<int>, int>);
+  STATIC_CHECK(hasher(std::string{"hello"}) == fnv1a("hello"));
 }

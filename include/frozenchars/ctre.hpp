@@ -1,7 +1,6 @@
 #pragma once
 
 #include "string.hpp"
-#include "freeze.hpp"
 #include "detail/pipe.hpp"
 
 #include <utility>
@@ -55,86 +54,86 @@ template <auto S>
  * @brief CTREのmatch関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのsearch関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_match(auto&& text) noexcept {
-  return ctre::match<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_match(Args&&... args) noexcept(noexcept(ctre::match<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::match<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのsearch関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのsearch関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_search(auto&& text) noexcept {
-  return ctre::search<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_search(Args&&... args) noexcept(noexcept(ctre::search<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::search<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのstarts_with関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのstarts_with関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_starts_with(auto&& text) noexcept {
-  return ctre::starts_with<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_starts_with(Args&&... args) noexcept(noexcept(ctre::starts_with<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::starts_with<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのrange関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのrange関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_range(auto&& text) noexcept {
-  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_range(Args&&... args) noexcept(noexcept(ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのtokenize関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのtokenize関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_tokenize(auto&& text) noexcept {
-  return ctre::tokenize<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_tokenize(Args&&... args) noexcept(noexcept(ctre::tokenize<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::tokenize<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのsplit関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのsplit関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_split(auto&& text) noexcept {
-  return ctre::split<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_split(Args&&... args) noexcept(noexcept(ctre::split<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::split<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのsearch_all関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのsearch_all関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_search_all(auto&& text) noexcept {
-  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_search_all(Args&&... args) noexcept(noexcept(ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 } // namespace frozenchars
 
-#endif // __has_include (<ctll/fixed_string.hpp>)
+#endif // __has_include(<ctre.hpp>)

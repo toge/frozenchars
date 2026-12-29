@@ -33,6 +33,11 @@ TEST_CASE("Hex/Bin/Oct/Precision freeze yields expected string", "[freeze][conce
   STATIC_CHECK(freeze(Bin{0xFFFFFFFFFFFFFFFFULL}).sv() == "1111111111111111111111111111111111111111111111111111111111111111");
   STATIC_CHECK(freeze(Oct{0xFFFFFFFFFFFFFFFFULL}).sv() == "1777777777777777777777");
   STATIC_CHECK(freeze(Hex{-1}).sv() == "ffffffffffffffff");
+  // plain char の値は符号付き/符号なし環境に依存せず unsigned char として扱う
+  STATIC_CHECK(Hex{static_cast<char>(0xFF)}.value == 0xFFu);
+  STATIC_CHECK(Bin{static_cast<char>(0xFF)}.value == 0xFFu);
+  STATIC_CHECK(Oct{static_cast<char>(0xFF)}.value == 0xFFu);
+  STATIC_CHECK(freeze(Hex{static_cast<char>(-1)}).sv() == "ff");
   STATIC_CHECK(std::is_same_v<decltype(Hex{1}.value), unsigned long long>);
   STATIC_CHECK(std::is_same_v<decltype(Bin{1}.value), unsigned long long>);
   STATIC_CHECK(std::is_same_v<decltype(Oct{1}.value), unsigned long long>);

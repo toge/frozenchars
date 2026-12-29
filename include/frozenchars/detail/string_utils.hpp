@@ -58,7 +58,7 @@ template <size_t N>
 [[nodiscard]] auto consteval count_snake_underscores(FrozenString<N> const& str) noexcept -> std::size_t {
   auto count = 0uz;
   for (auto i = 1uz; i < str.length; ++i) {
-    if (str.buffer[i] >= 'A' && str.buffer[i] <= 'Z') {
+    if (str.buffer[i] >= 'A' && str.buffer[i] <= 'Z' && str.buffer[i - 1] != '_') {
       ++count;
     }
   }

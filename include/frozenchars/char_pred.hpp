@@ -69,7 +69,7 @@ constexpr bool is_xdigit(char c) noexcept {
  * @return true 制御文字（0x00-0x1F, 0x7F）の場合
  */
 constexpr bool is_cntrl(char c) noexcept {
-  return (c >= 0 && c <= '\x1F') || c == '\x7F';
+  return static_cast<unsigned char>(c) <= 0x1F || c == '\x7F';
 }
 
 /**

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 #include "string.hpp"
 #include "detail/unique_keys.hpp"

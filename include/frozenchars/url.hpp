@@ -1,9 +1,13 @@
 #pragma once
 
-#include "freeze.hpp"
 #include "encoding.hpp"
+#include "freeze.hpp"
+#include "string_ops.hpp"
 
+#include <concepts>
+#include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace frozenchars {

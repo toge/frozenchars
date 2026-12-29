@@ -4,6 +4,8 @@
 
 #include <array>
 #include <bit>
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
 #if __STDC_HOSTED__ == 1 && defined(__has_include) && __has_include(<charconv>)
 #include <charconv>
@@ -11,10 +13,12 @@
 #else
 #define FROZENCHARS_DETAIL_HAS_CHARCONV 0
 #endif
+#include <algorithm>
 #include <limits>
 #include <ranges>
+#include <system_error>
+#include <type_traits>
 #include <utility>
-#include <algorithm>
 
 namespace frozenchars::detail {
 

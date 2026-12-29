@@ -83,6 +83,8 @@ TEST_CASE("char_pred: is_cntrl") {
   static_assert(is_cntrl('\x7F'));
   static_assert(!is_cntrl(' '));
   static_assert(!is_cntrl('A'));
+  static_assert(!is_cntrl(static_cast<char>(0x80)));
+  static_assert(!is_cntrl(static_cast<char>(0xFF)));
 
   REQUIRE(is_cntrl('\0'));
   REQUIRE(!is_cntrl(' '));

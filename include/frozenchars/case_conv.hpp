@@ -54,7 +54,7 @@ template <size_t N>
   auto offset = 0uz;
   for (auto i = 0uz; i < str.length; ++i) {
     auto const c = str.buffer[i];
-    if (c >= 'A' && c <= 'Z' && i > 0) {
+    if (c >= 'A' && c <= 'Z' && i > 0 && str.buffer[i - 1] != '_') {
       res.buffer[offset++] = '_';
     }
     res.buffer[offset++] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
@@ -93,7 +93,7 @@ template <auto Str>
   auto offset = 0uz;
   for (auto i = 0uz; i < Str.length; ++i) {
     auto const c = Str.buffer[i];
-    if (c >= 'A' && c <= 'Z' && i > 0) {
+    if (c >= 'A' && c <= 'Z' && i > 0 && Str.buffer[i - 1] != '_') {
       res.buffer[offset++] = '_';
     }
     res.buffer[offset++] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
@@ -119,7 +119,7 @@ template <size_t N>
   for (auto i = 0uz; i < str.length; ++i) {
     auto const c = str.buffer[i];
     if (c == '_') {
-      next_upper = true;
+      next_upper = offset > 0;
     } else if (next_upper) {
       res.buffer[offset++] = (c >= 'a' && c <= 'z') ? static_cast<char>(c - ('a' - 'A')) : c;
       next_upper = false;
@@ -213,9 +213,6 @@ template <size_t N>
       }
       res.buffer[offset++] = static_cast<char>(c + ('a' - 'A'));
       prev_was_sep = false;
-      continue;
-    }
-    if (offset > 0 && prev_was_sep && c == '-') {
       continue;
     }
     res.buffer[offset++] = c;
