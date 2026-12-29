@@ -1040,12 +1040,13 @@ HTML / XML / JSON / YAML / SQL / Cypher の各ソースをコンパイル時に�
 すべて `consteval` で実行され、結果は `static_assert` でコンパイル時に検証できます。
 
 - `minify_html(str, options = ...)` / `minify_xml(...)` : HTML/XML のマークアップを縮小します
-   - `minify_markup_opt::remove_quotes` を立てると、`class="x"` のような属性値クォートが安全に取り除ける場合に削除されます（HTML のデフォルトで有効、XML では属性値のクォートは常に保持します）
+   - `minify_markup_opt::remove_quotes` を立てると、`class="x"` のような属性値クォートが安全に取り除ける場合に削除されます（HTML のデフォルトで有効、XML では常に無効）
    - `minify_markup_opt::remove_end_tags` を立てると、HTML の `</li>` / `</p>` / `</thead>` など省略可能な終了タグが削除されます（`</p>` は直後がブロック要素・親の終了・入力終端のときだけ省略します。インライン要素やテキストが続く場合は DOM が変わるため残します）
-   - 空白の扱い: ブロック要素・未知のタグ（XML 含む）に隣接する空白は削除し、`<b>` / `<span>` / `<a>` などインライン要素とテキストの間の空白は単語区切りとして 1 個残します。`<pre>` / `<textarea>` の内容は変更しません
+   - 空白の扱い: ブロック要素・未知のタグ（XML 含む）に隣接する空白は削除し、`<b>` / `<span>` / `<a>` などインライン要素とテキストの間の空白は単語区切りとして 1 個残します。`<pre>` / `<textarea>` の内容は HTML では変更しません
    - `{{name}}` のようなテンプレート変数はインラインテキスト扱い、`{{#sec}}` / `{{/sec}}` / `{{!c}}` / `{{>p}}` は構造タグとして前後の空白を削除します
-   - オプションは `|` で複数指定できます。デフォルトでは `remove_end_tags` が有効です
-   - `<style>` タグ内の CSS も自動的に minify します（コメント除去、空白詰め、`;` と `}` や `{` `:` `;` の前後の空白除去）
+   - オプションは `|` で複数指定できます。HTML のデフォルトは `remove_quotes | remove_end_tags`、XML のデフォルトは `none` です
+   - XML では HTML5 固有の最適化（void 要素・省略可能終了タグの除去、属性値の省略・クォート除去、`<style>` / `<script>` の特殊処理）を行わず、`<![CDATA[...]]>` をそのまま保持します
+   - `<style>` タグ内の CSS も HTML では自動的に minify します（コメント除去、空白詰め、`;` と `}` や `{` `:` `;` の前後の空白除去）
 - `minify_json(str)` : JSON の文字列リテラル外から空白と `//` / `/* */` コメントを削除します
 - `minify_yaml(str)` : YAML の値内・文字列リテラル内 `#` を残しつつ、行コメントとそれ以降の空白を削除します
 - `minify_sql(str, options = ...)` : SQL の `--` / `/* */` コメントと冗長な空白を削除します
@@ -1088,10 +1089,10 @@ auto constexpr xml = minify_xml(
   "</root>"_fs);
 static_assert(xml.sv() == "<root><item id=\"1\">value</item></root>");
 
-// XML + <style> 内 CSS minify
-auto constexpr svg = minify_xml(
-  "<svg><style>/* c */ .a { color: red; }</style></svg>"_fs);
-static_assert(svg.sv() == "<svg><style>.a{color:red}</style></svg>");
+// XML: CDATA はそのまま保持
+auto constexpr xml_cdata = minify_xml(
+  "<root><![CDATA[  a < b  ]]></root>"_fs);
+static_assert(xml_cdata.sv() == "<root><![CDATA[  a < b  ]]></root>");
 
 // JSON（文字列リテラル内・コメントは別扱い）
 auto constexpr minified_json = minify_json(

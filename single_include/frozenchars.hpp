@@ -8242,7 +8242,7 @@ constexpr void emit_range(char const* src, size_t len, char* out, size_t& offset
 
 /// @brief 閉じタグ </tag> を処理する
 /// @return true なら出力バッファへ書き込み済み（呼び出し側は continue すること）
-constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out, size_t& offset, size_t output_capacity, minify_markup_opt options) noexcept -> bool {
+constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out, size_t& offset, size_t output_capacity, minify_markup_opt options, bool is_xml = false) noexcept -> bool {
   if (i + 1 >= len || buf[i + 1] != '/') {
     return false;
   }
@@ -8260,13 +8260,13 @@ constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out,
     ++scan;
   }
   auto const tag_len = tag_end - tag_start;
-  // void 要素の閉じタグは HTML5 仕様上不正なので常に除去
-  if (is_void_element(buf + tag_start, tag_len)) {
+  // void 要素の閉じタグは HTML5 仕様上不正なので常に除去（XML では通常の終了タグとして扱う）
+  if (!is_xml && is_void_element(buf + tag_start, tag_len)) {
     i = scan;
     return true;
   }
   // 省略可能な終了タグはオプション指定時に除去 (</p> は後続がブロック要素/親の終了のときのみ)
-  if (has_flag(options, minify_markup_opt::remove_end_tags) && is_optional_end_tag(buf + tag_start, tag_len)) {
+  if (!is_xml && has_flag(options, minify_markup_opt::remove_end_tags) && is_optional_end_tag(buf + tag_start, tag_len)) {
     auto const is_p = tag_len == 1 && (buf[tag_start] | 0x20) == 'p';
     if (!is_p || can_omit_p_end_tag(buf, len, scan)) {
       i = scan;
@@ -8282,7 +8282,7 @@ constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out,
 /// @brief 属性値を出力バッファへ書き込む（冗長/空/布爾/クォート除去を適用）
 /// @return 次に処理すべき入力位置（値の終端）
 constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, size_t attr_len, size_t eq_pos, size_t val_start, char val_quote, size_t val_end, char* out, size_t& offset,
-                              size_t output_capacity, char const* tag_name, size_t tag_len, minify_markup_opt options) noexcept -> size_t {
+                              size_t output_capacity, char const* tag_name, size_t tag_len, minify_markup_opt options, bool is_xml = false) noexcept -> size_t {
   // '=' が無ければ布爾属性（= なし）としてそのまま出力
   if (!(eq_pos < len && buf[eq_pos] == '=')) {
     emit_range(buf + attr_start, val_start - attr_start, out, offset, output_capacity);
@@ -8293,31 +8293,34 @@ constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, si
   auto const val_content_end   = val_quote != '\0' ? val_end - 1 : val_end;
   auto const val_content_len   = val_content_end - val_content_start;
 
-  // 冗長属性（デフォルト値と一致）は丸ごと除去
-  if (is_redundant_attribute(tag_name, tag_len, buf + attr_start, attr_len, buf + val_content_start, val_content_len)) {
-    return val_end;
-  }
-  // 空値: <div class=""> → <div class>
-  if (val_content_len == 0 && val_quote != '\0') {
-    emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
-    return val_end;
-  }
-  // 布爾属性: value が属性名と同一なら value を省略
-  if (val_content_len == attr_len) {
-    auto is_same = true;
-    for (size_t k = 0; k < attr_len; ++k) {
-      if (buf[attr_start + k] != buf[val_content_start + k]) {
-        is_same = false;
-        break;
-      }
+  // XML では属性値・クォート・空値をそのまま保持する
+  if (!is_xml) {
+    // 冗長属性（デフォルト値と一致）は丸ごと除去
+    if (is_redundant_attribute(tag_name, tag_len, buf + attr_start, attr_len, buf + val_content_start, val_content_len)) {
+      return val_end;
     }
-    if (is_same && is_boolean_attribute(buf + attr_start, attr_len)) {
+    // 空値: <div class=""> → <div class>
+    if (val_content_len == 0 && val_quote != '\0') {
       emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
       return val_end;
     }
+    // 布爾属性: value が属性名と同一なら value を省略
+    if (val_content_len == attr_len) {
+      auto is_same = true;
+      for (size_t k = 0; k < attr_len; ++k) {
+        if (buf[attr_start + k] != buf[val_content_start + k]) {
+          is_same = false;
+          break;
+        }
+      }
+      if (is_same && is_boolean_attribute(buf + attr_start, attr_len)) {
+        emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
+        return val_end;
+      }
+    }
   }
-  // 通常属性: 安全ならクォートなしで出力
-  auto const can_unquote = has_flag(options, minify_markup_opt::remove_quotes) && val_quote != '\0' && can_remove_attribute_quotes(buf + val_content_start, val_content_len);
+  // 通常属性: 安全ならクォートなしで出力（XML では常に保持）
+  auto const can_unquote = !is_xml && has_flag(options, minify_markup_opt::remove_quotes) && val_quote != '\0' && can_remove_attribute_quotes(buf + val_content_start, val_content_len);
   auto const value_from  = can_unquote ? val_content_start : val_start;
   auto const value_to    = can_unquote ? val_content_end : val_end;
   emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
@@ -8331,8 +8334,8 @@ constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, si
 /// @brief 開きタグ <tag ...> を処理し、属性の最適化を施して出力する
 /// @param preserve_script_out script 系タグかつ non-JS (PyScript 等) の場合 true を返す出力パラメータ（省略可）
 /// @return 次に処理すべき入力位置（タグの終端 '>' の直後）
-constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, size_t& offset, size_t output_capacity, minify_markup_opt options, unsigned* script_mode_out = nullptr) noexcept
-    -> size_t {
+constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, size_t& offset, size_t output_capacity, minify_markup_opt options, unsigned* script_mode_out = nullptr,
+                            bool is_xml = false) noexcept -> size_t {
   auto tag_start = i + 1;
   auto tag_end   = tag_start;
   while (tag_end < len && buf[tag_end] != '>' && !is_markup_space(buf[tag_end])) {
@@ -8460,7 +8463,7 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
       }
     }
 
-    pos = emit_attribute(buf, len, attr_start, attr_len, eq_pos, val_start, val_quote, val_end, out, offset, output_capacity, buf + tag_start, tag_len, options);
+    pos = emit_attribute(buf, len, attr_start, attr_len, eq_pos, val_start, val_quote, val_end, out, offset, output_capacity, buf + tag_start, tag_len, options, is_xml);
   }
 
   // 不要な末尾空白を削って '>' を出力
@@ -8805,8 +8808,10 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
 /// @param output 出力バッファ
 /// @param output_capacity 出力バッファの容量
 /// @param options minify オプション（ビットフィールド）
+/// @param is_xml true なら XML モード（HTML 固有最適化を無効化し、CDATA を透過コピーする）
 /// @return constexpr std::size_t 圧縮後の長さ
-constexpr auto minify_markup(char const* input, char* output, std::size_t output_capacity, minify_markup_opt options = minify_markup_opt::remove_quotes | minify_markup_opt::remove_end_tags) noexcept -> std::size_t {
+constexpr auto minify_markup(char const* input, char* output, std::size_t output_capacity, minify_markup_opt options = minify_markup_opt::remove_quotes | minify_markup_opt::remove_end_tags,
+                             bool is_xml = false) noexcept -> std::size_t {
   // 出力位置・入力位置・空白遅延フラグの初期化
   auto offset          = 0uz;
   auto i               = 0uz;
@@ -8832,6 +8837,26 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
 
   // 入力全体を1文字ずつ走査し、コメント除去・空白正規化・属性最適化を施しながら出力バッファに詰める
   while (i < len) {
+    // XML の CDATA セクションは内部を一切加工せず透過コピー
+    if (is_xml && i + 8 < len && input[i] == '<' && input[i + 1] == '!' && input[i + 2] == '[' && input[i + 3] == 'C' && input[i + 4] == 'D' && input[i + 5] == 'A' && input[i + 6] == 'T' &&
+        input[i + 7] == 'A' && input[i + 8] == '[') {
+      if (pending_space && offset > 0 && offset < output_capacity) {
+        flush_pending_space(output[offset - 1], '<', output, offset, output_capacity, pending_space, last_tag_inline);
+      }
+      pending_space = false;
+      auto end = i + 9;
+      while (end + 2 < len && !(input[end] == ']' && input[end + 1] == ']' && input[end + 2] == '>')) {
+        ++end;
+      }
+      end = end + 2 < len ? end + 3 : len;
+      for (; i < end; ++i) {
+        if (offset < output_capacity)
+          output[offset++] = input[i];
+      }
+      // CDATA はテキスト扱いなので、直後の空白をブロック境界として捨てない
+      last_tag_inline = true;
+      continue;
+    }
     // HTML/XML コメントをブロックごとスキップ（<style> は RAWTEXT 要素なので解釈しない）
     if (!in_style && skip_markup_comment(input, len, i)) {
       continue;
@@ -8848,7 +8873,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
         css_quote = '\0';
         css_escaped = false;
         css_last_escaped = false;
-        if (emit_close_tag(input, len, i, output, offset, output_capacity, options)) {
+        if (emit_close_tag(input, len, i, output, offset, output_capacity, options, is_xml)) {
           last_tag_inline = false;
           continue;
         }
@@ -8995,7 +9020,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
       pending_space = false;
 
       // 閉じタグ処理（void / 省略可能ならスキップ、それ以外は出力）
-      if (emit_close_tag(input, len, i, output, offset, output_capacity, options)) {
+      if (emit_close_tag(input, len, i, output, offset, output_capacity, options, is_xml)) {
         last_tag_inline = this_tag_inline;
         continue;
       }
@@ -9003,14 +9028,14 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
       if (i + 1 < len && input[i + 1] != '/' && input[i + 1] != '!' && input[i + 1] != '?') {
         // script_mode: 0 = JS (minify_js), 1 = importmap (minify_json), 2 = preserve
         auto script_mode = 0u;
-        i = emit_open_tag(input, len, i, output, offset, output_capacity, options, &script_mode);
+        i = emit_open_tag(input, len, i, output, offset, output_capacity, options, &script_mode, is_xml);
         last_tag_inline = this_tag_inline;
-        if (is_tag("style")) {
+        if (!is_xml && is_tag("style")) {
           in_style = true;
         }
-        // <script> は type に応じて JS / JSON 最小化、<pre> / <textarea> と preserve_script 指定時は終了タグまで透過コピーする
+        // <script> は type に応じて JS / JSON 最小化、<pre> / <textarea> と preserve_script 指定時は終了タグまで透過コピーする（XML では無効）
         auto const is_script = is_tag("script");
-        if (is_script || is_tag("pre") || is_tag("textarea")) {
+        if (!is_xml && (is_script || is_tag("pre") || is_tag("textarea"))) {
           auto const close = find_close_tag(input, len, i, tag_name);
           auto const mode  = is_script && !has_flag(options, minify_markup_opt::preserve_script) ? script_mode : 2u;
           if (mode == 0u) {
@@ -9027,7 +9052,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
             }
           }
           i = close;
-          emit_close_tag(input, len, i, output, offset, output_capacity, options);
+          emit_close_tag(input, len, i, output, offset, output_capacity, options, is_xml);
         }
         continue;
       }
@@ -9080,9 +9105,10 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
 /// @param options minify オプション（ビットフィールド）
 /// @return auto 圧縮後の文字列
 template <size_t N>
-[[nodiscard]] auto consteval minify_markup(FrozenString<N> const& str, minify_markup_opt options = minify_markup_opt::remove_quotes | minify_markup_opt::remove_end_tags) noexcept {
+[[nodiscard]] auto consteval minify_markup(FrozenString<N> const& str, minify_markup_opt options = minify_markup_opt::remove_quotes | minify_markup_opt::remove_end_tags,
+                                           bool is_xml = false) noexcept {
   auto res = FrozenString<N>{};
-  res.length = detail::minify_markup(str.buffer.data(), res.buffer.data(), N, options);
+  res.length = detail::minify_markup(str.buffer.data(), res.buffer.data(), N, options, is_xml);
   return res;
 }
 
@@ -9121,15 +9147,18 @@ template <size_t N>
 /**
  * @brief XML 文字列を minify する
  *
+ * HTML5 固有の最適化（void 要素・省略可能終了タグの除去、属性値の省略・クォート除去、
+ * `<style>` / `<script>` の特殊処理）は行わず、`<![CDATA[...]]>` はそのまま保持します。
+ *
  * @tparam N 文字列長（終端文字を含む）
  * @param str 対象文字列
- * @param options minify オプション（ビットフィールド）
+ * @param options minify オプション（ビットフィールド、デフォルトは none）
  * @return auto minify 後の文字列
  */
 template <size_t N>
-[[nodiscard]] auto consteval minify_xml(FrozenString<N> const& str, minify_markup_opt options = minify_markup_opt::remove_end_tags) noexcept {
-   return detail::minify_markup(str, options);
- }
+[[nodiscard]] auto consteval minify_xml(FrozenString<N> const& str, minify_markup_opt options = minify_markup_opt::none) noexcept {
+  return detail::minify_markup(str, options, true);
+}
 
 /**
  * @brief XML 文字列リテラルを minify する
@@ -9140,9 +9169,9 @@ template <size_t N>
  * @return auto minify 後の文字列
  */
 template <size_t N>
-[[nodiscard]] auto consteval minify_xml(char const (&str)[N], minify_markup_opt options = minify_markup_opt::remove_end_tags) noexcept {
-   return minify_xml(FrozenString{str}, options);
- }
+[[nodiscard]] auto consteval minify_xml(char const (&str)[N], minify_markup_opt options = minify_markup_opt::none) noexcept {
+  return minify_xml(FrozenString{str}, options);
+}
 
 // ─── JSON ─────────────────────────────────────────────────────────────────────
 
@@ -19631,10 +19660,8 @@ struct minify_html_adaptor : pipe_adaptor_base {
  * @brief XML minify をパイプ演算子で適用するアダプタ
  */
 struct minify_xml_adaptor : pipe_adaptor_base {
-   minify_markup_opt options;  ///< ミニファイオプション（デフォルト: remove_end_tags）
-   constexpr minify_xml_adaptor(
-     minify_markup_opt opts = minify_markup_opt::remove_end_tags
-   ) noexcept : options(opts) {}
+  minify_markup_opt options; ///< ミニファイオプション（デフォルト: none）
+  constexpr minify_xml_adaptor(minify_markup_opt opts = minify_markup_opt::none) noexcept : options(opts) {}
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_xml(str, options);
