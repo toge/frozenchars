@@ -45,6 +45,42 @@ TEST_CASE("frozen_regex alternation dedup", "[frozen_regex]") {
   REQUIRE(R::contains("a"));
 }
 
+TEST_CASE("frozen_regex repeated duplicate alternation stays within limits", "[frozen_regex]") {
+  // 中間列挙を重複除去しないと 2^13 件に膨張してコンパイル時に失敗する（回帰）
+  using R = frozen_regex<"(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)"_fs>;
+  static_assert(R::count_v == 1);
+  static_assert(R::max_length_v == 13);
+  REQUIRE(R::contains("aaaaaaaaaaaaa"));
+  REQUIRE_FALSE(R::contains("aaaaaaaaaaaa"));
+
+  // 一意化後の件数で MaxStrings を判定する（旧実装は ALT の重複和で超過していた）
+  using R1 = frozen_regex<"(a|a)(a|a)"_fs, 1>;
+  static_assert(R1::count_v == 1);
+  REQUIRE(R1::contains("aa"));
+}
+
+TEST_CASE("frozen_regex concatenation dedup", "[frozen_regex]") {
+  using R = frozen_regex<R"((ab|a)(c|bc))"_fs>;
+  static_assert(R::count_v == 3);
+  static_assert(R::max_length_v == 4);
+  REQUIRE(R::contains("abc"));
+  REQUIRE(R::contains("abbc"));
+  REQUIRE(R::contains("ac"));
+  REQUIRE_FALSE(R::contains("abbcabc"));
+}
+
+TEST_CASE("frozen_regex duplicate custom DotChars", "[frozen_regex]") {
+  // 重複した DotChars を展開したままにすると直積が 3*3=9 件となり MaxStrings=4 に誤って超過する（回帰）
+  using R = frozen_regex<".."_fs, 4, "aab"_fs>;
+  static_assert(R::count_v == 4);
+  static_assert(R::max_length_v == 2);
+  REQUIRE(R::contains("aa"));
+  REQUIRE(R::contains("ab"));
+  REQUIRE(R::contains("ba"));
+  REQUIRE(R::contains("bb"));
+  REQUIRE_FALSE(R::contains("aaa"));
+}
+
 TEST_CASE("frozen_regex char class explicit", "[frozen_regex]") {
   using R = frozen_regex<"[abc]"_fs>;
   static_assert(R::count_v == 3);
