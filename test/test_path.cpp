@@ -52,6 +52,10 @@ TEST_CASE("path::extension", "[path]") {
   STATIC_CHECK(extension("/usr/bin/foo.tar.gz"_fs).sv() == ".gz");
   STATIC_CHECK(extension("noext"_fs).sv() == "");
   STATIC_CHECK(extension("foo.txt/"_fs).sv() == ".txt");
+  // "." / ".." はディレクトリ参照であり拡張子ではない
+  STATIC_CHECK(extension("."_fs).sv() == "");
+  STATIC_CHECK(extension(".."_fs).sv() == "");
+  STATIC_CHECK(extension("../"_fs).sv() == "");
 }
 
 TEST_CASE("path::stem", "[path]") {
@@ -65,6 +69,10 @@ TEST_CASE("path::stem", "[path]") {
   STATIC_CHECK(stem("foo.txt/"_fs).sv() == "foo");
   STATIC_CHECK(stem("/"_fs).sv() == "/");
   STATIC_CHECK(stem("///"_fs).sv() == "/");
+  // "." / ".." はディレクトリ参照のまま返す
+  STATIC_CHECK(stem("."_fs).sv() == ".");
+  STATIC_CHECK(stem(".."_fs).sv() == "..");
+  STATIC_CHECK(stem("../"_fs).sv() == "..");
 }
 
 TEST_CASE("path::join", "[path]") {

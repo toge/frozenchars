@@ -7484,6 +7484,7 @@ template <size_t N>
  * @brief パス文字列から拡張子を切り出す
  *
  * basename 中の最後の '.' 以降を返す。ただし先頭の '.' はドットファイルとして扱い無視する。
+ * "." と ".." はディレクトリ参照として拡張子なしとみなす。
  * 拡張子がない場合は空文字列を返す。
  *
  * @tparam N パス文字列の長さ (終端文字'\0'を含む)
@@ -7493,7 +7494,7 @@ template <size_t N>
 template <size_t N>
 [[nodiscard]] auto consteval extension(FrozenString<N> const& path_str) noexcept -> FrozenString<N> {
   auto const name = basename(path_str);
-  if (name.length == 0) {
+  if (name.length == 0 || name.sv() == "." || name.sv() == "..") {
     return FrozenString<N>{};
   }
 
@@ -7533,6 +7534,7 @@ template <size_t N>
  *
  * basename 中の最後の '.' より前を返す。
  * ドットファイル（先頭 '.'）は拡張子の対象としない。
+ * "." と ".." はディレクトリ参照としてそのまま返す。
  *
  * @tparam N パス文字列の長さ (終端文字'\0'を含む)
  * @param path_str 対象パス
@@ -7545,9 +7547,11 @@ template <size_t N>
     return FrozenString<N>{};
   }
   auto dot_pos = std::string_view::npos;
-  for (auto i = 1uz; i < name.length; ++i) {
-    if (name.buffer[i] == '.') {
-      dot_pos = i;
+  if (name.sv() != "." && name.sv() != "..") {
+    for (auto i = 1uz; i < name.length; ++i) {
+      if (name.buffer[i] == '.') {
+        dot_pos = i;
+      }
     }
   }
   if (dot_pos == std::string_view::npos) {
@@ -12334,7 +12338,7 @@ namespace detail {
 /**
  * @brief Tがfreeze可能かを判定するコンセプト
  */
-template<typename T>
+template <typename T>
 concept Freezable = requires(T const& t) {
   { freeze(t).sv() } -> std::convertible_to<std::string_view>;
 };
@@ -12344,37 +12348,79 @@ concept Freezable = requires(T const& t) {
   - std::get<0>(t) と std::get<1>(t) がfreeze可能であること
   - 例えば std::pair や std::tuple の要素がfreeze可能であればこのコンセプトを満たす
  */
-template<typename T>
-concept FreezablePair = requires(T const& t) {
+template <typename T>
+concept FreezablePair = (!Freezable<T>) && requires { std::tuple_size<std::remove_cvref_t<T>>::value; } && (std::tuple_size<std::remove_cvref_t<T>>::value == 2) && requires(T const& t) {
   { freeze(std::get<0>(t)).sv() } -> std::convertible_to<std::string_view>;
   { freeze(std::get<1>(t)).sv() } -> std::convertible_to<std::string_view>;
-  requires std::tuple_size_v<std::remove_cvref_t<T>> == 2;
 };
 
 /**
+ * @brief 引数列が make_querystring の有効な並びか判定する
+ *
+ * FreezablePair 1 個、または Freezable 2 個（キー・値）の並びだけを受理する。
+ */
+template <typename... Args>
+struct valid_querystring_args : std::false_type {};
+
+template <>
+struct valid_querystring_args<> : std::true_type {};
+
+template <typename First, typename... Rest>
+  requires FreezablePair<First>
+struct valid_querystring_args<First, Rest...> : valid_querystring_args<Rest...> {};
+
+template <typename First, typename Second, typename... Rest>
+  requires(Freezable<First> && Freezable<Second>)
+struct valid_querystring_args<First, Second, Rest...> : valid_querystring_args<Rest...> {};
+
+template <typename... Args>
+inline constexpr bool valid_querystring_args_v = valid_querystring_args<Args...>::value;
+
+// 再帰呼び出しが後方のオーバーロードも解決できるよう全宣言を先に置く
+template <FreezablePair T>
+[[nodiscard]] auto consteval make_querystring_impl(T&& t) noexcept;
+
+template <class Key, class Value>
+  requires(Freezable<Key> && Freezable<Value>)
+[[nodiscard]] auto consteval make_querystring_impl(Key&& key, Value&& value) noexcept;
+
+template <class Key, class Value, class... Tail>
+  requires(sizeof...(Tail) > 0 && Freezable<Key> && Freezable<Value>)
+[[nodiscard]] auto consteval make_querystring_impl(Key&& key, Value&& value, Tail&&... tail) noexcept;
+
+template <FreezablePair Head, class... Tail>
+  requires(sizeof...(Tail) > 0)
+[[nodiscard]] auto consteval make_querystring_impl(Head&& head, Tail&&... tail) noexcept;
+
+/**
+ * @brief キー・バリューをまとめたタプルからクエリ文字列を生成する
+ * @param t キーと値をまとめたタプル
+ * @return "key1=val1" 形式の文字列
+ */
+template <FreezablePair T>
+[[nodiscard]] auto consteval make_querystring_impl(T&& t) noexcept {
+  return concat(url_encode(freeze(std::get<0>(t))), "=", url_encode(freeze(std::get<1>(t))));
+}
+
+/**
  * @brief キー・バリューペアからクエリ文字列を生成する
- * @param args キーと値を交互に並べた引数列（偶数個必須）
- * @return "key1=val1&key2=val2" 形式の文字列
+ * @param key キー
+ * @param value 値
+ * @return "key1=val1" 形式の文字列
  */
 template <class Key, class Value>
-requires (Freezable<Key> && Freezable<Value>)
+  requires(Freezable<Key> && Freezable<Value>)
 [[nodiscard]] auto consteval make_querystring_impl(Key&& key, Value&& value) noexcept {
-  return concat(
-    url_encode(freeze(key)), "=", url_encode(freeze(value))
-  );
+  return concat(url_encode(freeze(key)), "=", url_encode(freeze(value)));
 }
 
 /**
  * @brief キー・バリューペアと残りの引数からクエリ文字列を生成する（再帰用）
  */
 template <class Key, class Value, class... Tail>
-requires (sizeof...(Tail) % 2 == 0 && Freezable<Key> && Freezable<Value>)
+  requires(sizeof...(Tail) > 0 && Freezable<Key> && Freezable<Value>)
 [[nodiscard]] auto consteval make_querystring_impl(Key&& key, Value&& value, Tail&&... tail) noexcept {
-  return concat(
-    url_encode(freeze(key)), "=", url_encode(freeze(value)),
-    "&",
-    make_querystring_impl(tail...)
-  );
+  return concat(url_encode(freeze(key)), "=", url_encode(freeze(value)), "&", make_querystring_impl(tail...));
 }
 
 /**
@@ -12387,27 +12433,12 @@ template <typename... Ts>
 inline constexpr bool is_std_tuple_v<std::tuple<Ts...>> = true;
 
 /**
- * @brief キー・バリューをまとめたタプルからクエリ文字列を生成する
- * @param args キーと値を交互に並べたタプル
- * @return "key1=val1&key2=val2" 形式の文字列
- */
-template <FreezablePair T>
-[[nodiscard]] auto consteval make_querystring_impl(T&& t) noexcept {
-  return concat(
-    url_encode(freeze(std::get<0>(t))), "=", url_encode(freeze(std::get<1>(t)))
-  );
-}
-
-/**
  * @brief タプルと残りの引数からクエリ文字列を生成する（再帰用）
  */
 template <FreezablePair Head, class... Tail>
+  requires(sizeof...(Tail) > 0)
 [[nodiscard]] auto consteval make_querystring_impl(Head&& head, Tail&&... tail) noexcept {
-  return concat(
-    url_encode(freeze(std::get<0>(head))), "=", url_encode(freeze(std::get<1>(head))),
-    "&",
-    make_querystring_impl(tail...)
-  );
+  return concat(url_encode(freeze(std::get<0>(head))), "=", url_encode(freeze(std::get<1>(head))), "&", make_querystring_impl(tail...));
 }
 
 /**
@@ -12428,11 +12459,11 @@ template <typename... Args, std::size_t... Is>
 /**
  * @brief クエリ文字列を生成するための関数
  *
- * @param args クエリパラメータのキーと値のペア 2つセットの引数か、std::tuple にまとめた引数を受け取る
+ * @param args クエリパラメータのキーと値のペア 2つセットの引数、FreezablePair、またはその混在
  * @return クエリ文字列（先頭に '?' が付く）
  */
 template <class... Args>
-  requires((!detail::is_std_tuple_v<std::remove_cvref_t<Args>>) && ...)
+  requires(sizeof...(Args) > 0 && detail::valid_querystring_args_v<Args...> && (sizeof...(Args) != 1 || (!detail::is_std_tuple_v<std::remove_cvref_t<Args>> && ...)))
 [[nodiscard]] auto consteval make_querystring(Args&&... args) noexcept {
   return concat("?", detail::make_querystring_impl(args...));
 }
@@ -12440,10 +12471,11 @@ template <class... Args>
 /**
  * @brief クエリ文字列を生成するための関数
  *
- * @param t クエリパラメータのタプルまたは複数のキーと値のペア
+ * @param t キーと値を交互に並べたタプル
  * @return クエリ文字列（先頭に '?' が付く）
  */
-template<class ... Args>
+template <class... Args>
+  requires(sizeof...(Args) > 0 && detail::valid_querystring_args_v<Args...>)
 [[nodiscard]] auto consteval make_querystring(std::tuple<Args...> const& t) noexcept {
   return detail::make_querystring_tuple(t, std::index_sequence_for<Args...>{});
 }
@@ -12452,6 +12484,7 @@ template<class ... Args>
  * @brief クエリ文字列を生成する（非 const のタプル版）
  */
 template <class... Args>
+  requires(sizeof...(Args) > 0 && detail::valid_querystring_args_v<Args...>)
 [[nodiscard]] auto consteval make_querystring(std::tuple<Args...>& t) noexcept {
   return make_querystring(static_cast<std::tuple<Args...> const&>(t));
 }
@@ -12460,6 +12493,7 @@ template <class... Args>
  * @brief クエリ文字列を生成する（右辺値のタプル版）
  */
 template <class... Args>
+  requires(sizeof...(Args) > 0 && detail::valid_querystring_args_v<Args...>)
 [[nodiscard]] auto consteval make_querystring(std::tuple<Args...>&& t) noexcept {
   return make_querystring(static_cast<std::tuple<Args...> const&>(t));
 }
