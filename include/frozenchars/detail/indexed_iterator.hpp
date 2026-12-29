@@ -1,6 +1,7 @@
 #pragma once
 
 #include <compare>
+#include <concepts>
 #include <cstddef>
 #include <iterator>
 #include <type_traits>
@@ -19,9 +20,13 @@ struct arrow_proxy {
   Ref ref_v;                                    ///< 参照値本体
   decltype(std::declval<Ref>().first)& key;     ///< ref_v.first への参照
   decltype(std::declval<Ref>().second)& value;  ///< ref_v.second への参照
-  constexpr arrow_proxy(Ref r) : ref_v(r), key(ref_v.first), value(ref_v.second) {}
-  constexpr arrow_proxy(arrow_proxy const& other) noexcept(std::is_nothrow_copy_constructible_v<Ref>) : ref_v(other.ref_v), key(ref_v.first), value(ref_v.second) {}
-  constexpr arrow_proxy(arrow_proxy&& other) noexcept(std::is_nothrow_move_constructible_v<Ref>) : ref_v(std::move(other.ref_v)), key(ref_v.first), value(ref_v.second) {}
+  decltype(std::declval<Ref>().first)& first;   ///< ref_v.first への参照（pair 互換）
+  decltype(std::declval<Ref>().second)& second; ///< ref_v.second への参照（pair 互換）
+  constexpr arrow_proxy(Ref r) : ref_v(r), key(ref_v.first), value(ref_v.second), first(ref_v.first), second(ref_v.second) {}
+  constexpr arrow_proxy(arrow_proxy const& other) noexcept(std::is_nothrow_copy_constructible_v<Ref>)
+      : ref_v(other.ref_v), key(ref_v.first), value(ref_v.second), first(ref_v.first), second(ref_v.second) {}
+  constexpr arrow_proxy(arrow_proxy&& other) noexcept(std::is_nothrow_move_constructible_v<Ref>)
+      : ref_v(std::move(other.ref_v)), key(ref_v.first), value(ref_v.second), first(ref_v.first), second(ref_v.second) {}
   arrow_proxy& operator=(arrow_proxy const&) = delete;
   arrow_proxy& operator=(arrow_proxy&&) = delete;
   constexpr auto operator->() noexcept -> arrow_proxy* { return this; }
@@ -58,9 +63,19 @@ public:
    */
   constexpr indexed_iterator(Access access, size_type index) noexcept : access_{access}, index_{index} {}
   /**
+   * @brief 異なる Access 型のイテレータからの変換（iterator → const_iterator など）
+   * @tparam OtherValue 変換元の value_type
+   * @tparam OtherAccess 変換元の Access 型
+   */
+  template <typename OtherValue, typename OtherAccess>
+    requires std::same_as<OtherValue, Value> && std::convertible_to<OtherAccess, Access>
+  constexpr indexed_iterator(indexed_iterator<OtherValue, OtherAccess> const& other) noexcept : access_{other.access_}, index_{other.index_} {}
+  /**
    * @param index 添字（Access が空クラスの場合のみ）
    */
   constexpr explicit indexed_iterator(size_type index) noexcept requires std::is_empty_v<Access> : index_{index} {}
+
+  constexpr auto index() const noexcept -> size_type { return index_; }
 
   constexpr auto operator*() const noexcept -> reference { return access_(index_); }
   constexpr auto operator->() const noexcept -> pointer {
@@ -84,16 +99,37 @@ public:
   friend constexpr auto operator+(indexed_iterator it, difference_type n) noexcept -> indexed_iterator { return it += n; }
   friend constexpr auto operator+(difference_type n, indexed_iterator it) noexcept -> indexed_iterator { return it += n; }
   friend constexpr auto operator-(indexed_iterator it, difference_type n) noexcept -> indexed_iterator { return it -= n; }
-  friend constexpr auto operator-(indexed_iterator a, indexed_iterator b) noexcept -> difference_type {
-    return static_cast<difference_type>(a.index_) - static_cast<difference_type>(b.index_);
-  }
-
-  friend constexpr auto operator==(indexed_iterator const& a, indexed_iterator const& b) noexcept -> bool { return a.index_ == b.index_; }
-  friend constexpr auto operator<=>(indexed_iterator const& a, indexed_iterator const& b) noexcept { return a.index_ <=> b.index_; }
 
 private:
+  template <typename, typename>
+  friend class indexed_iterator;
   [[no_unique_address]] Access access_{};  ///< 要素取り出しオブジェクト（空クラスならサイズ 0）
   size_type index_{0};                     ///< 現在の添字
 };
+
+/**
+ * @brief 異なる Access / Value 型の indexed_iterator 同士の等価比較（添字ベース）
+ */
+template <typename Value1, typename Access1, typename Value2, typename Access2>
+  requires std::same_as<Value1, Value2> && (std::convertible_to<Access1, Access2> || std::convertible_to<Access2, Access1>)
+constexpr auto operator==(indexed_iterator<Value1, Access1> const& a, indexed_iterator<Value2, Access2> const& b) noexcept -> bool {
+  return a.index() == b.index();
+}
+/**
+ * @brief 異なる Access / Value 型の indexed_iterator 同士の三方比較（添字ベース）
+ */
+template <typename Value1, typename Access1, typename Value2, typename Access2>
+  requires std::same_as<Value1, Value2> && (std::convertible_to<Access1, Access2> || std::convertible_to<Access2, Access1>)
+constexpr auto operator<=>(indexed_iterator<Value1, Access1> const& a, indexed_iterator<Value2, Access2> const& b) noexcept {
+  return a.index() <=> b.index();
+}
+/**
+ * @brief 異なる Access / Value 型の indexed_iterator 同士の距離（添字ベース）
+ */
+template <typename Value1, typename Access1, typename Value2, typename Access2>
+  requires std::same_as<Value1, Value2> && (std::convertible_to<Access1, Access2> || std::convertible_to<Access2, Access1>)
+constexpr auto operator-(indexed_iterator<Value1, Access1> const& a, indexed_iterator<Value2, Access2> const& b) noexcept -> std::ptrdiff_t {
+  return static_cast<std::ptrdiff_t>(a.index()) - static_cast<std::ptrdiff_t>(b.index());
+}
 
 } // namespace frozenchars::detail

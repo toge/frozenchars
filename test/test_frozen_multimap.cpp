@@ -2,15 +2,19 @@
 
 #include <array>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 
 #include "frozenchars/literals.hpp"
+#include "frozenchars/map.hpp"
 #include "frozenchars/multimap.hpp"
+#include "frozenchars/set.hpp"
 
 using namespace frozenchars;
 using namespace frozenchars::literals;
@@ -209,6 +213,67 @@ TEST_CASE("frozen_multimap iterators model random_access_iterator", "[frozen_mul
   REQUIRE(map.begin()[0].second == 4);
   REQUIRE(map.begin()[2].first == "gzip");
   REQUIRE(map.begin()[3].second == 3);
+}
+
+TEST_CASE("frozen_multimap iterator converts to const_iterator and compares across types", "[frozen_multimap]") {
+  using Map = frozen_multimap<int, "gzip"_fs, "deflate"_fs, "gzip"_fs, "br"_fs>;
+  static_assert(std::convertible_to<Map::iterator, Map::const_iterator>);
+  static_assert(!std::convertible_to<Map::const_iterator, Map::iterator>);
+  auto map = Map{std::array<int, 4>{1, 2, 3, 4}};
+  Map::const_iterator ci = map.begin();
+  REQUIRE(ci == map.begin());
+  REQUIRE(map.begin() == ci);
+  REQUIRE(map.cbegin() == map.begin());
+  REQUIRE(map.end() == map.cend());
+  REQUIRE_FALSE(map.begin() == map.cend());
+  REQUIRE(map.cend() - map.begin() == 4);
+  REQUIRE(map.begin() < map.cend());
+  REQUIRE((map.cbegin() <=> map.end()) < 0);
+  REQUIRE(ci->first == "br");
+  REQUIRE(ci->second == 4);
+  REQUIRE(ci->first == (*ci).first);
+  REQUIRE(ci->second == (*ci).second);
+}
+
+TEST_CASE("frozen_multimap iterator comparisons are constrained to related iterators", "[frozen_multimap]") {
+  using Map = frozen_multimap<int, "a"_fs, "b"_fs>;
+  using OtherValueMap = frozen_multimap<double, "a"_fs, "b"_fs>;
+  using OtherMap = frozen_map<int, "a"_fs, "b"_fs>;
+  using OtherSet = frozen_set<"a"_fs, "b"_fs>;
+
+  static_assert(std::equality_comparable_with<Map::iterator, Map::iterator>);
+  static_assert(std::equality_comparable_with<Map::const_iterator, Map::const_iterator>);
+  static_assert(std::sized_sentinel_for<Map::const_iterator, Map::iterator>);
+  static_assert(std::sized_sentinel_for<Map::iterator, Map::const_iterator>);
+  static_assert(requires(Map::iterator it, Map::const_iterator cit) {
+    { it == cit } -> std::same_as<bool>;
+    { cit == it } -> std::same_as<bool>;
+    { it != cit } -> std::same_as<bool>;
+    { it < cit } -> std::same_as<bool>;
+    { it - cit } -> std::same_as<std::ptrdiff_t>;
+  });
+  static_assert(std::convertible_to<Map::iterator, Map::const_iterator>);
+  static_assert(!std::convertible_to<Map::iterator, OtherValueMap::const_iterator>);
+
+  static_assert(!std::equality_comparable_with<Map::iterator, OtherMap::iterator>);
+  static_assert(!std::equality_comparable_with<Map::const_iterator, OtherMap::const_iterator>);
+  static_assert(!std::sized_sentinel_for<OtherMap::iterator, Map::iterator>);
+  static_assert(!std::sized_sentinel_for<Map::iterator, OtherMap::iterator>);
+  static_assert(!std::equality_comparable_with<Map::iterator, OtherSet::iterator>);
+  static_assert(!std::sized_sentinel_for<OtherSet::iterator, Map::iterator>);
+  static_assert(!std::sized_sentinel_for<Map::iterator, OtherSet::iterator>);
+}
+
+TEST_CASE("frozen_multimap reference key is const", "[frozen_multimap]") {
+  using Map = frozen_multimap<int, "a"_fs, "b"_fs>;
+  static_assert(std::same_as<typename Map::reference, std::pair<std::string_view const, int&>>);
+  static_assert(std::same_as<typename Map::const_reference, std::pair<std::string_view const, int const&>>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::iterator>().operator->()->first), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::iterator>().operator->()->key), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::const_iterator>().operator->()->first), std::string_view>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::const_iterator>().operator->()->key), std::string_view>);
+  static_assert(std::is_assignable_v<decltype(std::declval<Map::iterator>().operator->()->second), int>);
+  static_assert(!std::is_assignable_v<decltype(std::declval<Map::const_iterator>().operator->()->second), int>);
 }
 
 TEST_CASE("frozen_multimap keyed initialization rejects unknown keys", "[frozen_multimap]") {
