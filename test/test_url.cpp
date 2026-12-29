@@ -153,6 +153,14 @@ TEST_CASE("URL Query String multiple tuples and mixed pairs") {
   auto constexpr tuple_then_scalar = make_querystring(std::tuple{"key1", "value1"}, "key2", "value2");
   static_assert(tuple_then_scalar.sv() == "?key1=value1&key2=value2");
   REQUIRE(tuple_then_scalar.sv() == "?key1=value1&key2=value2");
+
+  auto constexpr scalar_then_two_pairs = make_querystring("key1", "value1", std::pair{"key2", "value2"}, std::pair{"key3", "value3"});
+  static_assert(scalar_then_two_pairs.sv() == "?key1=value1&key2=value2&key3=value3");
+  REQUIRE(scalar_then_two_pairs.sv() == "?key1=value1&key2=value2&key3=value3");
+
+  auto constexpr pair_scalar_pair = make_querystring(std::pair{"key1", "value1"}, "key2", "value2", std::pair{"key3", "value3"});
+  static_assert(pair_scalar_pair.sv() == "?key1=value1&key2=value2&key3=value3");
+  REQUIRE(pair_scalar_pair.sv() == "?key1=value1&key2=value2&key3=value3");
 }
 
 TEST_CASE("FreezablePair is exclusive with Freezable") {

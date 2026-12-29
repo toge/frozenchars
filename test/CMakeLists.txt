@@ -981,7 +981,25 @@ if(Python3_Interpreter_FOUND AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT E
 endif()
 
 add_compile_fail_test(
-  NAME make_querystring_invalid_args
-  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/make_querystring_invalid_args.cpp
+  NAME make_querystring_empty
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/make_querystring_empty.cpp
   EXPECTED_TEXT "make_querystring requires at least one key-value pair"
+)
+
+add_compile_fail_test(
+  NAME make_querystring_lone_freezable
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/make_querystring_lone_freezable.cpp
+  EXPECTED_TEXT "make_querystring requires key-value pairs or FreezablePair arguments"
+)
+
+add_compile_fail_test(
+  NAME make_querystring_odd_scalars
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/make_querystring_odd_scalars.cpp
+  EXPECTED_TEXT "make_querystring requires complete key-value pairs"
+)
+
+add_compile_fail_test(
+  NAME make_querystring_unpaired_scalar
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/make_querystring_unpaired_scalar.cpp
+  EXPECTED_TEXT "make_querystring requires scalar key-value pairs to be adjacent"
 )
