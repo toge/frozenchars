@@ -21,7 +21,7 @@
 - `ops::prefix_lines` / `postfix_lines` / `surround_lines`: 文字列リテラルを受け付けるオーバーロードを追加した。
 - `freeze`: `freeze(FrozenString<N>)` を `constexpr` に変更し、`freeze(bool)` が `"true"` / `"false"` を返すようにした。
 - `constexpr_log::append_line` (`log.hpp`): 容量チェックの符号なし整数オーバーフローを修正し、`msg.size()` が巨大な場合のバッファ範囲外書き込み（UB）を防止した。
-- `frozen_map` / `frozen_set`: `detail::hash_impl` で CRC32C に加えてシードを 64bit 全体へ拡散した 64bit 補助ハッシュ（加算・奇数乗算・回転）を合成し、CRC32C の GF(2) 線形性により同長キーが全シードで衝突してシード探索が失敗する問題を修正した。16 バイト（2 ワード）の同長衝突キーにも対応した。
+- `frozen_map` / `frozen_set`: `detail::hash_impl` で CRC32C に加えてシードを 64bit 全体へ拡散した 64bit 補助ハッシュ（加算・奇数乗算・xor-shift）を合成し、CRC32C の GF(2) 線形性により同長キーが全シードで衝突してシード探索が失敗する問題を修正した。16 バイト（2 ワード）の同長衝突キーにも対応した。
 
 ## [0.10.3] - 2026-12-28
 

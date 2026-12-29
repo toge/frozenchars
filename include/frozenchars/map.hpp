@@ -126,7 +126,7 @@ template <std::unsigned_integral T>
  * @brief ハッシュアルゴリズム: ハードウェア命令（SSE4.2 / ARM CRC32）を使用、そうでなければソフトウェア実装
  * @details CRC32C は GF(2) 上のアフィン写像のため、同じ長さのキーではシードを変えてもキー間の差分が変化せず、
  *          CRC32C が一致する同長キーは全シードで衝突する。これを避けるため、同じ入力を走査しながら
- *          シードを 64bit 全体へ乗算で拡散し、キー断片を加算・奇数乗算・回転で混ぜた補助ハッシュも合成する。
+ *          シードを 64bit 全体へ乗算で拡散し、キー断片を加算・奇数乗算・xor-shift で混ぜた補助ハッシュも合成する。
  */
 constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> std::uint64_t {
   auto h = [key, seed]() -> std::uint64_t {
@@ -134,8 +134,11 @@ constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> s
     constexpr auto k_aux_prime = 0x100000001b3ull;       // FNV-1a 64bit の prime（奇数乗算で可逆）
     constexpr auto k_seed_mix = 0x9e3779b97f4a7c15ull;   // シードを 64bit 全体へ拡散する乗算定数
     auto aux = k_aux_offset ^ (static_cast<std::uint64_t>(seed) * k_seed_mix);
-    // 加算と奇数乗算・回転で GF(2) 線形性を崩し、複数ワード間で差分が相殺されないようにする
-    auto const mix_aux = [&aux](std::uint64_t word) noexcept { aux = std::rotl((aux + word) * k_aux_prime, 31); };
+    // 加算・奇数乗算と GF(2) の xor-shift を交互に適用し、複数ワード間の加算差分相殺を防ぐ
+    auto const mix_aux = [&aux](std::uint64_t word) noexcept {
+      aux = (aux + word) * k_aux_prime;
+      aux ^= aux >> 31;
+    };
     auto const n = key.size();
     auto const d = key.data();
     if (!std::is_constant_evaluated()) {
@@ -230,10 +233,9 @@ constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> s
     }
     return aux ^ static_cast<std::uint64_t>(crc);
   }();
-  // ファイナライザ（SplitMix64 と同じ乗算定数）: 補助ハッシュと CRC32C を撹拌する
+  // 仕上げの xor-shift: 補助ハッシュ側の奇数乗算を活かしつつ上位ビットを下位へ拡散する
   h ^= h >> 33;
-  h *= 0xff51afd7ed558ccdull;
-  h ^= h >> 33;
+  h ^= h >> 17;
   return h;
 }
 
