@@ -10,6 +10,12 @@
 
 - `json::crush` / `json::uncrush` / `json::compress` / `json::decompress` / `json::crush_compress`: JSON 圧縮・クラッシュ実装を [yase-json](https://github.com/toge/yase-json) へ移管する方針のため deprecated にした。0.11.0 で削除予定。移管先の対応 API は `yase_json::try_crush` / `try_uncrush` / `try_compress` / `try_decompress`。
 
+### Fixed
+
+- `ops` / `pipe`: `compose` が `FrozenString` 以外の結果（`bool` / `std::tuple` / 整数）と整数・`std::array` 入力を扱えるようにし、`std::array` / 整数用 `operator|` を `frozenchars` 名前空間へ移動してユーザー定義アダプタの ADL 解決に対応した。
+- `ops::prefix_lines` / `postfix_lines` / `surround_lines`: 文字列リテラルを受け付けるオーバーロードを追加した。
+- `freeze`: `freeze(FrozenString<N>)` を `constexpr` に変更し、`freeze(bool)` が `"true"` / `"false"` を返すようにした。
+
 ## [0.10.3] - 2026-12-28
 
 ### Added

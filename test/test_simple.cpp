@@ -830,3 +830,15 @@ TEST_CASE("freeze(char) は文字そのもの（コードポイントではな�
   static_assert(freeze(static_cast<unsigned char>(97)).sv() == "97");
   REQUIRE(concat("x", 'a').sv() == "xa");
 }
+
+TEST_CASE("freeze(FrozenString) は実行時にも呼べる") {
+  using namespace frozenchars;
+  auto input = FrozenString<6>{};
+  for (size_t i = 0; i < 5; ++i) {
+    input.buffer[i] = "hello"[i];
+  }
+  input.buffer[5] = '\0';
+  input.length = 5;
+  auto const frozen = freeze(input);
+  REQUIRE(frozen.sv() == "hello");
+}

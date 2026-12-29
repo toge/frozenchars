@@ -800,6 +800,14 @@ template <size_t M>
 }
 
 /**
+ * @brief 各行に接頭辞を付与するパイプアダプタを生成（文字列リテラル版）
+ */
+template <size_t M>
+[[nodiscard]] consteval auto prefix_lines(char const (&prefix)[M]) noexcept {
+  return prefix_lines_adaptor<M>{FrozenString<M>{prefix}};
+}
+
+/**
  * @brief 各行に接尾辞を付与するパイプアダプタを生成
  * @tparam M 接尾辞のバッファ長
  * @param postfix 付与する接尾辞
@@ -807,6 +815,14 @@ template <size_t M>
 template <size_t M>
 [[nodiscard]] consteval auto postfix_lines(FrozenString<M> const& postfix) noexcept {
   return postfix_lines_adaptor<M>{postfix};
+}
+
+/**
+ * @brief 各行に接尾辞を付与するパイプアダプタを生成（文字列リテラル版）
+ */
+template <size_t M>
+[[nodiscard]] consteval auto postfix_lines(char const (&postfix)[M]) noexcept {
+  return postfix_lines_adaptor<M>{FrozenString<M>{postfix}};
 }
 
 /**
@@ -822,6 +838,14 @@ template <size_t M1, size_t M2>
 }
 
 /**
+ * @brief 各行の両端に文字列を付与するパイプアダプタを生成（文字列リテラル版）
+ */
+template <size_t M1, size_t M2>
+[[nodiscard]] consteval auto surround_lines(char const (&prefix)[M1], char const (&postfix)[M2]) noexcept {
+  return surround_lines_adaptor<M1, M2>{FrozenString<M1>{prefix}, FrozenString<M2>{postfix}};
+}
+
+/**
  * @brief 各行の両端に同一文字列を付与するパイプアダプタを生成
  * @tparam M バッファ長
  * @param both 接頭辞・接尾辞両方に使う文字列
@@ -829,6 +853,15 @@ template <size_t M1, size_t M2>
 template <size_t M>
 [[nodiscard]] consteval auto surround_lines(FrozenString<M> const& both) noexcept {
   return surround_lines_adaptor<M, M>{both, both};
+}
+
+/**
+ * @brief 各行の両端に同一文字列を付与するパイプアダプタを生成（文字列リテラル版）
+ */
+template <size_t M>
+[[nodiscard]] consteval auto surround_lines(char const (&both)[M]) noexcept {
+  auto const str = FrozenString<M>{both};
+  return surround_lines_adaptor<M, M>{str, str};
 }
 
 /**
@@ -887,14 +920,6 @@ struct join_adaptor : pipe_adaptor_base {
 
 template <FrozenString Delim>
 inline constexpr join_adaptor<Delim> join{};  ///< NTTP 区切り文字で配列結合
-
-/**
- * @brief FrozenString 配列に join アダプタをパイプ適用する演算子
- */
-template <size_t ElemN, size_t Count, FrozenString Delim>
-[[nodiscard]] consteval auto operator|(std::array<FrozenString<ElemN>, Count> const& lhs, join_adaptor<Delim> const& rhs) noexcept(noexcept(rhs(lhs))) {
-  return rhs(lhs);
-}
 
 /**
  * @brief 指定幅と埋め文字で左詰めするパイプアダプタ
@@ -1222,13 +1247,5 @@ struct dedent_adaptor : pipe_adaptor_base {
 };
 
 inline constexpr dedent_adaptor dedent{};  ///< 共通インデント除去
-
-/**
- * @brief 数値型に対してアダプタを適用するパイプ演算子
- */
-template <Integral T, PipeAdaptor Adaptor>
-[[nodiscard]] auto consteval operator|(T const& lhs, Adaptor const& rhs) noexcept(noexcept(rhs(lhs))) {
-  return rhs(lhs);
-}
 
 }  // namespace frozenchars::ops
