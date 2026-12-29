@@ -13387,14 +13387,16 @@ template <std::unsigned_integral T>
  * @brief ハッシュアルゴリズム: ハードウェア命令（SSE4.2 / ARM CRC32）を使用、そうでなければソフトウェア実装
  * @details CRC32C は GF(2) 上のアフィン写像のため、同じ長さのキーではシードを変えてもキー間の差分が変化せず、
  *          CRC32C が一致する同長キーは全シードで衝突する。これを避けるため、同じ入力を走査しながら
- *          シードとキー断片を加算・回転で混ぜた 64bit の補助ハッシュも合成する。
+ *          シードを 64bit 全体へ乗算で拡散し、キー断片を加算・奇数乗算・回転で混ぜた補助ハッシュも合成する。
  */
 constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> std::uint64_t {
   auto h = [key, seed]() -> std::uint64_t {
     constexpr auto k_aux_offset = 0xcbf29ce484222325ull; // 補助ハッシュの初期値（FNV-1a 64bit の offset basis）
-    auto aux = k_aux_offset ^ (static_cast<std::uint64_t>(seed) << 32);
-    // 加算の桁上がりと回転で GF(2) 線形性を崩し、シードとキー断片を非線形に混ぜる
-    auto const mix_aux = [&aux](std::uint64_t word) noexcept { aux = std::rotl(aux + word, 17); };
+    constexpr auto k_aux_prime = 0x100000001b3ull;       // FNV-1a 64bit の prime（奇数乗算で可逆）
+    constexpr auto k_seed_mix = 0x9e3779b97f4a7c15ull;   // シードを 64bit 全体へ拡散する乗算定数
+    auto aux = k_aux_offset ^ (static_cast<std::uint64_t>(seed) * k_seed_mix);
+    // 加算と奇数乗算・回転で GF(2) 線形性を崩し、複数ワード間で差分が相殺されないようにする
+    auto const mix_aux = [&aux](std::uint64_t word) noexcept { aux = std::rotl((aux + word) * k_aux_prime, 31); };
     auto const n = key.size();
     auto const d = key.data();
     if (!std::is_constant_evaluated()) {
