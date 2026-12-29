@@ -1616,33 +1616,38 @@ template <size_t N>
 }
 
 /*-------------------------------------------------------------------------------*\
- * 文字列リテラル
+ * 文字列リテラル（char は string.hpp の定義を使用し、signed/unsigned char も配列長を保持する）
 \*/
 template <size_t N>
-[[nodiscard]] auto consteval freeze(char const (&arg)[N]) noexcept {
-  return FrozenString<N>{arg};
+[[nodiscard]] auto constexpr freeze(signed char const (&arg)[N]) noexcept {
+  auto res = FrozenString<N>{};
+  for (auto i = 0uz; i < N - 1; ++i) {
+    res.buffer[i] = static_cast<char>(arg[i]);
+  }
+  res.buffer[N - 1] = '\0';
+  res.length = N - 1;
+  return res;
+}
+template <size_t N>
+[[nodiscard]] auto constexpr freeze(unsigned char const (&arg)[N]) noexcept {
+  auto res = FrozenString<N>{};
+  for (auto i = 0uz; i < N - 1; ++i) {
+    res.buffer[i] = static_cast<char>(arg[i]);
+  }
+  res.buffer[N - 1] = '\0';
+  res.length = N - 1;
+  return res;
 }
 
 /*-------------------------------------------------------------------------------*\
- * 各種C文字列ポインタ
+ * 各種C文字列ポインタ（配列を decay させないよう P const& で受ける）
 \*/
-[[nodiscard]] auto constexpr freeze(char const* arg) noexcept {
+template <typename P>
+  requires(std::same_as<std::remove_cvref_t<P>, char const*> || std::same_as<std::remove_cvref_t<P>, char*>
+           || std::same_as<std::remove_cvref_t<P>, signed char const*> || std::same_as<std::remove_cvref_t<P>, signed char*>
+           || std::same_as<std::remove_cvref_t<P>, unsigned char const*> || std::same_as<std::remove_cvref_t<P>, unsigned char*>)
+[[nodiscard]] auto constexpr freeze(P const& arg) noexcept {
   return detail::freeze_from_ptr(arg);
-}
-[[nodiscard]] auto constexpr freeze(char* arg) noexcept {
-  return freeze(static_cast<char const*>(arg));
-}
-[[nodiscard]] auto constexpr freeze(signed char const* arg) noexcept {
-  return detail::freeze_from_ptr(arg);
-}
-[[nodiscard]] auto constexpr freeze(signed char* arg) noexcept {
-  return freeze(static_cast<signed char const*>(arg));
-}
-[[nodiscard]] auto constexpr freeze(unsigned char const* arg) noexcept {
-  return detail::freeze_from_ptr(arg);
-}
-[[nodiscard]] auto constexpr freeze(unsigned char* arg) noexcept {
-  return freeze(static_cast<unsigned char const*>(arg));
 }
 
 /*-------------------------------------------------------------------------------*\
@@ -1847,6 +1852,9 @@ template <FloatingPoint T>
  */
 template <typename T>
   requires (std::is_convertible_v<T, std::string_view>
+            && !std::is_pointer_v<std::remove_cvref_t<T>>
+            && !std::is_array_v<std::remove_cvref_t<T>>
+            && !detail::is_frozen_string_v<T>
             && !Integral<std::remove_cvref_t<T>>
             && !FloatingPoint<std::remove_cvref_t<T>>
             && !std::same_as<std::remove_cvref_t<T>, Hex>

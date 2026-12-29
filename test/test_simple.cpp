@@ -808,6 +808,29 @@ TEST_CASE("split_numbers float and double") {
 
 
 
+
+TEST_CASE("freeze preserves string literal / array sizes and handles char pointers") {
+  using frozenchars::freeze;
+  static_assert(std::is_same_v<decltype(freeze("hello")), FrozenString<6>>);
+  char mutable_array[] = "hello";
+  static_assert(std::is_same_v<decltype(freeze(mutable_array)), FrozenString<6>>);
+  signed char signed_array[] = "hello";
+  unsigned char unsigned_array[] = "hello";
+  static_assert(std::is_same_v<decltype(freeze(signed_array)), FrozenString<6>>);
+  static_assert(std::is_same_v<decltype(freeze(unsigned_array)), FrozenString<6>>);
+  REQUIRE(freeze(signed_array).sv() == "hello");
+  REQUIRE(freeze(unsigned_array).sv() == "hello");
+  REQUIRE(freeze(mutable_array).sv() == "hello");
+  // ポインタは従来どおり最大 256 文字
+  constexpr auto ptr = "hello";
+  static_assert(std::is_same_v<decltype(freeze(ptr)), FrozenString<257>>);
+  static_assert(freeze(ptr).sv() == "hello");
+  // 256 文字を超えるリテラルも切り捨てられない
+  static_assert(freeze("0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+                       "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+                       "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789").length == 300);
+}
+
 TEST_CASE("freeze(char) は文字そのもの（コードポイントではない）") {
   using namespace frozenchars;
   static_assert(freeze('a').sv() == "a");
