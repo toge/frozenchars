@@ -83,4 +83,3 @@ TEST_CASE("remove_regex_comment handles inline comments and leading (?x)") {
   static_assert(remove_regex_comment("  (?x) a b"_fs).sv() == "ab");
   static_assert(remove_regex_comment("a\vb"_fs).sv() == "ab");
 }
-

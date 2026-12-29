@@ -14,20 +14,14 @@ namespace frozenchars {
  */
 template <size_t N>
 auto constexpr remove_regex_comment(FrozenString<N> const& pattern) noexcept {
-  auto constexpr is_extended_mode_whitespace = [](char const c) noexcept {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
-  };
+  auto constexpr is_extended_mode_whitespace = [](char const c) noexcept { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; };
 
   auto prefix_pos = 0uz;
   while (prefix_pos < pattern.length && is_extended_mode_whitespace(pattern.buffer[prefix_pos])) {
     ++prefix_pos;
   }
   auto const has_extended_mode_prefix =
-    pattern.length >= prefix_pos + 4
-    && pattern.buffer[prefix_pos] == '('
-    && pattern.buffer[prefix_pos + 1] == '?'
-    && pattern.buffer[prefix_pos + 2] == 'x'
-    && pattern.buffer[prefix_pos + 3] == ')';
+      pattern.length >= prefix_pos + 4 && pattern.buffer[prefix_pos] == '(' && pattern.buffer[prefix_pos + 1] == '?' && pattern.buffer[prefix_pos + 2] == 'x' && pattern.buffer[prefix_pos + 3] == ')';
 
   auto result = FrozenString<N>{};
   auto offset = 0uz;
