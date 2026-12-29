@@ -9366,10 +9366,25 @@ template <size_t N>
       --k;
     }
     auto const effective_indent = quote_closed_on_line ? quote_start_indent : indent;
-    if (flow_depth == 0 && k > line_start && (res.buffer[k - 1] == '|' || res.buffer[k - 1] == '>') && (k - 1 == line_start || is_blank(res.buffer[k - 2])) && at_node_start(k - 1)) {
+    auto const indicator_output = k > line_start ? k - 1 : line_start;
+    // at_node_start は入力バッファの位置を期待するため、出力位置を入力位置へ変換する
+    auto const indicator_input = content_start + (indicator_output - line_start);
+    if (flow_depth == 0 && k > line_start && (res.buffer[indicator_output] == '|' || res.buffer[indicator_output] == '>') &&
+        (indicator_output == line_start || is_blank(res.buffer[indicator_output - 1])) && at_node_start(indicator_input)) {
       in_block = true;
-      // ルートのブロックスカラーは親インデント -1 として扱う（列 0 の本文も保持する）
-      block_parent_indent = (k - 1 == line_start) ? std::ptrdiff_t{-1} : static_cast<std::ptrdiff_t>(effective_indent);
+      // 行頭が空白または `--- ` のみで指示子に至る場合はルートのブロックスカラー（親インデント -1）
+      auto p = line_start;
+      while (p < indicator_output && (res.buffer[p] == ' ' || res.buffer[p] == '\t')) {
+        ++p;
+      }
+      if (p + 3 <= indicator_output && res.buffer[p] == '-' && res.buffer[p + 1] == '-' && res.buffer[p + 2] == '-') {
+        p += 3;
+        while (p < indicator_output && (res.buffer[p] == ' ' || res.buffer[p] == '\t')) {
+          ++p;
+        }
+      }
+      auto const is_root_block = p == indicator_output;
+      block_parent_indent = is_root_block ? std::ptrdiff_t{-1} : static_cast<std::ptrdiff_t>(effective_indent);
       plain_scalar_open = false;
     } else {
       auto only_indicators = true;

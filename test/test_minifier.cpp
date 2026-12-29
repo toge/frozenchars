@@ -1538,3 +1538,23 @@ TEST_CASE("minify_yaml - 回帰: ルートブロックスカラーとプレー�
   REQUIRE(minify_yaml("|\n# not a comment\n  body\n").sv() == "|\n# not a comment\n  body\n");
   REQUIRE(minify_yaml("foo |\n  # comment\nnext: 1\n").sv() == "foo |\nnext: 1\n");
 }
+
+TEST_CASE("minify_yaml - 回帰: 先行コメント・空行・CRLF 後のブロックスカラー", "[minifier][regression]") {
+  using frozenchars::minify_yaml;
+  // 出力位置ではなく入力位置でノード開始を判定する（UB と誤分類の防止）
+  static_assert(minify_yaml("# c\n|\n# body\n").sv() == "|\n# body\n");
+  static_assert(minify_yaml("# header\nkey: |\n  # keep\n").sv() == "key: |\n  # keep\n");
+  static_assert(minify_yaml("\n\nkey: |\n  # keep\n").sv() == "key: |\n  # keep\n");
+  static_assert(minify_yaml("# c\r\n|\r\n# body\r\n").sv() == "|\n# body\n");
+  static_assert(minify_yaml("# header\r\nkey: >\r\n  # keep\r\n").sv() == "key: >\n  # keep\n");
+  REQUIRE(minify_yaml("# c\n|\n# body\n").sv() == "|\n# body\n");
+  REQUIRE(minify_yaml("# header\nkey: |\n  # keep\n").sv() == "key: |\n  # keep\n");
+}
+
+TEST_CASE("minify_yaml - 回帰: 文書開始マーカー直後のルートブロックスカラー", "[minifier][regression]") {
+  using frozenchars::minify_yaml;
+  static_assert(minify_yaml("--- |\n# not a comment\n").sv() == "--- |\n# not a comment\n");
+  static_assert(minify_yaml("--- |-\n# not a comment\n").sv() == "--- |-\n# not a comment\n");
+  static_assert(minify_yaml("# header\n--- >\n# body\n").sv() == "--- >\n# body\n");
+  REQUIRE(minify_yaml("--- |\n# not a comment\n").sv() == "--- |\n# not a comment\n");
+}
