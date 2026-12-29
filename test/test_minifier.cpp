@@ -1979,6 +1979,43 @@ TEST_CASE("minify_js - 回帰: オブジェクトリテラル直後の除算を�
 { foo(); } /a  b/.test(s); } x`; const y = 1;)")
                     .sv() == R"(const t=`${ a++
 { foo(); } /a  b/.test(s); } x`;const y=1)");
+  // 補間内では空白がそのまま出力されるため、別途改行フラグで ++/--/return/yield を判定する
+  static_assert(minify_js(R"(const t = `${ (() => { a++
+{ foo(); } /`/.test(s); })() } x`; const s = `a /* keep */  b`; const z = 1;)")
+                    .sv() ==
+                R"(const t=`${ (() => { a++
+{ foo(); } /`/.test(s); })() } x`;const s=`a /* keep */  b`;const z=1)");
+  static_assert(minify_js(R"(const t = `${ (() => { a--
+{ foo(); } /`/.test(s); })() } x`; const s = `a /* keep */  b`; const z = 1;)")
+                    .sv() ==
+                R"(const t=`${ (() => { a--
+{ foo(); } /`/.test(s); })() } x`;const s=`a /* keep */  b`;const z=1)");
+  static_assert(minify_js(R"(const t = `${ (() => { return
+{ foo(); } /`/.test(s); })() } x`; const s = `a /* keep */  b`; const z = 1;)")
+                    .sv() ==
+                R"(const t=`${ (() => { return
+{ foo(); } /`/.test(s); })() } x`;const s=`a /* keep */  b`;const z=1)");
+  static_assert(minify_js(R"(const t = `${ (function* () { yield
+{ foo(); } /`/.test(s); })() } x`; const s = `a /* keep */  b`; const z = 1;)")
+                    .sv() ==
+                R"(const t=`${ (function* () { yield
+{ foo(); } /`/.test(s); })() } x`;const s=`a /* keep */  b`;const z=1)");
+  static_assert(minify_js(R"(const t = `${ (() => { a++ /*
+*/ { foo(); } /`/.test(s); })() } x`; const s = `a /* keep */  b`; const z = 1;)")
+                    .sv() ==
+                R"(const t=`${ (() => { a++ /*
+*/ { foo(); } /`/.test(s); })() } x`;const s=`a /* keep */  b`;const z=1)");
+  // 三項演算子の ':' 直後のオブジェクトは除算
+  static_assert(minify_js("const x = cond ? a : {b:1} / 2; const y = 1;").sv() == "const x=cond?a:{b:1}/2;const y=1");
+  static_assert(minify_js("function f() { return cond ? a : {b:1} / 2; }").sv() == "function f(){return cond?a:{b:1}/2}");
+  static_assert(minify_js("const t = `${ cond ? a : {b:1} / 2 } x`; const s = `a /* keep */  b`; const z = 1;").sv() == "const t=`${ cond ? a : {b:1} / 2 } x`;const s=`a /* keep */  b`;const z=1");
+  static_assert(minify_js("const x = cond ? (a ? b : c) : {b:1} / 2; const y = 1;").sv() == "const x=cond?(a?b:c):{b:1}/2;const y=1");
+  static_assert(minify_js("const x = cond ? a?.b ?? c : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.b??c:{b:1}/2;const y=1");
+  // case/default/ラベルと三項演算子の ':' が混在してもブロックはブロック
+  static_assert(minify_js("switch (x) { case cond ? 1 : 2: { foo(); } /a  b/.test(s); break; }").sv() == "switch(x){case cond?1:2:{foo()}/a  b/.test(s);break}");
+  static_assert(minify_js("const x = cond ? a : {b:1}; lbl: { foo(); } /a  b/.test(s);").sv() == "const x=cond?a:{b:1};lbl:{foo()}/a  b/.test(s)");
+  static_assert(minify_js(R"(const t = `${ (() => { switch (x) { case cond ? 1 : 2: { foo(); } /`/.test(s); break; } })() } x`; const s = `a /* keep */  b`; const z = 1;)").sv() ==
+                R"(const t=`${ (() => { switch (x) { case cond ? 1 : 2: { foo(); } /`/.test(s); break; } })() } x`;const s=`a /* keep */  b`;const z=1)");
   REQUIRE(minify_js("const t=`${ {a:1} / 2 }`; if(x){ x/y; } const s=`a /* keep */  b`; const z = 1;").sv() == "const t=`${ {a:1} / 2 }`;if(x){x/y}const s=`a /* keep */  b`;const z=1");
   REQUIRE(minify_js("const x={a:1}/2; const y = 1;").sv() == "const x={a:1}/2;const y=1");
   REQUIRE(minify_js("{a:1} / 2").sv() == "{a:1}/2");

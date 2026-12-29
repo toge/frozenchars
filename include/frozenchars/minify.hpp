@@ -926,18 +926,42 @@ FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_leading_brace_is_object(char co
   return j < len && input[j] == ':';
 }
 
+/// @brief 三項演算子の保留 `?` と直近の `:` が三項演算子のものかを追跡する
+struct js_ternary_state {
+  std::array<std::uint8_t, 16> depths; ///< 保留中の `?` のネスト深度
+  std::uint8_t count;                  ///< 保留中の `?` 数
+  bool last_colon_ternary;             ///< 直近の有意な `:` が三項演算子の対応か
+
+  /// @brief 三項演算子の `?` を記録する
+  constexpr void on_question(size_t depth) noexcept {
+    if (count < depths.size() && depth < 255) {
+      depths[count++] = static_cast<std::uint8_t>(depth);
+    }
+  }
+
+  /// @brief `:` が保留中の `?` に対応するか判定し、対応するなら消費する
+  constexpr void on_colon(size_t depth) noexcept {
+    auto const d = depth < 255 ? static_cast<std::uint8_t>(depth) : std::uint8_t{255};
+    last_colon_ternary = count > 0 && depths[count - 1] == d;
+    if (last_colon_ternary) {
+      --count;
+    }
+  }
+};
+
 /// @brief '{' がオブジェクトリテラルかブロックかを直前の出力から判定する
 ///
 /// 戻り値は 1 がオブジェクト、0 がブロック、2 が ':' 直後で囲む波括弧の種別待ち。
 /// @param output 出力バッファ
 /// @param offset 出力長
 /// @param at_expr_start テンプレート補間式の先頭（式がまだ始まっていない）か
-FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_brace_kind(char const* output, size_t offset, bool at_expr_start) noexcept -> int {
+/// @param saw_newline_before 直前の有意なトークン以降に改行があったか
+FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_brace_kind(char const* output, size_t offset, bool at_expr_start, bool saw_newline_before) noexcept -> int {
   if (at_expr_start) {
     return 1;
   }
   auto j = offset;
-  auto had_newline = false;
+  auto had_newline = saw_newline_before;
   while (j > 0 && (output[j - 1] == ' ' || output[j - 1] == '\t' || output[j - 1] == '\n' || output[j - 1] == '\r')) {
     if (output[j - 1] == '\n' || output[j - 1] == '\r')
       had_newline = true;
@@ -1059,18 +1083,21 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
   auto quote         = '\0';
   // テンプレートリテラル内の ${} 補間状態（ネスト対応）
   struct template_frame {
-    size_t brace_depth = 0;                ///< 0 はテンプレート本文、>0 は補間式 ${...} 内
-    char expr_quote = '\0';                ///< 補間式内の文字列クォート
-    bool escaped = false;                  ///< 補間式内の文字列エスケープ状態
-    bool after_control = false;            ///< 補間式内で制御構文の直後か
-    bool after_object_brace = false;       ///< 補間式内で最後のトークンがオブジェクトの閉じ '}' か
-    bool expr_started = false;             ///< 補間式で有意なトークンを出力したか
-    size_t last_sig_offset = 0;            ///< 補間式内で最後に有意な文字を出力した位置
-    std::uint64_t brace_object_mask = 0;   ///< 補間式内の '{' 深度ごとのオブジェクトリテラル判定
-    std::array<bool, 64> control_parens{}; ///< 補間式内で制御構文の条件部か
-    size_t paren_depth = 0;                ///< 補間式内の括弧深度
+    size_t brace_depth;                  ///< 0 はテンプレート本文、>0 は補間式 ${...} 内
+    char expr_quote;                     ///< 補間式内の文字列クォート
+    bool escaped;                        ///< 補間式内の文字列エスケープ状態
+    bool after_control;                  ///< 補間式内で制御構文の直後か
+    bool after_object_brace;             ///< 補間式内で最後のトークンがオブジェクトの閉じ '}' か
+    bool expr_started;                   ///< 補間式で有意なトークンを出力したか
+    size_t last_sig_offset;              ///< 補間式内で最後に有意な文字を出力した位置
+    std::uint64_t brace_object_mask;     ///< 補間式内の '{' 深度ごとのオブジェクトリテラル判定
+    std::array<bool, 64> control_parens; ///< 補間式内で制御構文の条件部か
+    size_t paren_depth;                  ///< 補間式内の括弧深度
+    js_ternary_state ternary;            ///< 補間式内の三項演算子状態
+    bool saw_newline;                    ///< 補間式内で最後の有意なトークン以降に改行があったか
+    std::uint8_t bracket_depth;          ///< 補間式内の角括弧深度
   };
-  auto template_stack = std::array<template_frame, 16>{};
+  std::array<template_frame, 16> template_stack;
   auto template_depth = 0uz;
   auto pending_space = false;
   auto pending_newline = false; // 遅延空白に改行が含まれるか（ASI に影響する）
@@ -1082,6 +1109,8 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
   auto brace_object_mask = std::uint64_t{0};
   auto brace_depth = 0uz;
   auto after_object_brace = false;
+  auto ternary = js_ternary_state{};
+  auto bracket_depth = std::uint8_t{0};
   auto const put = [&](char ch) noexcept { if (offset < output_capacity) output[offset++] = ch; };
 
   for (auto i = 0uz; i < len;) {
@@ -1109,6 +1138,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
               parent.last_sig_offset = offset;
               parent.after_control = false;
               parent.after_object_brace = false;
+              parent.saw_newline = false;
             }
             ++i;
             continue;
@@ -1119,11 +1149,15 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
             frame.expr_quote = '\0';
             frame.escaped = false;
             frame.last_sig_offset = offset;
+            frame.brace_object_mask = 0;
             frame.control_parens.fill(false);
             frame.paren_depth = 0;
             frame.after_control = false;
             frame.after_object_brace = false;
             frame.expr_started = false;
+            frame.saw_newline = false;
+            frame.ternary = {};
+            frame.bracket_depth = 0;
             i += 2;
             continue;
           }
@@ -1136,6 +1170,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           frame.last_sig_offset = offset;
           frame.after_object_brace = false;
           frame.expr_started = true;
+          frame.saw_newline = false;
           if (frame.escaped) {
             frame.escaped = false;
           } else if (c == '\\') {
@@ -1152,6 +1187,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           frame.after_control = false;
           frame.after_object_brace = false;
           frame.expr_started = true;
+          frame.saw_newline = false;
           put(c);
           frame.last_sig_offset = offset;
           ++i;
@@ -1170,6 +1206,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           frame.after_control = false;
           frame.after_object_brace = false;
           frame.expr_started = true;
+          frame.saw_newline = false;
           template_stack[template_depth] = {};
           ++template_depth;
           ++i;
@@ -1186,8 +1223,12 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           put(input[i++]);
           put(input[i++]);
           while (i < len) {
-            put(input[i++]);
-            if (i < len && input[i - 1] == '*' && input[i] == '/') {
+            auto const cc = input[i++];
+            put(cc);
+            if (cc == '\n' || cc == '\r') {
+              frame.saw_newline = true;
+            }
+            if (i < len && cc == '*' && input[i] == '/') {
               put(input[i++]);
               break;
             }
@@ -1223,41 +1264,47 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           frame.after_control = false;
           frame.after_object_brace = false;
           frame.expr_started = true;
+          frame.saw_newline = false;
           continue;
         }
         if (is_any_whitespace(c)) {
           put(c);
+          if (c == '\n' || c == '\r') {
+            frame.saw_newline = true;
+          }
           ++i;
           continue;
         }
-        auto closes_control = false;
-        if (c == '(') {
+        frame.after_control = false;
+        frame.after_object_brace = false;
+        switch (c) {
+        case '(':
           if (frame.paren_depth < frame.control_parens.size()) {
             frame.control_parens[frame.paren_depth] = js_output_ends_with_word(output, frame.last_sig_offset, "if") || js_output_ends_with_word(output, frame.last_sig_offset, "while") ||
                                                       js_output_ends_with_word(output, frame.last_sig_offset, "for") || js_output_ends_with_word(output, frame.last_sig_offset, "with");
           }
           ++frame.paren_depth;
-        } else if (c == ')' && frame.paren_depth > 0) {
-          --frame.paren_depth;
-          closes_control = frame.paren_depth < frame.control_parens.size() && frame.control_parens[frame.paren_depth];
-        }
-        if (c == '{' && frame.brace_depth < 64) {
-          auto const bit = std::uint64_t{1} << frame.brace_depth;
-          auto const kind = js_brace_kind(output, frame.last_sig_offset, !frame.expr_started);
-          auto const enclosing_object = frame.brace_depth > 1 && ((frame.brace_object_mask >> (frame.brace_depth - 1)) & 1) != 0;
-          if (kind == 1 || (kind == 2 && enclosing_object)) {
-            frame.brace_object_mask |= bit;
-          } else {
-            frame.brace_object_mask &= ~bit;
+          break;
+        case ')':
+          if (frame.paren_depth > 0) {
+            --frame.paren_depth;
+            frame.after_control = frame.paren_depth < frame.control_parens.size() && frame.control_parens[frame.paren_depth];
           }
-        }
-        frame.after_control = closes_control;
-        put(c);
-        frame.last_sig_offset = offset;
-        frame.after_object_brace = false;
-        if (c == '{') {
+          break;
+        case '{':
+          if (frame.brace_depth < 64) {
+            auto const bit = std::uint64_t{1} << frame.brace_depth;
+            auto const kind = js_brace_kind(output, frame.last_sig_offset, !frame.expr_started, frame.saw_newline);
+            auto const enclosing_object = frame.brace_depth > 1 && ((frame.brace_object_mask >> (frame.brace_depth - 1)) & 1) != 0;
+            if (kind == 1 || (kind == 2 && (frame.ternary.last_colon_ternary || enclosing_object))) {
+              frame.brace_object_mask |= bit;
+            } else {
+              frame.brace_object_mask &= ~bit;
+            }
+          }
           ++frame.brace_depth;
-        } else if (c == '}') {
+          break;
+        case '}':
           if (frame.brace_depth > 1) {
             --frame.brace_depth;
             if (frame.brace_depth < 64) {
@@ -1266,7 +1313,32 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           } else {
             --frame.brace_depth;
           }
+          break;
+        case '[':
+          if (frame.bracket_depth < 255)
+            ++frame.bracket_depth;
+          break;
+        case ']':
+          if (frame.bracket_depth > 0)
+            --frame.bracket_depth;
+          break;
+        case '?': {
+          auto const non_ternary_q = (i + 1 < len && (input[i + 1] == '.' || input[i + 1] == '?')) || (i > 0 && input[i - 1] == '?');
+          if (non_ternary_q) {
+          } else {
+            frame.ternary.on_question(frame.brace_depth + frame.paren_depth + frame.bracket_depth);
+          }
+          break;
         }
+        case ':':
+          frame.ternary.on_colon(frame.brace_depth + frame.paren_depth + frame.bracket_depth);
+          break;
+        default:
+          break;
+        }
+        put(c);
+        frame.last_sig_offset = offset;
+        frame.saw_newline = false;
         frame.expr_started = true;
         ++i;
         continue;
@@ -1367,36 +1439,64 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
       continue;
     }
 
-    auto closes_control = false;
-    if (c == '(') {
+    after_control = false;
+    after_object_brace = false;
+    switch (c) {
+    case '(':
       if (paren_depth < control_parens.size()) {
         control_parens[paren_depth] = js_output_ends_with_word(output, offset, "if") || js_output_ends_with_word(output, offset, "while") || js_output_ends_with_word(output, offset, "for") ||
                                       js_output_ends_with_word(output, offset, "with");
       }
       ++paren_depth;
-    } else if (c == ')' && paren_depth > 0) {
-      --paren_depth;
-      closes_control = paren_depth < control_parens.size() && control_parens[paren_depth];
-    }
-    after_control = closes_control;
-    after_object_brace = false;
-    if (c == '{') {
+      break;
+    case ')':
+      if (paren_depth > 0) {
+        --paren_depth;
+        after_control = paren_depth < control_parens.size() && control_parens[paren_depth];
+      }
+      break;
+    case '{':
       if (brace_depth < 64) {
         auto const bit = std::uint64_t{1} << brace_depth;
-        auto const kind = offset == 0 ? (js_leading_brace_is_object(input, len, i) ? 1 : 0) : js_brace_kind(output, offset, false);
+        auto const kind = offset == 0 ? (js_leading_brace_is_object(input, len, i) ? 1 : 0) : js_brace_kind(output, offset, false, false);
         auto const enclosing_object = brace_depth > 0 && ((brace_object_mask >> (brace_depth - 1)) & 1) != 0;
-        if (kind == 1 || (kind == 2 && enclosing_object)) {
+        if (kind == 1 || (kind == 2 && (ternary.last_colon_ternary || enclosing_object))) {
           brace_object_mask |= bit;
         } else {
           brace_object_mask &= ~bit;
         }
       }
       ++brace_depth;
-    } else if (c == '}' && brace_depth > 0) {
-      --brace_depth;
-      if (brace_depth < 64) {
-        after_object_brace = ((brace_object_mask >> brace_depth) & 1) != 0;
+      break;
+    case '}':
+      if (brace_depth > 0) {
+        --brace_depth;
+        if (brace_depth < 64) {
+          after_object_brace = ((brace_object_mask >> brace_depth) & 1) != 0;
+        }
       }
+      break;
+    case '[':
+      if (bracket_depth < 255)
+        ++bracket_depth;
+      break;
+    case ']':
+      if (bracket_depth > 0)
+        --bracket_depth;
+      break;
+    case '?': {
+      auto const non_ternary_q = (i + 1 < len && (input[i + 1] == '.' || input[i + 1] == '?')) || (i > 0 && input[i - 1] == '?');
+      if (non_ternary_q) {
+      } else {
+        ternary.on_question(brace_depth + paren_depth + bracket_depth);
+      }
+      break;
+    }
+    case ':':
+      ternary.on_colon(brace_depth + paren_depth + bracket_depth);
+      break;
+    default:
+      break;
     }
 
     if (c == '"' || c == '\'') {
