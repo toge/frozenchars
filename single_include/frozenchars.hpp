@@ -8335,7 +8335,7 @@ constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, si
 /// @param preserve_script_out script 系タグかつ non-JS (PyScript 等) の場合 true を返す出力パラメータ（省略可）
 /// @return 次に処理すべき入力位置（タグの終端 '>' の直後）
 constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, size_t& offset, size_t output_capacity, minify_markup_opt options, unsigned* script_mode_out = nullptr,
-                            bool is_xml = false) noexcept -> size_t {
+                             bool is_xml = false) noexcept -> size_t {
   auto tag_start = i + 1;
   auto tag_end   = tag_start;
   while (tag_end < len && buf[tag_end] != '>' && !is_markup_space(buf[tag_end])) {

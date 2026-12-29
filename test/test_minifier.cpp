@@ -1202,6 +1202,18 @@ TEST_CASE("minify_xml - CDATA 保持・コメント除去・空白正規化", "[
   static_assert(minify_xml("<root><!-- comment --> <a>x</a></root>").sv() == "<root><a>x</a></root>");
   REQUIRE(minify_xml("<root><!-- comment --> <a>x</a></root>").sv() == "<root><a>x</a></root>");
 
+  // CDATA はテキスト扱いなので、直後の空白を保持する
+  static_assert(minify_xml("<root><![CDATA[hello]]> world</root>").sv() == "<root><![CDATA[hello]]> world</root>");
+  REQUIRE(minify_xml("<root><![CDATA[hello]]> world</root>").sv() == "<root><![CDATA[hello]]> world</root>");
+  static_assert(minify_xml("<root>a <![CDATA[b]]> c</root>").sv() == "<root>a <![CDATA[b]]> c</root>");
+  static_assert(minify_xml("<root><![CDATA[a]]> <![CDATA[b]]></root>").sv() == "<root><![CDATA[a]]> <![CDATA[b]]></root>");
+  static_assert(minify_xml("<root><![CDATA[a]]> <b>x</b></root>").sv() == "<root><![CDATA[a]]> <b>x</b></root>");
+
+  // 要素間の pretty-print 改行・空白は従来どおり除去する
+  static_assert(minify_xml("<root>\n  <![CDATA[hello]]>\n  <child>x</child>\n</root>").sv() == "<root><![CDATA[hello]]><child>x</child></root>");
+  static_assert(minify_xml("<root>\n  <child>x</child>\n  <![CDATA[hello]]>\n</root>").sv() == "<root><child>x</child><![CDATA[hello]]></root>");
+  REQUIRE(minify_xml("<root>\n  <![CDATA[hello]]>\n  <child>x</child>\n</root>").sv() == "<root><![CDATA[hello]]><child>x</child></root>");
+
   // 正当な XML 空白・タグ内空白の圧縮は行う
   static_assert(minify_xml("<root>  a   b  </root>").sv() == "<root>a b</root>");
   static_assert(minify_xml("<root>  <item id = \"1\"   x = 'y' > value </item>  </root>").sv() == "<root><item id=\"1\" x='y'>value</item></root>");
