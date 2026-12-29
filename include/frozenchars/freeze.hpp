@@ -29,7 +29,23 @@ template <size_t N>
 
 /*-------------------------------------------------------------------------------*\
  * 文字列リテラル（char は string.hpp の定義を使用し、signed/unsigned char も配列長を保持する）
+ * 各配列版は NUL 終端前提で、mutable 配列も const 参照で受け付ける。
+ * 戻り値は FrozenString<N>、length は N-1 固定（末尾要素を終端とみなし、
+ * 終端の無い配列では末尾要素が落ちる）。途中の埋め込み 0 は length に含める。
 \*/
+
+/**
+ * @brief signed char 配列（文字列リテラル・mutable 配列）から FrozenString を作成する
+ *
+ * C 配列 `signed char[N]` を NUL 終端前提で `FrozenString<N>` に変換する。
+ * mutable 配列も const 参照で受け付ける。`length` は `N - 1` 固定で、
+ * 末尾要素 `arg[N - 1]` の値は見ずに終端とみなす（終端の無い配列では末尾要素が落ちる）。
+ * 途中の埋め込み `0` では切り詰めず、`length = N - 1` に含める。
+ *
+ * @tparam N 配列長（終端 `0` を含む）
+ * @param arg NUL 終端された signed char 配列
+ * @return FrozenString<N> 変換結果（`length = N - 1`）
+ */
 template <size_t N>
 [[nodiscard]] auto constexpr freeze(signed char const (&arg)[N]) noexcept {
   auto res = FrozenString<N>{};
@@ -40,6 +56,18 @@ template <size_t N>
   res.length = N - 1;
   return res;
 }
+/**
+ * @brief unsigned char 配列（文字列リテラル・mutable 配列）から FrozenString を作成する
+ *
+ * C 配列 `unsigned char[N]` を NUL 終端前提で `FrozenString<N>` に変換する。
+ * mutable 配列も const 参照で受け付ける。`length` は `N - 1` 固定で、
+ * 末尾要素 `arg[N - 1]` の値は見ずに終端とみなす（終端の無い配列では末尾要素が落ちる）。
+ * 途中の埋め込み `0` では切り詰めず、`length = N - 1` に含める。
+ *
+ * @tparam N 配列長（終端 `0` を含む）
+ * @param arg NUL 終端された unsigned char 配列
+ * @return FrozenString<N> 変換結果（`length = N - 1`）
+ */
 template <size_t N>
 [[nodiscard]] auto constexpr freeze(unsigned char const (&arg)[N]) noexcept {
   auto res = FrozenString<N>{};

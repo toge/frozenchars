@@ -1734,7 +1734,8 @@ constexpr auto msg5 = frozen_format<"{:+} {:+}"_fs>(1, -1);
 
 | 分類                        | 対応型                                                                         | 例                                | `constexpr` のまま実現可否                          | 備考                                 |
 | --------------------------- | ------------------------------------------------------------------------------ | --------------------------------- | --------------------------------------------------- | ------------------------------------ |
-| 文字列リテラル              | `char const (&)[N]`                                                            | `freeze("hello")`            | ✅ 可                                               | `FrozenString<N>` を返します         |
+| 文字列リテラル / char 配列  | `char const (&)[N]`（mutable な `char (&)[N]` を含む）                         | `freeze("hello")`            | ✅ 可                                               | `FrozenString<N>` を返し、`length` は `N - 1`。末尾要素を終端とみなす NUL 終端前提（埋め込み `'\0'` も長さに含む） |
+| signed/unsigned char 配列   | `signed char const (&)[N]`, `unsigned char const (&)[N]`（mutable 配列を含む） | `freeze(uarr)`               | ✅ 可                                               | `FrozenString<N>` を返し、`length` は `N - 1`。末尾要素を終端とみなす NUL 終端前提（埋め込み `0` も長さに含む） |
 | `FrozenString<N>`           | `FrozenString<N>`                                                              | `freeze(fs)`                 | ✅ 可（実行時も可）                                 | そのまま返します                     |
 | C文字列ポインタ             | `char const*`, `char*`                                                         | `freeze(ptr)`                | ⚠️ 条件付き可（ポインタ値と参照先が定数評価可能） | `nullptr` は空文字                   |
 | 符号付き/なしバイトポインタ | `signed char const*`, `signed char*`, `unsigned char const*`, `unsigned char*` | `freeze(uptr)`               | ⚠️ 条件付き可（ポインタ値と参照先が定数評価可能） | 値 `0` を終端として扱います          |
@@ -1755,8 +1756,8 @@ constexpr auto msg5 = frozen_format<"{:+} {:+}"_fs>(1, -1);
 
 | 入力カテゴリ                                                                                     | 返却型              | 最大文字数（終端を除く） | 終端規則                     | `constexpr` のまま実現可否                    |
 | ------------------------------------------------------------------------------------------------ | ------------------- | -----------------------: | ---------------------------- | --------------------------------------------- |
-| 文字列リテラル `char const (&)[N]`                                                               | `FrozenString<N>`   |                  `N - 1` | 配列長ベース（`N` から決定） | ✅ 可                                         |
-| ポインタ / `span` / `array` / `vector`（`char` / `signed char` / `unsigned char` / `std::byte`） | `FrozenString<257>` |                    `256` | 先頭から `0` 値まで          | ⚠️ 条件付き可（`vector` は実質ランタイム）  |
+| C 配列 `char` / `signed char` / `unsigned char` の `(&)[N]`（文字列リテラル・mutable 配列を含む） | `FrozenString<N>`   |                  `N - 1` | 配列長ベース（末尾要素を終端とみなす NUL 終端前提、埋め込み `0` も含む） | ✅ 可                                         |
+| ポインタ / `span` / `std::array` / `vector`（`char` / `signed char` / `unsigned char` / `std::byte`） | `FrozenString<257>` |                    `256` | 先頭から `0` 値まで          | ⚠️ 条件付き可（`vector` は実質ランタイム）  |
 | 整数型 (`Integral`)                                                                              | `FrozenString<21>`  |                     `20` | 数値変換結果の長さ           | ✅ 可                                         |
 | `Bin`                                                                                            | `FrozenString<65>`  |                     `64` | 数値変換結果の長さ           | ✅ 可                                         |
 | `Oct`                                                                                            | `FrozenString<23>`  |                     `22` | 数値変換結果の長さ           | ✅ 可                                         |
@@ -1764,7 +1765,7 @@ constexpr auto msg5 = frozen_format<"{:+} {:+}"_fs>(1, -1);
 | `Precision` / `FloatingPoint`                                                                    | `FrozenString<49>`  |                     `48` | 数値変換結果の長さ           | ✅ 可                                         |
 | `std::string_view` 変換可能型（汎用オーバーロード）                                              | `FrozenString<257>` |                    `256` | `string_view::size()` ベース | ⚠️ 条件付き可（変換元が定数評価可能な場合） |
 
-> 補足: 文字列系（ポインタ / `span` / `array` / `vector`）は、先頭から `0` 値までを文字列として扱います。
+> 補足: ポインタ / `span` / `std::array` / `vector` は、先頭から `0` 値までを文字列として扱います。C 配列（`char` / `signed char` / `unsigned char` の `(&)[N]`）はこれとは異なり、末尾要素を終端とみなす NUL 終端前提です。
 
 ### サンプル入力 → 出力（ミニ表）
 
@@ -1778,14 +1779,20 @@ constexpr auto msg5 = frozen_format<"{:+} {:+}"_fs>(1, -1);
 | `freeze(Hex(255))`                                 | `"ff"`                 | 16進タグ                      |
 | `freeze(Precision(3.14159, 2))`                    | `"3.14"`               | 精度指定                      |
 | `freeze(std::string("hello"))`                     | `"hello"`              | `string_view` 変換可能型      |
+| `freeze(ua)`（`unsigned char ua[3]={'a','b','c'}`） | `"ab"`                 | 終端なしは末尾要素が落ちる    |
+| `freeze(ua)`（`unsigned char ua[4]={'a',0,'b',0}`） | 長さ 3（`"a\0b"`）     | 埋め込み `0` も長さに含む     |
 | `freeze(std::array<char,5>{'a','b','\0','x','x'})` | `"ab"`                 | 0値で終端                     |
 | `freeze(std::vector<char>(300, 'a'))`              | `"aaaa..."`（256文字） | 終端なしは 256 文字で切り詰め |
 | `freeze(nullptr)`                                  | コンパイルエラー       |                               |
 
 ### 変換ルール（文字列系）
 
-- 変換先は内部的に `FrozenString<257>`（最大 256 文字 + 終端）
-- ポインタ/`span`/`array`/`vector` 系は **0 値（`'\0'` / `std::byte{0}`）で終端**
+- C 配列（`char` / `signed char` / `unsigned char` の `(&)[N]`、文字列リテラル・mutable 配列を含む）は `FrozenString<N>` を返し、`length` は **`N - 1` 固定**
+  - 末尾要素を終端とみなす **NUL 終端前提**（末尾要素の値は見ない）
+  - 終端が無い配列では **末尾要素が落ちる**
+  - 途中の埋め込み `0` では切り詰めず、`length = N - 1` に含める
+- ポインタ/`span`/`std::array`/`vector` 系の変換先は内部的に `FrozenString<257>`（最大 256 文字 + 終端）
+- ポインタ/`span`/`std::array`/`vector` 系は **0 値（`'\0'` / `std::byte{0}`）で終端**
 - 終端が無い場合は **最大 256 文字で切り詰め**
 
 ### 非対応入力
@@ -1801,7 +1808,11 @@ constexpr auto msg5 = frozen_format<"{:+} {:+}"_fs>(1, -1);
 - `char*` / `unsigned char*` / `signed char*` / `std::byte` 系は、**先頭の 0 値まで**を文字列として扱います。
   バッファ途中に `0` があると、そこで文字列が終わります。
 
-- `span` / `array` / `vector` 系に終端が無い場合は、**最大 256 文字で切り詰め** られます。
+- C 配列（`char` / `signed char` / `unsigned char` の `(&)[N]`）は **NUL 終端前提**です。
+  末尾要素を終端とみなして `length = N - 1` とするため、終端の無い配列では末尾要素が黙って落ちます。
+  途中の埋め込み `0` は切り詰めず `length` に含まれます。
+
+- ポインタ / `span` / `std::array` / `vector` 系に終端が無い場合は、**最大 256 文字で切り詰め** られます。
   257 文字目以降を必要とする用途には向きません。
 
 - `std::string` のような `std::string_view` 変換可能型は汎用オーバーロードで処理されますが、
