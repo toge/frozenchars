@@ -2024,6 +2024,17 @@ TEST_CASE("minify_js - 回帰: オブジェクトリテラル直後の除算を�
   REQUIRE(minify_js("a++\n{ foo(); } /a  b/.test(s);").sv() == "a++\n{foo()}/a  b/.test(s)");
   REQUIRE(minify_js("{ [1, 2].forEach(f); } /a  b/.test(s);").sv() == "{[1,2].forEach(f)}/a  b/.test(s)");
 }
+TEST_CASE("minify_js - 回帰: export default 直後のオブジェクトと default: ラベル", "[minifier][regression]") {
+  static_assert(minify_js("export default {a:1} / 2; const y = 1;").sv() == "export default{a:1}/2;const y=1");
+  static_assert(minify_js("export default\n{a:1} / 2; const y = 1;").sv() == "export default\n{a:1}/2;const y=1");
+  // switch の default: はラベルとしてブロック扱いのまま、直後の正規表現も認識する
+  static_assert(minify_js("switch(x){default:{foo();} /a  b/.test(s);}").sv() == "switch(x){default:{foo()}/a  b/.test(s)}");
+  static_assert(minify_js("switch (x) { default: { foo(); } /a  b/.test(s); break; }").sv() == "switch(x){default:{foo()}/a  b/.test(s);break}");
+  // プロパティ名の default の直後はブロック扱い
+  static_assert(minify_js("obj.default\n{ foo(); } /a  b/.test(s);").sv() == "obj.default\n{foo()}/a  b/.test(s)");
+  REQUIRE(minify_js("export default {a:1} / 2; const y = 1;").sv() == "export default{a:1}/2;const y=1");
+  REQUIRE(minify_js("switch(x){default:{foo();} /a  b/.test(s);}").sv() == "switch(x){default:{foo()}/a  b/.test(s)}");
+}
 TEST_CASE("minify_js - 回帰: 数値直後のドットと CR 改行", "[minifier][regression]") {
   static_assert(minify_js("var s = 1 .toString();").sv() == "var s=1 .toString()");
   static_assert(minify_js("// c\rfoo()").sv() == "foo()");
