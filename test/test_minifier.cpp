@@ -352,6 +352,44 @@ TEST_CASE("minify_html - 未終端の属性引用符でアンダーフローし�
   REQUIRE(single_unclosed.sv() == "<div class='x");
 }
 
+TEST_CASE("minify_markup - 小容量バッファで境界外に書き込まない", "[minifier][regression]") {
+  using frozenchars::detail::minify_markup;
+  auto constexpr options = minify_markup_opt::remove_quotes | minify_markup_opt::remove_end_tags;
+  auto const* input = "<div class=\"x\" data-y='z' disabled><span>hi</span> a > b</div>";
+
+  std::array<char, 128> full{};
+  auto const full_len = minify_markup(input, full.data(), full.size(), options);
+  REQUIRE(std::string_view(full.data(), full_len) == "<div class=x data-y=z disabled><span>hi</span> a> b</div>");
+
+  // 容量 0: nullptr と実バッファのどちらも書き込まず 0 を返す
+  REQUIRE(minify_markup(input, nullptr, 0, options) == 0);
+  std::array<char, 128> zero{};
+  zero.fill('\x7f');
+  REQUIRE(minify_markup(input, zero.data(), 0, options) == 0);
+  for (auto const ch : zero) {
+    REQUIRE(ch == '\x7f');
+  }
+
+  // 容量 1..full_len+1 で容量外の番兵が壊れず、返却長が容量以下であること
+  for (std::size_t cap = 1; cap <= full_len + 1; ++cap) {
+    std::array<char, 128> buf{};
+    buf.fill('\x7f');
+    auto const len = minify_markup(input, buf.data(), cap, options);
+    INFO("cap=" << cap << " len=" << len);
+    REQUIRE(len <= cap);
+    for (std::size_t j = cap; j < buf.size(); ++j) {
+      REQUIRE(buf[j] == '\x7f');
+    }
+    if (cap >= full_len) {
+      REQUIRE(len == full_len);
+      REQUIRE(std::string_view(buf.data(), len) == std::string_view(full.data(), full_len));
+    }
+    if (cap > full_len) {
+      REQUIRE(buf[full_len] == '\0');
+    }
+  }
+}
+
 TEST_CASE("minify_html - Mustache/injamm テンプレートタグ保護", "[minifier]")
 {
   // 前後に空白（改行）を含むタグ: 内部に空白混入せずタグが完全に残る
@@ -858,6 +896,44 @@ TEST_CASE("minify_sql - 回帰: shorten_types + remove_as", "[minifier]")
     minify_sql_opt::shorten_types | minify_sql_opt::remove_as);
   static_assert(sql_shorten_with_remove_as.sv() == "SELECT INT i FROM tbl");
   REQUIRE(sql_shorten_with_remove_as.sv() == "SELECT INT i FROM tbl");
+}
+
+TEST_CASE("minify_sql - 小容量バッファで境界外に書き込まない", "[minifier][regression]") {
+  using frozenchars::detail::minify_sql;
+  auto const* input = "SELECT  INTEGER, CHARACTER VARYING(10), col FROM tbl -- comment\n"
+                      "WHERE a = 'x' AND b = 1";
+
+  std::array<char, 128> full{};
+  auto const full_len = minify_sql(input, full.data(), full.size(), minify_sql_opt::shorten_types);
+  REQUIRE(std::string_view(full.data(), full_len) == "SELECT INT,VARCHAR(10),col FROM tbl WHERE a='x' AND b=1");
+
+  // 容量 0: nullptr と実バッファのどちらも書き込まず 0 を返す
+  REQUIRE(minify_sql(input, nullptr, 0, minify_sql_opt::shorten_types) == 0);
+  std::array<char, 128> zero{};
+  zero.fill('\x7f');
+  REQUIRE(minify_sql(input, zero.data(), 0, minify_sql_opt::shorten_types) == 0);
+  for (auto const ch : zero) {
+    REQUIRE(ch == '\x7f');
+  }
+
+  // 容量 1..full_len+1 で容量外の番兵が壊れず、出力が完全版の先頭と一致すること
+  for (std::size_t cap = 1; cap <= full_len + 1; ++cap) {
+    std::array<char, 128> buf{};
+    buf.fill('\x7f');
+    auto const len = minify_sql(input, buf.data(), cap, minify_sql_opt::shorten_types);
+    INFO("cap=" << cap << " len=" << len);
+    REQUIRE(len <= cap);
+    for (std::size_t j = cap; j < buf.size(); ++j) {
+      REQUIRE(buf[j] == '\x7f');
+    }
+    REQUIRE(std::string_view(buf.data(), len) == std::string_view(full.data(), len));
+    if (cap >= full_len) {
+      REQUIRE(len == full_len);
+    }
+    if (cap > full_len) {
+      REQUIRE(buf[full_len] == '\0');
+    }
+  }
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

@@ -8230,9 +8230,19 @@ constexpr auto skip_markup_comment(char const* buf, size_t len, size_t& i) noexc
   return false;
 }
 
+/// @brief 入力を出力バッファの空き容量までコピーし、書き込んだ分だけ offset を進める
+constexpr void emit_range(char const* src, size_t len, char* out, size_t& offset, size_t output_capacity) noexcept {
+  auto const room = offset < output_capacity ? output_capacity - offset : 0;
+  auto const n = len < room ? len : room;
+  for (auto k = 0uz; k < n; ++k) {
+    out[offset + k] = src[k];
+  }
+  offset += n;
+}
+
 /// @brief 閉じタグ </tag> を処理する
 /// @return true なら出力バッファへ書き込み済み（呼び出し側は continue すること）
-constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out, size_t& offset, minify_markup_opt options) noexcept -> bool {
+constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out, size_t& offset, size_t output_capacity, minify_markup_opt options) noexcept -> bool {
   if (i + 1 >= len || buf[i + 1] != '/') {
     return false;
   }
@@ -8264,21 +8274,18 @@ constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out,
     }
   }
   // 省略不可の閉じタグはそのまま出力
-  for (auto k = i; k < scan; ++k) {
-    out[offset++] = buf[k];
-  }
+  emit_range(buf + i, scan - i, out, offset, output_capacity);
   i = scan;
   return true;
 }
 
 /// @brief 属性値を出力バッファへ書き込む（冗長/空/布爾/クォート除去を適用）
 /// @return 次に処理すべき入力位置（値の終端）
-constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, size_t attr_len, size_t eq_pos, size_t val_start, char val_quote, size_t val_end, char* out, size_t& offset, char const* tag_name, size_t tag_len, minify_markup_opt options) noexcept -> size_t {
+constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, size_t attr_len, size_t eq_pos, size_t val_start, char val_quote, size_t val_end, char* out, size_t& offset,
+                              size_t output_capacity, char const* tag_name, size_t tag_len, minify_markup_opt options) noexcept -> size_t {
   // '=' が無ければ布爾属性（= なし）としてそのまま出力
   if (!(eq_pos < len && buf[eq_pos] == '=')) {
-    for (auto k = attr_start; k < val_start; ++k) {
-      out[offset++] = buf[k];
-    }
+    emit_range(buf + attr_start, val_start - attr_start, out, offset, output_capacity);
     return val_start;
   }
   // 引用符を除いた値本体の範囲を計算
@@ -8292,9 +8299,7 @@ constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, si
   }
   // 空値: <div class=""> → <div class>
   if (val_content_len == 0 && val_quote != '\0') {
-    for (auto k = attr_start; k < attr_start + attr_len; ++k) {
-      out[offset++] = buf[k];
-    }
+    emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
     return val_end;
   }
   // 布爾属性: value が属性名と同一なら value を省略
@@ -8307,9 +8312,7 @@ constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, si
       }
     }
     if (is_same && is_boolean_attribute(buf + attr_start, attr_len)) {
-      for (auto k = attr_start; k < attr_start + attr_len; ++k) {
-        out[offset++] = buf[k];
-      }
+      emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
       return val_end;
     }
   }
@@ -8317,20 +8320,19 @@ constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, si
   auto const can_unquote = has_flag(options, minify_markup_opt::remove_quotes) && val_quote != '\0' && can_remove_attribute_quotes(buf + val_content_start, val_content_len);
   auto const value_from  = can_unquote ? val_content_start : val_start;
   auto const value_to    = can_unquote ? val_content_end : val_end;
-  for (auto k = attr_start; k < attr_start + attr_len; ++k) {
-    out[offset++] = buf[k];
+  emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
+  if (offset < output_capacity) {
+    out[offset++] = '=';
   }
-  out[offset++] = '=';
-  for (auto k = value_from; k < value_to; ++k) {
-    out[offset++] = buf[k];
-  }
+  emit_range(buf + value_from, value_to - value_from, out, offset, output_capacity);
   return val_end;
 }
 
 /// @brief 開きタグ <tag ...> を処理し、属性の最適化を施して出力する
 /// @param preserve_script_out script 系タグかつ non-JS (PyScript 等) の場合 true を返す出力パラメータ（省略可）
 /// @return 次に処理すべき入力位置（タグの終端 '>' の直後）
-constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, size_t& offset, minify_markup_opt options, unsigned* script_mode_out = nullptr) noexcept -> size_t {
+constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, size_t& offset, size_t output_capacity, minify_markup_opt options, unsigned* script_mode_out = nullptr) noexcept
+    -> size_t {
   auto tag_start = i + 1;
   auto tag_end   = tag_start;
   while (tag_end < len && buf[tag_end] != '>' && !is_markup_space(buf[tag_end])) {
@@ -8339,10 +8341,10 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
   auto const tag_len = tag_end - tag_start;
 
   // '<' とタグ名を出力
-  out[offset++] = '<';
-  for (auto k = tag_start; k < tag_end; ++k) {
-    out[offset++] = buf[k];
+  if (offset < output_capacity) {
+    out[offset++] = '<';
   }
+  emit_range(buf + tag_start, tag_len, out, offset, output_capacity);
 
   // タグ種別判定（小文字化を避けつつケース非依存で比較）
   auto const is_script_tag = (tag_len == 6
@@ -8361,7 +8363,7 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
         ++peek;
       }
       if (peek < len && buf[peek] != '>' && buf[peek] != '/') {
-        if (out[offset - 1] != ' ') {
+        if (offset > 0 && out[offset - 1] != ' ' && offset < output_capacity) {
           out[offset++] = ' ';
         }
       }
@@ -8372,14 +8374,18 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
     if (buf[pos] == '/') {
       if (offset > 0 && out[offset - 1] == ' ')
         --offset;
-      out[offset++] = '/';
+      if (offset < output_capacity) {
+        out[offset++] = '/';
+      }
       ++pos;
       continue;
     }
     // 属性名の開始: 名前・'='・値を解析して emit_attribute へ委譲
     auto const is_attr_start = (buf[pos] >= 'a' && buf[pos] <= 'z') || (buf[pos] >= 'A' && buf[pos] <= 'Z') || buf[pos] == '_' || buf[pos] == ':';
     if (!is_attr_start) {
-      out[offset++] = buf[pos];
+      if (offset < output_capacity) {
+        out[offset++] = buf[pos];
+      }
       ++pos;
       continue;
     }
@@ -8454,7 +8460,7 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
       }
     }
 
-    pos = emit_attribute(buf, len, attr_start, attr_len, eq_pos, val_start, val_quote, val_end, out, offset, buf + tag_start, tag_len, options);
+    pos = emit_attribute(buf, len, attr_start, attr_len, eq_pos, val_start, val_quote, val_end, out, offset, output_capacity, buf + tag_start, tag_len, options);
   }
 
   // 不要な末尾空白を削って '>' を出力
@@ -8462,7 +8468,9 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
     --offset;
   }
   if (pos < len && buf[pos] == '>') {
-    out[offset++] = '>';
+    if (offset < output_capacity) {
+      out[offset++] = '>';
+    }
     ++pos;
   }
 
@@ -8471,18 +8479,20 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
 }
 
 /// @brief 直前に空白があれば削ってから 1 文字を出力する
-constexpr void emit_trimmed(char c, char* out, size_t& offset) noexcept {
+constexpr void emit_trimmed(char c, char* out, size_t& offset, size_t output_capacity) noexcept {
   if (offset > 0 && out[offset - 1] == ' ') {
     --offset;
   }
-  out[offset++] = c;
+  if (offset < output_capacity) {
+    out[offset++] = c;
+  }
 }
 
 /// @brief 遅延空白を出力するか判定し、必要なら 1 文字出力する
-constexpr void flush_pending_space(char prev, char c, char* out, size_t& offset, bool& pending_space, bool after_inline_tag = false) noexcept {
+constexpr void flush_pending_space(char prev, char c, char* out, size_t& offset, size_t output_capacity, bool& pending_space, bool after_inline_tag = false) noexcept {
   auto const prev_ok = prev != '\0' && prev != '<' && prev != '=' && prev != '/' && (prev != '>' || after_inline_tag);
   auto const emit    = prev_ok && c != '>' && c != '=' && c != '/';
-  if (emit) {
+  if (emit && offset < output_capacity) {
     out[offset++] = ' ';
   }
   pending_space = false;
@@ -8838,7 +8848,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
         css_quote = '\0';
         css_escaped = false;
         css_last_escaped = false;
-        if (emit_close_tag(input, len, i, output, offset, options)) {
+        if (emit_close_tag(input, len, i, output, offset, output_capacity, options)) {
           last_tag_inline = false;
           continue;
         }
@@ -8937,7 +8947,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
       if (structural) {
         if (offset > 0 && output[offset - 1] == ' ') --offset;
       } else if (pending_space && offset > 0 && offset < output_capacity) {
-        flush_pending_space(output[offset - 1], '{', output, offset, pending_space, last_tag_inline);
+        flush_pending_space(output[offset - 1], '{', output, offset, output_capacity, pending_space, last_tag_inline);
       }
       pending_space = false;
       // {{ から最初に現れる }} までをそのまま出力する
@@ -8985,7 +8995,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
       pending_space = false;
 
       // 閉じタグ処理（void / 省略可能ならスキップ、それ以外は出力）
-      if (emit_close_tag(input, len, i, output, offset, options)) {
+      if (emit_close_tag(input, len, i, output, offset, output_capacity, options)) {
         last_tag_inline = this_tag_inline;
         continue;
       }
@@ -8993,7 +9003,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
       if (i + 1 < len && input[i + 1] != '/' && input[i + 1] != '!' && input[i + 1] != '?') {
         // script_mode: 0 = JS (minify_js), 1 = importmap (minify_json), 2 = preserve
         auto script_mode = 0u;
-        i = emit_open_tag(input, len, i, output, offset, options, &script_mode);
+        i = emit_open_tag(input, len, i, output, offset, output_capacity, options, &script_mode);
         last_tag_inline = this_tag_inline;
         if (is_tag("style")) {
           in_style = true;
@@ -9004,16 +9014,20 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
           auto const close = find_close_tag(input, len, i, tag_name);
           auto const mode  = is_script && !has_flag(options, minify_markup_opt::preserve_script) ? script_mode : 2u;
           if (mode == 0u) {
-            offset += minify_js(input + i, close - i, output + offset, output_capacity - offset);
+            if (offset < output_capacity) {
+              offset += minify_js(input + i, close - i, output + offset, output_capacity - offset);
+            }
           } else if (mode == 1u) {
-            offset += minify_json(input + i, close - i, output + offset, output_capacity - offset);
+            if (offset < output_capacity) {
+              offset += minify_json(input + i, close - i, output + offset, output_capacity - offset);
+            }
           } else {
             for (; i < close; ++i) {
               if (offset < output_capacity) output[offset++] = input[i];
             }
           }
           i = close;
-          emit_close_tag(input, len, i, output, offset, options);
+          emit_close_tag(input, len, i, output, offset, output_capacity, options);
         }
         continue;
       }
@@ -9027,7 +9041,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
 
     // テキスト中の '>' は直前に空白があれば削ってから出力する
     if (c == '>') {
-      emit_trimmed(c, output, offset);
+      emit_trimmed(c, output, offset, output_capacity);
       ++i;
       continue;
     }
@@ -9041,7 +9055,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
 
     // 遅延された空白を出力するか判定してから文字を出力
     if (pending_space && offset > 0) {
-      flush_pending_space(output[offset - 1], c, output, offset, pending_space, last_tag_inline);
+      flush_pending_space(output[offset - 1], c, output, offset, output_capacity, pending_space, last_tag_inline);
     }
     if (offset < output_capacity) {
       output[offset++] = c;
@@ -9735,7 +9749,8 @@ constexpr void to_upper_into(char const* src, size_t word_len, char* buf) noexce
 ///
 /// 短縮できた場合は出力バッファへ短縮形を書き込み、入力を消費済みの
 /// 位置へ @p i を進めて true を返す。できなかった場合は false を返す。
-constexpr auto sql_try_shorten(char const* input, size_t len, size_t& i, size_t word_start, size_t word_len, minify_sql_opt options, char* out, size_t& offset, bool& pending_space) noexcept -> bool {
+constexpr auto sql_try_shorten(char const* input, size_t len, size_t& i, size_t word_start, size_t word_len, minify_sql_opt options, char* out, size_t& offset, size_t output_capacity,
+                               bool& pending_space) noexcept -> bool {
   if (!has_flag(options, minify_sql_opt::shorten_types)) {
     return false;
   }
@@ -9767,7 +9782,9 @@ constexpr auto sql_try_shorten(char const* input, size_t len, size_t& i, size_t 
       if (varying_match) {
         constexpr char VARCHAR[] = "VARCHAR";
         for (auto j = 0uz; j < 7; ++j) {
-          out[offset++] = VARCHAR[j];
+          if (offset < output_capacity) {
+            out[offset++] = VARCHAR[j];
+          }
         }
         i             = peek + 7;
         pending_space = true;
@@ -9776,7 +9793,9 @@ constexpr auto sql_try_shorten(char const* input, size_t len, size_t& i, size_t 
     }
   }
   for (auto j = 0uz; j < mapping->short_len; ++j) {
-    out[offset++] = mapping->short_form[j];
+    if (offset < output_capacity) {
+      out[offset++] = mapping->short_form[j];
+    }
   }
   return true;
 }
@@ -9847,12 +9866,15 @@ constexpr auto sql_optimize_keyword(char const* input, size_t len, size_t& i, si
 }
 
 /// @brief 識別子トークンを出力する（型短縮を試み、失敗ならそのまま出力）
-constexpr void sql_emit_identifier(char const* input, size_t len, size_t& i, size_t word_start, size_t word_len, minify_sql_opt options, char* out, size_t& offset, bool& pending_space) noexcept {
-  if (sql_try_shorten(input, len, i, word_start, word_len, options, out, offset, pending_space)) {
+constexpr void sql_emit_identifier(char const* input, size_t len, size_t& i, size_t word_start, size_t word_len, minify_sql_opt options, char* out, size_t& offset, size_t output_capacity,
+                                   bool& pending_space) noexcept {
+  if (sql_try_shorten(input, len, i, word_start, word_len, options, out, offset, output_capacity, pending_space)) {
     return;
   }
   for (auto j = 0uz; j < word_len; ++j) {
-    out[offset++] = input[word_start + j];
+    if (offset < output_capacity) {
+      out[offset++] = input[word_start + j];
+    }
   }
 }
 
@@ -9996,7 +10018,7 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
       if ((has_flag(options, minify_sql_opt::remove_as) || has_flag(options, minify_sql_opt::simplify_join)) && sql_optimize_keyword(input, len, i, word_start, word_len, options, in_cast)) {
         continue;
       }
-      sql_emit_identifier(input, len, i, word_start, word_len, options, output, offset, pending_space);
+      sql_emit_identifier(input, len, i, word_start, word_len, options, output, offset, output_capacity, pending_space);
       continue;
     }
 
