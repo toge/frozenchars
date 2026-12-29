@@ -10787,6 +10787,9 @@ constexpr bool lua_output_ends_hex_number(char const* output, std::size_t len) n
 #define FROZENCHARS_DETAIL_LUA_NOINLINE
 #endif
 
+constexpr int long_bracket_level(char const* input, std::size_t i) noexcept;
+constexpr std::size_t find_long_bracket_close(char const* input, std::size_t from, int level) noexcept;
+
 /// @brief Luau バッククォート補間文字列を 1 トークン分そのまま出力する
 FROZENCHARS_DETAIL_LUA_NOINLINE constexpr std::size_t lua_consume_backtick(char const* input, std::size_t pos, char* output, std::size_t output_capacity, std::size_t& out_len,
                                                                            char& last_out) noexcept {
@@ -10804,6 +10807,40 @@ FROZENCHARS_DETAIL_LUA_NOINLINE constexpr std::size_t lua_consume_backtick(char 
   char expr_quote = '\0';
   while (input[pos] != '\0') {
     char const c = input[pos];
+    if (brace_depth > 0 && expr_quote == '\0') {
+      // 補間式内の長括弧/コメントは内部の ` や {} を無視して verbatim コピーする
+      if (c == '-' && input[pos + 1] == '-') {
+        if (input[pos + 2] == '[') {
+          int const level = long_bracket_level(input, pos + 2);
+          if (level >= 0) {
+            std::size_t const close = find_long_bracket_close(input, pos + 2, level);
+            if (close != static_cast<std::size_t>(-1)) {
+              auto const end = close + static_cast<std::size_t>(level) + 2;
+              while (pos < end && input[pos] != '\0')
+                put(input[pos++]);
+              continue;
+            }
+          }
+        }
+        while (input[pos] != '\0' && input[pos] != '\n' && input[pos] != '\r')
+          put(input[pos++]);
+        if (input[pos] == '\n' || input[pos] == '\r')
+          put(input[pos++]);
+        continue;
+      }
+      if (c == '[') {
+        int const level = long_bracket_level(input, pos);
+        if (level >= 0) {
+          std::size_t const close = find_long_bracket_close(input, pos, level);
+          if (close != static_cast<std::size_t>(-1)) {
+            auto const end = close + static_cast<std::size_t>(level) + 2;
+            while (pos < end && input[pos] != '\0')
+              put(input[pos++]);
+            continue;
+          }
+        }
+      }
+    }
     if (c == '`' && expr_quote == '\0') {
       if (brace_depth > 0 && nested_depth < MAX_NESTED_BACKTICKS) {
         // 補間式内の入れ子バッククォート文字列を開始する
