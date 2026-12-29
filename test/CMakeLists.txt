@@ -437,6 +437,42 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME frozen_trie_set_duplicate_keys
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_trie_set_duplicate_keys.cpp
+  EXPECTED_TEXT "frozen_trie_index keys must be unique"
+)
+
+add_compile_fail_test(
+  NAME frozen_trie_map_duplicate_keys
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_trie_map_duplicate_keys.cpp
+  EXPECTED_TEXT "frozen_trie_index keys must be unique"
+)
+
+add_compile_fail_test(
+  NAME frozen_trie_set_key_too_long
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_trie_set_key_too_long.cpp
+  EXPECTED_TEXT "frozen_trie_index keys must be at most 255 characters"
+)
+
+add_compile_fail_test(
+  NAME frozen_trie_map_key_too_long
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_trie_map_key_too_long.cpp
+  EXPECTED_TEXT "frozen_trie_index keys must be at most 255 characters"
+)
+
+add_compile_fail_test(
+  NAME frozen_trie_set_too_many_keys
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_trie_set_too_many_keys.cpp
+  EXPECTED_TEXT "frozen_trie_index supports at most 127 keys"
+)
+
+add_compile_fail_test(
+  NAME frozen_trie_map_too_many_keys
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_trie_map_too_many_keys.cpp
+  EXPECTED_TEXT "frozen_trie_index supports at most 127 keys"
+)
+
+add_compile_fail_test(
   NAME frozen_trie_map_unknown_key
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_trie_map_unknown_key.cpp
   EXPECTED_TEXT "frozen_trie_map unknown key"
