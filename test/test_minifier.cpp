@@ -1771,13 +1771,41 @@ TEST_CASE("minify_js - 回帰: 後置 ++/-- 後の除算と制御構文直後の
   REQUIRE(minify_js("if (x) /a b/.test(s)").sv() == "if(x)/a b/.test(s)");
 }
 
-TEST_CASE("minify_js - 回帰: テンプレート補間内の文字列と波括弧", "[minifier][regression]") {
+TEST_CASE("minify_js - 回帰: テンプレート補間内の文字列・正規表現・コメントと波括弧", "[minifier][regression]") {
   static_assert(minify_js("const t = `${ \"{\" } x`; const y = 1;").sv() == "const t=`${ \"{\" } x`;const y=1");
   static_assert(minify_js("const t = `${'}' + \"{\"}`;").sv() == "const t=`${'}' + \"{\"}`");
   static_assert(minify_js("const t = `a${`b${c}`}`;").sv() == "const t=`a${`b${c}`}`");
+  static_assert(minify_js(R"(const t = `${/`/.source} x`; const y = 1;)").sv() == R"(const t=`${/`/.source} x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${1 /* ` } */ + 2} x`; const y = 1;)").sv() == R"(const t=`${1 /* ` } */ + 2} x`;const y=1)");
+  static_assert(minify_js(R"(const t = `a${`b${c}`} x`; const y = 1;)").sv() == R"(const t=`a${`b${c}`} x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${ 1 / 2 } x`; const y = 1;)").sv() == R"(const t=`${ 1 / 2 } x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${ a /= 2 } x`; const y = 1;)").sv() == R"(const t=`${ a /= 2 } x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${ a++ / b } x`; const y = 1;)").sv() == R"(const t=`${ a++ / b } x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${ a /* c */ / b } x`; const y = 1;)").sv() == R"(const t=`${ a /* c */ / b } x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${ a / b }`; const s = "a / }"; const u = `keep   /* me */`;)").sv() == R"(const t=`${ a / b }`;const s="a / }";const u=`keep   /* me */`)");
+  static_assert(minify_js(R"(const t = `${1 // `}
+ + 2} x`; const y = 1;)")
+                    .sv() == R"(const t=`${1 // `}
+ + 2} x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${1 /*/ ` } */ + 2} x`; const y = 1;)").sv() == R"(const t=`${1 /*/ ` } */ + 2} x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${/[`/]/.test(s)} x`; const y = 1;)").sv() == R"(const t=`${/[`/]/.test(s)} x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${typeof /}/} x`; const y = 1;)").sv() == R"(const t=`${typeof /}/} x`;const y=1)");
+  static_assert(minify_js(R"(const t = `${(() => { if(x)/`/.test(s); })()} x`; const y = 1;)").sv() == R"(const t=`${(() => { if(x)/`/.test(s); })()} x`;const y=1)");
+  static_assert(minify_js("`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`; const y = 1;").sv() ==
+                "`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`;const y=1");
+  static_assert(minify_js("`/* keep me */ x${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`; const y = 1;").sv() ==
+                "`/* keep me */ x${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`; const y = 1;");
   REQUIRE(minify_js("const t = `${ \"{\" } x`; const y = 1;").sv() == "const t=`${ \"{\" } x`;const y=1");
+  REQUIRE(minify_js(R"(const t = `${/`/.source} x`; const y = 1;)").sv() == R"(const t=`${/`/.source} x`;const y=1)");
+  REQUIRE(minify_js(R"(const t = `${1 /* ` } */ + 2} x`; const y = 1;)").sv() == R"(const t=`${1 /* ` } */ + 2} x`;const y=1)");
+  REQUIRE(minify_js(R"(const t = `${ 1 / 2 } x`; const y = 1;)").sv() == R"(const t=`${ 1 / 2 } x`;const y=1)");
+  REQUIRE(minify_js(R"(const t = `${ a / b }`; const s = "a / }"; const u = `keep   /* me */`;)").sv() == R"(const t=`${ a / b }`;const s="a / }";const u=`keep   /* me */`)");
+  REQUIRE(minify_js(R"(const t = `${(() => { if(x)/`/.test(s); })()} x`; const y = 1;)").sv() == R"(const t=`${(() => { if(x)/`/.test(s); })()} x`;const y=1)");
+  REQUIRE(minify_js("`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`; const y = 1;").sv() ==
+          "`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`;const y=1");
+  REQUIRE(minify_js("`/* keep me */ x${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`; const y = 1;").sv() ==
+          "`/* keep me */ x${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`; const y = 1;");
 }
-
 TEST_CASE("minify_js - 回帰: 数値直後のドットと CR 改行", "[minifier][regression]") {
   static_assert(minify_js("var s = 1 .toString();").sv() == "var s=1 .toString()");
   static_assert(minify_js("// c\rfoo()").sv() == "foo()");

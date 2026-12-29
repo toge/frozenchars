@@ -1049,6 +1049,7 @@ HTML / XML / JSON / YAML / SQL / Cypher の各ソースをコンパイル時に�
    - `<style>` タグ内の CSS も HTML では自動的に minify します（コメント除去、空白詰め、`;` と `}` や `{` `:` `;` の前後の空白除去）
 - `minify_json(str)` : JSON の文字列リテラル外から空白と `//` / `/* */` コメントを削除します
 - `minify_yaml(str)` : YAML の値内・文字列リテラル内 `#` を残しつつ、行コメントとそれ以降の空白を削除します
+- `minify_js(str)` : JavaScript のコメント・冗長な空白・ASI 上省略可能なセミコロンを除去します。テンプレート補間 `${...}` 内の文字列・正規表現・コメントを追跡し、入れ子は 16 段まで対応します（上限超過時は以降を未圧縮のまま出力）
 - `minify_sql(str, options = ...)` : SQL の `--` / `/* */` コメントと冗長な空白を削除します
   - `minify_sql_opt::shorten_types` : `INTEGER` → `INT`、`BOOLEAN` → `BOOL` など型キーワードを短縮します（列名を壊さないようデフォルト OFF。指定した場合のみ有効）
   - `minify_sql_opt::remove_as` : `SELECT a AS b` の `AS` を省略します
