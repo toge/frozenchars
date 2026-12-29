@@ -9092,7 +9092,7 @@ template <size_t N>
         auto const len = p - token_start;
         auto const first = str.buffer[token_start];
         auto const is_single = len == 1 && (first == '-' || first == '?' || first == ':');
-        auto const is_doc = len == 3 && (first == '-' || first == '.') && str.buffer[token_start + 1] == first && str.buffer[token_start + 2] == first;
+        auto const is_doc = token_start == ls && len == 3 && (first == '-' || first == '.') && str.buffer[token_start + 1] == first && str.buffer[token_start + 2] == first;
         if (!is_single && !is_doc) {
           return false;
         }
@@ -9376,18 +9376,46 @@ template <size_t N>
     if (flow_depth == 0 && k > line_start && (res.buffer[indicator_output] == '|' || res.buffer[indicator_output] == '>') &&
         (indicator_output == line_start || is_blank(res.buffer[indicator_output - 1])) && at_node_start(indicator_input)) {
       in_block = true;
-      // 行頭が空白または `--- ` のみで指示子に至る場合はルートのブロックスカラー（親インデント -1）
-      auto p = line_start;
-      while (p < indicator_output && (res.buffer[p] == ' ' || res.buffer[p] == '\t')) {
-        ++p;
-      }
-      if (p + 3 <= indicator_output && res.buffer[p] == '-' && res.buffer[p + 1] == '-' && res.buffer[p + 2] == '-') {
-        p += 3;
-        while (p < indicator_output && (res.buffer[p] == ' ' || res.buffer[p] == '\t')) {
-          ++p;
+      // 列 0 の文書開始マーカー・任意のノードプロパティ（タグ/アンカー）のみが指示子に先行する場合はルート（親 -1）
+      auto const is_root_block = [&]() noexcept -> bool {
+        if (indent != 0 || quote_closed_on_line) {
+          return false;
         }
-      }
-      auto const is_root_block = p == indicator_output;
+        auto p = line_start;
+        if (p + 3 <= indicator_output && res.buffer[p] == '-' && res.buffer[p + 1] == '-' && res.buffer[p + 2] == '-' && (p + 3 == indicator_output || is_blank(res.buffer[p + 3]))) {
+          p += 3;
+          while (p < indicator_output && is_blank(res.buffer[p])) {
+            ++p;
+          }
+        }
+        while (p < indicator_output) {
+          auto const ch = res.buffer[p];
+          if (ch != '!' && ch != '&') {
+            return false;
+          }
+          if (ch == '!' && p + 1 < indicator_output && res.buffer[p + 1] == '<') {
+            p += 2;
+            while (p < indicator_output && res.buffer[p] != '>') {
+              ++p;
+            }
+            if (p >= indicator_output) {
+              return false;
+            }
+            ++p;
+          } else {
+            while (p < indicator_output && !is_blank(res.buffer[p])) {
+              ++p;
+            }
+          }
+          if (p >= indicator_output || !is_blank(res.buffer[p])) {
+            return false;
+          }
+          while (p < indicator_output && is_blank(res.buffer[p])) {
+            ++p;
+          }
+        }
+        return p == indicator_output;
+      }();
       block_parent_indent = is_root_block ? std::ptrdiff_t{-1} : static_cast<std::ptrdiff_t>(effective_indent);
       plain_scalar_open = false;
     } else {

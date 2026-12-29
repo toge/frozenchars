@@ -1562,3 +1562,26 @@ TEST_CASE("minify_yaml - 回帰: 文書開始マーカー直後のルートブ�
   REQUIRE(minify_yaml("--- |\n# body\n---\n# comment\nk: v # c\n").sv() == "--- |\n# body\n---\nk: v\n");
   REQUIRE(minify_yaml("|\n# body\n...\n# comment\n").sv() == "|\n# body\n...\n");
 }
+
+TEST_CASE("minify_yaml - 回帰: インデントされたブロックスカラー指示子", "[minifier][regression]") {
+  using frozenchars::minify_yaml;
+  // インデントされた `|` はルート（親 -1）にしない
+  static_assert(minify_yaml("key:\n  |\n    # body\nnext: 1 # comment\n").sv() == "key:\n  |\n    # body\nnext: 1\n");
+  static_assert(minify_yaml("-\n  |\n    # body\nnext: 1 # comment\n").sv() == "-\n  |\n    # body\nnext: 1\n");
+  // 文書マーカーは列 0 のみ。インデントされた `--- |` はブロックスカラーとして扱わない
+  static_assert(minify_yaml("  --- |\n# comment\nk: v # c\n").sv() == "  --- |\nk: v\n");
+  static_assert(minify_yaml("  --- |\n    # body\nnext: 1 # comment\n").sv() == "  --- |\nnext: 1\n");
+  REQUIRE(minify_yaml("key:\n  |\n    # body\nnext: 1 # comment\n").sv() == "key:\n  |\n    # body\nnext: 1\n");
+  REQUIRE(minify_yaml("  --- |\n# comment\nk: v # c\n").sv() == "  --- |\nk: v\n");
+}
+
+TEST_CASE("minify_yaml - 回帰: ルートブロックスカラーのノードプロパティ", "[minifier][regression]") {
+  using frozenchars::minify_yaml;
+  static_assert(minify_yaml("!!str |\n# not a comment\n").sv() == "!!str |\n# not a comment\n");
+  static_assert(minify_yaml("&a |\n# not a comment\n").sv() == "&a |\n# not a comment\n");
+  static_assert(minify_yaml("--- !!str |\n# not a comment\n").sv() == "--- !!str |\n# not a comment\n");
+  static_assert(minify_yaml("--- &a |\n# not a comment\n").sv() == "--- &a |\n# not a comment\n");
+  static_assert(minify_yaml("!<tag:yaml.org,2002:str> |\n# not a comment\n---\nk: v # c\n").sv() == "!<tag:yaml.org,2002:str> |\n# not a comment\n---\nk: v\n");
+  REQUIRE(minify_yaml("!!str |\n# not a comment\n").sv() == "!!str |\n# not a comment\n");
+  REQUIRE(minify_yaml("--- !!str |\n# not a comment\n").sv() == "--- !!str |\n# not a comment\n");
+}
