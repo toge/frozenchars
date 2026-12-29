@@ -32,18 +32,12 @@ concept Numeric = Integral<T> || FloatingPoint<T>;
 /**
  * @brief parse_number 系関数が受け入れる変換先の型
  *
- * @tparam T 変換先の数値型（int / long / long long / 各 unsigned / float / double）
+ * @tparam T 変換先の数値型（int / long / long long / 各 unsigned / float / double / long double）
  */
 template <typename T>
-concept ParseNumberTarget =
-  std::same_as<std::remove_cv_t<T>, int>
-  || std::same_as<std::remove_cv_t<T>, long>
-  || std::same_as<std::remove_cv_t<T>, long long>
-  || std::same_as<std::remove_cv_t<T>, unsigned int>
-  || std::same_as<std::remove_cv_t<T>, unsigned long>
-  || std::same_as<std::remove_cv_t<T>, unsigned long long>
-  || std::same_as<std::remove_cv_t<T>, float>
-  || std::same_as<std::remove_cv_t<T>, double>;
+concept ParseNumberTarget = std::same_as<std::remove_cv_t<T>, int> || std::same_as<std::remove_cv_t<T>, long> || std::same_as<std::remove_cv_t<T>, long long> ||
+                            std::same_as<std::remove_cv_t<T>, unsigned int> || std::same_as<std::remove_cv_t<T>, unsigned long> || std::same_as<std::remove_cv_t<T>, unsigned long long> ||
+                            std::same_as<std::remove_cv_t<T>, float> || std::same_as<std::remove_cv_t<T>, double> || std::same_as<std::remove_cv_t<T>, long double>;
 
 namespace detail {
 
