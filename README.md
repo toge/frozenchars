@@ -1049,7 +1049,7 @@ HTML / XML / JSON / YAML / SQL / Cypher の各ソースをコンパイル時に�
 - `minify_json(str)` : JSON の文字列リテラル外から空白と `//` / `/* */` コメントを削除します
 - `minify_yaml(str)` : YAML の値内・文字列リテラル内 `#` を残しつつ、行コメントとそれ以降の空白を削除します
 - `minify_sql(str, options = ...)` : SQL の `--` / `/* */` コメントと冗長な空白を削除します
-  - `minify_sql_opt::shorten_types` : `INTEGER` → `INT`、`BOOLEAN` → `BOOL` など型キーワードを短縮します（デフォルト ON）
+  - `minify_sql_opt::shorten_types` : `INTEGER` → `INT`、`BOOLEAN` → `BOOL` など型キーワードを短縮します（列名を壊さないようデフォルト OFF。指定した場合のみ有効）
   - `minify_sql_opt::remove_as` : `SELECT a AS b` の `AS` を省略します
   - `minify_sql_opt::simplify_join` : `INNER JOIN` を `JOIN` に簡略化します
   - 文字列リテラル（`'...'` / `"..."`）・バッククォート識別子・ブラケット識別子（`[ ... ]`）は内容を保持します
@@ -1111,7 +1111,7 @@ auto constexpr yaml = minify_yaml(
   "\n"_fs);
 static_assert(yaml.sv() == "key: value\nlist:\n  - one\n  - \"two # keep\"\n");
 
-// SQL: デフォルト（shorten_types）で型も短縮
+// SQL: shorten_types を指定した場合のみ型も短縮（デフォルト OFF）
 auto constexpr sql = minify_sql(
   "SELECT  a,  b  -- comment\n"
   "FROM  tbl\n"
@@ -1120,7 +1120,8 @@ static_assert(sql.sv() == "SELECT a,b FROM tbl WHERE c='x  y' AND d=1;");
 
 auto constexpr sql_type = minify_sql(
   "SELECT  INTEGER,  BOOLEAN  FROM  tbl\n"
-  "WHERE  col :: text = 'x'"_fs);
+  "WHERE  col :: text = 'x'"_fs,
+  minify_sql_opt::shorten_types);
 static_assert(sql_type.sv() == "SELECT INT,BOOL FROM tbl WHERE col::text='x'");
 
 // SQL: AS 省略 + INNER JOIN 簡略化

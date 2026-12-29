@@ -761,17 +761,16 @@ TEST_CASE("minify_sql - 基本", "[minifier]")
 
 TEST_CASE("minify_sql - 型短縮", "[minifier]")
 {
-  auto constexpr sql_type = minify_sql(
-    "SELECT  INTEGER,  BOOLEAN  FROM  tbl\n"
-    "WHERE  col :: text = 'x'"_fs);
+  auto constexpr sql_type = minify_sql("SELECT  INTEGER,  BOOLEAN  FROM  tbl\n"
+                                       "WHERE  col :: text = 'x'"_fs,
+                                       minify_sql_opt::shorten_types);
   static_assert(sql_type.sv() == "SELECT INT,BOOL FROM tbl WHERE col::text='x'");
   REQUIRE(sql_type.sv() == "SELECT INT,BOOL FROM tbl WHERE col::text='x'");
 }
 
 TEST_CASE("minify_sql - DECIMAL 短縮", "[minifier]")
 {
-  auto constexpr sql_dec = minify_sql(
-    "SELECT  DECIMAL(10,2)  FROM  tbl"_fs);
+  auto constexpr sql_dec = minify_sql("SELECT  DECIMAL(10,2)  FROM  tbl"_fs, minify_sql_opt::shorten_types);
   static_assert(sql_dec.sv() == "SELECT DEC(10,2) FROM tbl");
   REQUIRE(sql_dec.sv() == "SELECT DEC(10,2) FROM tbl");
 }
@@ -786,8 +785,7 @@ TEST_CASE("minify_sql - none オプション", "[minifier]")
 
 TEST_CASE("minify_sql - CHARACTER VARYING 短縮", "[minifier]")
 {
-  auto constexpr sql_charvar = minify_sql(
-    "SELECT  CHARACTER  VARYING(100)  FROM  tbl"_fs);
+  auto constexpr sql_charvar = minify_sql("SELECT  CHARACTER  VARYING(100)  FROM  tbl"_fs, minify_sql_opt::shorten_types);
   static_assert(sql_charvar.sv() == "SELECT VARCHAR(100) FROM tbl");
   REQUIRE(sql_charvar.sv() == "SELECT VARCHAR(100) FROM tbl");
 }
@@ -1470,4 +1468,73 @@ TEST_CASE("minify_yaml - '#' とブロックスカラー", "[minifier]") {
     return true;
   }());
   REQUIRE(minify_yaml("k: v # c").sv() == "k: v");
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Issue #178 回帰テスト
+// ═════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("minify_js - 回帰: 後置 ++/-- 後の除算と制御構文直後の正規表現", "[minifier][regression]") {
+  static_assert(minify_js("a++ / b; const s = \"x/y\";").sv() == "a++/b;const s=\"x/y\"");
+  static_assert(minify_js("a-- / b; const s = \"x/y\";").sv() == "a--/b;const s=\"x/y\"");
+  static_assert(minify_js("if (x) /a b/.test(s)").sv() == "if(x)/a b/.test(s)");
+  REQUIRE(minify_js("a++ / b; const s = \"x/y\";").sv() == "a++/b;const s=\"x/y\"");
+  REQUIRE(minify_js("if (x) /a b/.test(s)").sv() == "if(x)/a b/.test(s)");
+}
+
+TEST_CASE("minify_js - 回帰: テンプレート補間内の文字列と波括弧", "[minifier][regression]") {
+  static_assert(minify_js("const t = `${ \"{\" } x`; const y = 1;").sv() == "const t=`${ \"{\" } x`;const y=1");
+  static_assert(minify_js("const t = `${'}' + \"{\"}`;").sv() == "const t=`${'}' + \"{\"}`");
+  static_assert(minify_js("const t = `a${`b${c}`}`;").sv() == "const t=`a${`b${c}`}`");
+  REQUIRE(minify_js("const t = `${ \"{\" } x`; const y = 1;").sv() == "const t=`${ \"{\" } x`;const y=1");
+}
+
+TEST_CASE("minify_js - 回帰: 数値直後のドットと CR 改行", "[minifier][regression]") {
+  static_assert(minify_js("var s = 1 .toString();").sv() == "var s=1 .toString()");
+  static_assert(minify_js("// c\rfoo()").sv() == "foo()");
+  static_assert(minify_js("return\rx").sv() == "return\nx");
+  REQUIRE(minify_js("var s = 1 .toString();").sv() == "var s=1 .toString()");
+  REQUIRE(minify_js("// c\rfoo()").sv() == "foo()");
+}
+
+TEST_CASE("minify_sql - 回帰: 短縮は既定で無効・列名を壊さない", "[minifier][regression]") {
+  using frozenchars::minify_sql;
+  static_assert(minify_sql("SELECT character FROM novels").sv() == "SELECT character FROM novels");
+  static_assert(minify_sql("SELECT t.boolean FROM t").sv() == "SELECT t.boolean FROM t");
+  static_assert(minify_sql("SELECT character FROM novels", minify_sql_opt::shorten_types).sv() == "SELECT CHAR FROM novels");
+  REQUIRE(minify_sql("SELECT character FROM novels").sv() == "SELECT character FROM novels");
+  REQUIRE(minify_sql("SELECT t.boolean FROM t").sv() == "SELECT t.boolean FROM t");
+}
+
+TEST_CASE("minify_sql - 回帰: 入力末尾の CHARACTER VARYING / INNER JOIN", "[minifier][regression]") {
+  using frozenchars::minify_sql;
+  static_assert(minify_sql("SELECT CHARACTER VARYING", minify_sql_opt::shorten_types).sv() == "SELECT VARCHAR");
+  static_assert(minify_sql("SELECT * FROM t1 INNER JOIN", minify_sql_opt::simplify_join).sv() == "SELECT * FROM t1 JOIN");
+  REQUIRE(minify_sql("SELECT CHARACTER VARYING", minify_sql_opt::shorten_types).sv() == "SELECT VARCHAR");
+}
+
+TEST_CASE("minify_sql - 回帰: remove_as が文レベルの AS を残す", "[minifier][regression]") {
+  using frozenchars::minify_sql;
+  static_assert(minify_sql("CREATE TYPE mood AS ENUM ('happy', 'sad')", minify_sql_opt::remove_as).sv() == "CREATE TYPE mood AS ENUM('happy','sad')");
+  static_assert(minify_sql("CREATE PROCEDURE p() AS BEGIN SELECT 1; END", minify_sql_opt::remove_as).sv() == "CREATE PROCEDURE p() AS BEGIN SELECT 1;END");
+  static_assert(minify_sql("CREATE FUNCTION f() RETURNS int AS RETURN 1", minify_sql_opt::remove_as).sv() == "CREATE FUNCTION f() RETURNS int AS RETURN 1");
+  REQUIRE(minify_sql("CREATE TYPE mood AS ENUM ('happy', 'sad')", minify_sql_opt::remove_as).sv() == "CREATE TYPE mood AS ENUM('happy','sad')");
+}
+
+TEST_CASE("minify_sql - 回帰: ブラケット識別子の ]] と未終端コメント", "[minifier][regression]") {
+  using frozenchars::minify_sql;
+  static_assert(minify_sql("SELECT [a]]--b] FROM t").sv() == "SELECT [a]]--b] FROM t");
+  static_assert(minify_sql("SELECT [a]] b] FROM t").sv() == "SELECT [a]] b] FROM t");
+  static_assert(minify_sql("SELECT 1 /* abc").sv() == "SELECT 1");
+  REQUIRE(minify_sql("SELECT [a]]--b] FROM t").sv() == "SELECT [a]]--b] FROM t");
+  REQUIRE(minify_sql("SELECT 1 /* abc").sv() == "SELECT 1");
+}
+
+TEST_CASE("minify_yaml - 回帰: ルートブロックスカラーとプレーンスカラー末尾の |", "[minifier][regression]") {
+  using frozenchars::minify_yaml;
+  static_assert(minify_yaml("|\n# not a comment\n  body\n").sv() == "|\n# not a comment\n  body\n");
+  static_assert(minify_yaml("foo |\n  # comment\nnext: 1\n").sv() == "foo |\nnext: 1\n");
+  static_assert(minify_yaml("foo |\n  bar # comment\nnext: 1\n").sv() == "foo |\n  bar\nnext: 1\n");
+  REQUIRE(minify_yaml("|\n# not a comment\n  body\n").sv() == "|\n# not a comment\n  body\n");
+  REQUIRE(minify_yaml("foo |\n  # comment\nnext: 1\n").sv() == "foo |\nnext: 1\n");
 }

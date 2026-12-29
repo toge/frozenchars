@@ -655,10 +655,8 @@ struct minify_yaml_adaptor : pipe_adaptor_base {
  * @brief SQL minify をパイプ演算子で適用するアダプタ
  */
 struct minify_sql_adaptor : pipe_adaptor_base {
-  minify_sql_opt options;  ///< ミニファイオプション（デフォルト: shorten_types）
-  constexpr minify_sql_adaptor(
-    minify_sql_opt opts = minify_sql_opt::shorten_types
-  ) noexcept : options(opts) {}
+  minify_sql_opt options; ///< ミニファイオプション（デフォルト: none）
+  constexpr minify_sql_adaptor(minify_sql_opt opts = minify_sql_opt::none) noexcept : options(opts) {}
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_sql(str, options);
