@@ -13932,9 +13932,7 @@ public:
     template <typename OtherOwner, typename OtherRef>
       requires std::convertible_to<OtherOwner*, Owner*>
     constexpr entry_access(entry_access<OtherOwner, OtherRef> const& other) noexcept : owner{other.owner} {}
-    constexpr auto operator()(size_type i) const noexcept -> Ref {
-      return Ref{lookup_::sorted_key_views_[i], owner->values_[static_cast<size_type>(lookup_::sorted_indices_[i])]};
-    }
+    constexpr auto operator()(size_type i) const noexcept -> Ref { return Ref{lookup_::sorted_key_views_[i], owner->values_[static_cast<size_type>(lookup_::sorted_indices_[i])]}; }
   };
 
   using iterator = detail::indexed_iterator<value_type, entry_access<frozen_multimap, reference>>;
