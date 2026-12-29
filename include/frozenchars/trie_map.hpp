@@ -250,15 +250,12 @@ private:
  * @note 未知キー・重複キー・欠落キーはコンパイル時エラー
  */
 template <typename T, FrozenString... Keys, typename... Entries>
-  requires((detail::PairLikeEntry<Entries> && ...) && (std::convertible_to<decltype(detail::pair_like_get<0>(std::declval<Entries>())), std::string_view> && ...) &&
-           (std::convertible_to<decltype(detail::pair_like_get<1>(std::declval<Entries>())), T> && ...))
+  requires((detail::PairLikeEntry<Entries> && ...) && (std::convertible_to<decltype(detail::pair_like_get<0>(std::declval<Entries&>())), std::string_view> && ...) &&
+           (std::convertible_to<decltype(detail::pair_like_get<1>(std::declval<Entries &&>())), T> && ...))
 constexpr auto make_frozen_trie_map(Entries&&... entries) -> frozen_trie_map<T, Keys...> {
   static_assert(sizeof...(Keys) == sizeof...(Entries), "make_frozen_trie_map requires exactly one entry per key");
-  auto const make_entry = [&]<typename Entry>(Entry&& entry) -> frozen_map_entry<T> {
-    return frozen_map_entry<T>{detail::pair_like_get<0>(entry), static_cast<T>(detail::pair_like_get<1>(std::forward<Entry>(entry)))};
-  };
-  auto arr = std::array<frozen_map_entry<T>, sizeof...(Keys)>{make_entry(std::forward<Entries>(entries))...};
-  return frozen_trie_map<T, Keys...>{std::move(arr)};
+  return frozen_trie_map<T, Keys...>{
+      std::array<frozen_map_entry<T>, sizeof...(Keys)>{frozen_map_entry<T>{detail::pair_like_get<0>(entries), static_cast<T>(detail::pair_like_get<1>(std::forward<Entries>(entries)))}...}};
 }
 
 } // namespace frozenchars
