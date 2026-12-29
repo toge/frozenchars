@@ -10,11 +10,17 @@
 
 - `json::crush` / `json::uncrush` / `json::compress` / `json::decompress` / `json::crush_compress`: JSON 圧縮・クラッシュ実装を [yase-json](https://github.com/toge/yase-json) へ移管する方針のため deprecated にした。0.11.0 で削除予定。移管先の対応 API は `yase_json::try_crush` / `try_uncrush` / `try_compress` / `try_decompress`。
 
+### Changed
+
+- `constexpr_log` (`log.hpp`): `WithTimestamp = true` のタイムスタンプを 5 番目のテンプレート引数 `Timestamp`（`FrozenString` NTTP）で明示的に渡す方式に変更した（`__DATE__` / `__TIME__` をヘッダ内の inline / テンプレート本体から参照しないため。例: `constexpr_log<256, 8, true, log_level::trace, build_timestamp()>`）。`WithTimestamp = true` の既存コードは `Timestamp` の指定が必要（ソース非互換）。
+- `build_timestamp()` (`log.hpp`): 内部リンク（`static constexpr`）にし、解析処理を `detail::parse_build_timestamp(date, time)` に分離した。`build_timestamp()` は呼び出し側で `constexpr_log` の `Timestamp` NTTP に渡して使う。
+
 ### Fixed
 
 - `ops` / `pipe`: `compose` が `FrozenString` 以外の結果（`bool` / `std::tuple` / 整数）と整数・`std::array` 入力を扱えるようにし、`std::array` / 整数用 `operator|` を `frozenchars` 名前空間へ移動してユーザー定義アダプタの ADL 解決に対応した。
 - `ops::prefix_lines` / `postfix_lines` / `surround_lines`: 文字列リテラルを受け付けるオーバーロードを追加した。
 - `freeze`: `freeze(FrozenString<N>)` を `constexpr` に変更し、`freeze(bool)` が `"true"` / `"false"` を返すようにした。
+- `constexpr_log::append_line` (`log.hpp`): 容量チェックの符号なし整数オーバーフローを修正し、`msg.size()` が巨大な場合のバッファ範囲外書き込み（UB）を防止した。
 
 ## [0.10.3] - 2026-12-28
 

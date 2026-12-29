@@ -20755,6 +20755,26 @@ enum class log_level : int {
   fatal,
 };
 
+namespace detail {
+
+/**
+ * @brief __DATE__ / __TIME__ 形式の文字列からローカル日時文字列 "YYYY-MM-DDTHH:MM:SS" を生成する。
+ *
+ * @details __DATE__ / __TIME__ マクロを含まないため、複数 TU で安全に共有できる。
+ *
+ * @param date __DATE__ 形式の日付文字列 "Mmm DD YYYY"
+ * @param time __TIME__ 形式の時刻文字列 "HH:MM:SS"
+ * @return FrozenString<21> ローカル日時文字列（length は 19、末尾に '\0' を含む）
+ */
+[[nodiscard]] constexpr auto parse_build_timestamp(std::string_view date, std::string_view time) noexcept -> FrozenString<21> {
+  using namespace std::chrono;
+  auto const date_ymd = parse_ymd_macro(date.data(), date.size());
+  auto const time_hms = parse_hms(time.data(), time.size());
+  return format_iso_datetime_impl<false>(sys_days{date_ymd} + time_hms);
+}
+
+} // namespace detail
+
 /**
  * @brief ビルド時刻をローカル日時文字列 "YYYY-MM-DDTHH:MM:SS" に変換する。
  *
@@ -20762,13 +20782,14 @@ enum class log_level : int {
  * 下層の parse_ymd_macro / parse_hms / format_iso_datetime は全て constexpr のため、
  * consteval 制約なしの完全 constexpr として実装できる（ランタイムでも同じビルド時刻が取得できる）。
  *
+ * @note __DATE__ / __TIME__ マクロを関数本体に含むため、内部リンク（static）にしている。
+ * 複数 TU で共有する inline 関数やテンプレート本体からは呼ばず、呼び出し側で
+ * constexpr_log の Timestamp NTTP に戻り値を明示的に渡すこと。
+ *
  * @return FrozenString<21> ビルド時刻のローカル日時文字列（length は 19、末尾に '\0' を含む）
  */
-[[nodiscard]] constexpr auto build_timestamp() noexcept -> FrozenString<21> {
-  using namespace std::chrono;
-  auto const date = detail::parse_ymd_macro(__DATE__, 11);
-  auto const time = detail::parse_hms(__TIME__, 8);
-  return detail::format_iso_datetime_impl<false>(sys_days{date} + time);
+[[nodiscard]] static constexpr auto build_timestamp() noexcept -> FrozenString<21> {
+  return detail::parse_build_timestamp(__DATE__, __TIME__);
 }
 
 /**
@@ -20785,11 +20806,14 @@ enum class log_level : int {
  *
  * @tparam Capacity ログ本文バッファのサイズ（文字数）
  * @tparam MaxMessages 保持できるメッセージ数
- * @tparam WithTimestamp 各行の先頭にビルド時刻プレフィクス "[YYYY-MM-DDTHH:MM:SS] " を付けるか
+ * @tparam WithTimestamp 各行の先頭にタイムスタンププレフィクス "[Timestamp] " を付けるか
  * @tparam MinLevel このレベル未満のメッセージを破棄する閾値
+ * @tparam Timestamp WithTimestamp が true のときに使うタイムスタンプ文字列（NTTP）。
+ *         build_timestamp() の戻り値など、呼び出し側で明示的に渡す
  */
-template <size_t Capacity, size_t MaxMessages = 32, bool WithTimestamp = false, log_level MinLevel = log_level::trace>
+template <size_t Capacity, size_t MaxMessages = 32, bool WithTimestamp = false, log_level MinLevel = log_level::trace, FrozenString Timestamp = FrozenString<1>{}>
 struct constexpr_log {
+  static_assert(!WithTimestamp || Timestamp.length > 0, "constexpr_log: WithTimestamp requires non-empty Timestamp NTTP (e.g. build_timestamp())");
   /// @brief ログ本文の連続領域（'\n' 区切り）
   std::array<char, Capacity> buffer{};
   /// @brief 各メッセージの先頭オフセット
@@ -20892,23 +20916,17 @@ private:
     if (count == MaxMessages) {
       return false;
     }
-    auto const ts = [] {
-      if constexpr (WithTimestamp) {
-        return build_timestamp();
-      } else {
-        return FrozenString<1>{};
-      }
-    }();
-    // "[" + ts + "] " のプレフィクス長（タイムスタンプなしなら 0）
-    size_t const prefix_len = WithTimestamp ? ts.length + 3 : 0;
-    if (Capacity - length < prefix_len + msg.size() + 1) {
+    // "[" + Timestamp + "] " のプレフィクス長（タイムスタンプなしなら 0）
+    size_t const prefix_len = WithTimestamp ? Timestamp.length + 3 : 0;
+    auto const avail = Capacity - length;
+    if (avail < prefix_len + 1 || msg.size() > avail - prefix_len - 1) {
       return false;
     }
     starts[count] = length;
     if constexpr (WithTimestamp) {
       append_char('[');
-      for (size_t i = 0; i < ts.length; ++i) {
-        append_char(ts.buffer[i]);
+      for (size_t i = 0; i < Timestamp.length; ++i) {
+        append_char(Timestamp.buffer[i]);
       }
       append_char(']');
       append_char(' ');
@@ -20935,8 +20953,8 @@ namespace detail {
   template <typename T>
   inline constexpr bool is_constexpr_log_v = false;
 
-  template <size_t C, size_t M, bool TS, log_level L>
-  inline constexpr bool is_constexpr_log_v<constexpr_log<C, M, TS, L>> = true;
+  template <size_t C, size_t M, bool TS, log_level L, FrozenString T>
+  inline constexpr bool is_constexpr_log_v<constexpr_log<C, M, TS, L, T>> = true;
 
 }  // namespace detail
 
