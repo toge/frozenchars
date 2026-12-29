@@ -270,9 +270,45 @@ TEST_CASE("levenshtein_distance mixed NTTP/runtime overload", "[string_ops]") {
 
 TEST_CASE("levenshtein_distance runtime string_view overload", "[string_ops]") {
   STATIC_CHECK(levenshtein_distance(std::string_view{"kitten"}, std::string_view{"sitting"}) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{""}, std::string_view{""}) == 0);
   STATIC_CHECK(levenshtein_distance(std::string_view{""}, std::string_view{"abc"}) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{""}) == 3);
   STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"abc"}) == 0);
-  STATIC_CHECK(levenshtein_distance("kitten", "sitting") == 3);  // char[] は string_view へ変換
+  STATIC_CHECK(levenshtein_distance("kitten", "sitting") == 3); // char[] は string_view へ変換
+  // 共通接頭辞・接尾辞の切り落としと対称性
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"abcdef"}) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abcdef"}, std::string_view{"def"}) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"/usr/local/bin/foo"}, std::string_view{"/usr/local/bin/bar"}) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"prefix_cat_suffix"}, std::string_view{"prefix_cart_suffix"}) == 1);
+  // スタック上限 (63文字) 付近とヒープフォールバック (64文字以上)
+  constexpr auto a63 = repeat_char<63, 'a'>();
+  constexpr auto b63 = repeat_char<63, 'b'>();
+  constexpr auto a64 = repeat_char<64, 'a'>();
+  constexpr auto b64 = repeat_char<64, 'b'>();
+  constexpr auto a80 = repeat_char<80, 'a'>();
+  constexpr auto b80 = repeat_char<80, 'b'>();
+  STATIC_CHECK(levenshtein_distance(a63.sv(), b63.sv()) == 63);
+  STATIC_CHECK(levenshtein_distance(a64.sv(), b64.sv()) == 64);
+  STATIC_CHECK(levenshtein_distance(a80.sv(), b80.sv()) == 80);
+  STATIC_CHECK(levenshtein_distance(a64.sv(), a80.sv()) == 16);
+}
+
+TEST_CASE("levenshtein_distance runtime string_view cutoff overload", "[string_ops]") {
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"abc"}, 0) == 0);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"abd"}, 0) == 1);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"kitten"}, std::string_view{"sitting"}, 3) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"kitten"}, std::string_view{"sitting"}, 2) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"kitten"}, std::string_view{"sitting"}, 1) == 2);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"abcdef"}, 2) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"abcdef"}, 3) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"/usr/local/bin/foo"}, std::string_view{"/usr/local/bin/bar"}, 3) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"/usr/local/bin/foo"}, std::string_view{"/usr/local/bin/bar"}, 2) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"kitten"}, std::string_view{"sitting"}, std::numeric_limits<std::size_t>::max()) == 3);
+  // ヒープフォールバック (64文字以上) でのカットオフ
+  constexpr auto a70 = repeat_char<70, 'a'>();
+  constexpr auto b70 = repeat_char<70, 'b'>();
+  STATIC_CHECK(levenshtein_distance(a70.sv(), b70.sv(), 5) == 6);
+  STATIC_CHECK(levenshtein_distance(a70.sv(), b70.sv(), 70) == 70);
 }
 
 TEST_CASE("levenshtein_distance mixed falls back to heap for huge NTTP", "[string_ops]") {

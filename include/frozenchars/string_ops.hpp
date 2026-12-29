@@ -9,7 +9,9 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace frozenchars {
@@ -2528,6 +2530,80 @@ template <FrozenString... Strs>
   }
 }
 
+/**
+ * @brief 2 つの文字列の共通接頭辞と共通接尾辞を切り落とす
+ *
+ * @param a 一方の文字列（参照で更新）
+ * @param b もう一方の文字列（参照で更新）
+ */
+constexpr void trim_common_affixes(std::string_view& a, std::string_view& b) noexcept {
+  while (!a.empty() && !b.empty() && a.front() == b.front()) {
+    a.remove_prefix(1);
+    b.remove_prefix(1);
+  }
+  while (!a.empty() && !b.empty() && a.back() == b.back()) {
+    a.remove_suffix(1);
+    b.remove_suffix(1);
+  }
+}
+
+/**
+ * @brief 単一バッファを使った 1 次元 DP で編集距離を計算する
+ *
+ * @param a 外側ループの文字列
+ * @param b 内側ループの文字列（row.size() >= b.size() + 1 を満たすこと）
+ * @param row 作業用行バッファ
+ * @return std::size_t 編集距離
+ */
+[[nodiscard]] constexpr auto levenshtein_distance_1d(std::string_view const a, std::string_view const b, std::span<std::size_t> const row) noexcept -> std::size_t {
+  for (auto j = 0uz; j <= b.size(); ++j) {
+    row[j] = j;
+  }
+  for (auto i = 1uz; i <= a.size(); ++i) {
+    auto prev_diag = row[0];
+    row[0] = i;
+    for (auto j = 1uz; j <= b.size(); ++j) {
+      auto const temp = row[j];
+      auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
+      row[j] = std::min(row[j - 1] + 1, std::min(row[j] + 1, prev_diag + cost));
+      prev_diag = temp;
+    }
+  }
+  return row[b.size()];
+}
+
+/**
+ * @brief 単一バッファを使った 1 次元 DP で上限付き編集距離を計算する（早期打ち切り）
+ *
+ * @param a 外側ループの文字列
+ * @param b 内側ループの文字列（row.size() >= b.size() + 1 を満たすこと）
+ * @param cutoff 許容する最大距離（SIZE_MAX 未満であること）
+ * @param row 作業用行バッファ
+ * @return std::size_t 編集距離。cutoff 超過時は cutoff+1
+ */
+[[nodiscard]] constexpr auto levenshtein_distance_1d_cutoff(std::string_view const a, std::string_view const b, std::size_t const cutoff, std::span<std::size_t> const row) noexcept -> std::size_t {
+  for (auto j = 0uz; j <= b.size(); ++j) {
+    row[j] = j;
+  }
+  for (auto i = 1uz; i <= a.size(); ++i) {
+    auto prev_diag = row[0];
+    row[0] = i;
+    auto row_min = i;
+    for (auto j = 1uz; j <= b.size(); ++j) {
+      auto const temp = row[j];
+      auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
+      row[j] = std::min(row[j - 1] + 1, std::min(row[j] + 1, prev_diag + cost));
+      row_min = std::min(row_min, row[j]);
+      prev_diag = temp;
+    }
+    if (row_min > cutoff) {
+      return cutoff + 1;
+    }
+  }
+  auto const result = row[b.size()];
+  return result > cutoff ? cutoff + 1 : result;
+}
+
 } // namespace detail
 
 /**
@@ -2562,41 +2638,48 @@ template <std::size_t N, std::size_t M>
  * @brief 2 つの文字列の編集距離（レーベンシュタイン距離）を計算する（実行時 string_view 版）
  *
  * コンパイル時引数が必要な consteval 版とは異なり、実行時の std::string_view を直接受け取れる。
- * C++23 の constexpr std::vector により、コンパイル時にも実行時にも動作する。
+ * 共通接頭辞・接尾辞を事前に切り落とし、短い側の文字列が 63 文字以下であればスタック配列で
+ * ヒープ確保を回避し、超える場合のみ C++23 の constexpr std::vector を使用する。
  *
  * @param a 一方の文字列
  * @param b もう一方の文字列
  * @return std::size_t 編集距離
  */
-[[nodiscard]] constexpr auto levenshtein_distance(std::string_view const a, std::string_view const b) -> std::size_t {
-  std::vector<std::size_t> prev(b.size() + 1);
-  std::vector<std::size_t> curr(b.size() + 1);
-  for (auto j = 0uz; j <= b.size(); ++j) {
-    prev[j] = j;
+[[nodiscard]] constexpr auto levenshtein_distance(std::string_view a, std::string_view b) -> std::size_t {
+  if (a == b) {
+    return 0;
   }
-  for (auto i = 1uz; i <= a.size(); ++i) {
-    curr[0] = i;
-    for (auto j = 1uz; j <= b.size(); ++j) {
-      auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
-      curr[j] = std::min(curr[j - 1] + 1, std::min(prev[j] + 1, prev[j - 1] + cost));
-    }
-    std::swap(prev, curr);
+  detail::trim_common_affixes(a, b);
+  if (a.empty()) {
+    return b.size();
   }
-  return prev[b.size()];
+  if (b.empty()) {
+    return a.size();
+  }
+  if (a.size() < b.size()) {
+    std::swap(a, b);
+  }
+  constexpr auto STACK_LIMIT = 64uz;
+  if (b.size() + 1 <= STACK_LIMIT) {
+    auto stack_buf = std::array<std::size_t, STACK_LIMIT>{};
+    return detail::levenshtein_distance_1d(a, b, std::span<std::size_t>{stack_buf.data(), b.size() + 1});
+  }
+  std::vector<std::size_t> heap_buf(b.size() + 1);
+  return detail::levenshtein_distance_1d(a, b, heap_buf);
 }
 
 /**
  * @brief 2 つの文字列の編集距離を上限付きで計算する（実行時 string_view 版・早期打ち切り）
  *
  * cutoff を超えたことが確定した時点で cutoff+1 を返す。
+ * 短い側の文字列が 63 文字以下であればスタック配列を使用し、ヒープ確保を回避する。
  *
  * @param a 一方の文字列
  * @param b もう一方の文字列
  * @param cutoff 許容する最大距離
  * @return std::size_t 編集距離。cutoff 超過時は cutoff+1
  */
-[[nodiscard]] constexpr auto levenshtein_distance(
-    std::string_view const a, std::string_view const b, std::size_t const cutoff) -> std::size_t {
+[[nodiscard]] constexpr auto levenshtein_distance(std::string_view a, std::string_view b, std::size_t const cutoff) -> std::size_t {
   if (cutoff == std::numeric_limits<std::size_t>::max()) {
     return levenshtein_distance(a, b);
   }
@@ -2604,26 +2687,26 @@ template <std::size_t N, std::size_t M>
   if (len_diff > cutoff) {
     return cutoff + 1;
   }
-  std::vector<std::size_t> prev(b.size() + 1);
-  std::vector<std::size_t> curr(b.size() + 1);
-  for (auto j = 0uz; j <= b.size(); ++j) {
-    prev[j] = j;
+  if (a == b) {
+    return 0;
   }
-  for (auto i = 1uz; i <= a.size(); ++i) {
-    curr[0] = i;
-    auto row_min = curr[0];
-    for (auto j = 1uz; j <= b.size(); ++j) {
-      auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
-      curr[j] = std::min(curr[j - 1] + 1, std::min(prev[j] + 1, prev[j - 1] + cost));
-      row_min = std::min(row_min, curr[j]);
-    }
-    if (row_min > cutoff) {
-      return cutoff + 1;
-    }
-    std::swap(prev, curr);
+  detail::trim_common_affixes(a, b);
+  if (a.empty()) {
+    return b.size();
   }
-  auto const result = prev[b.size()];
-  return result > cutoff ? cutoff + 1 : result;
+  if (b.empty()) {
+    return a.size();
+  }
+  if (a.size() < b.size()) {
+    std::swap(a, b);
+  }
+  constexpr auto STACK_LIMIT = 64uz;
+  if (b.size() + 1 <= STACK_LIMIT) {
+    auto stack_buf = std::array<std::size_t, STACK_LIMIT>{};
+    return detail::levenshtein_distance_1d_cutoff(a, b, cutoff, std::span<std::size_t>{stack_buf.data(), b.size() + 1});
+  }
+  std::vector<std::size_t> heap_buf(b.size() + 1);
+  return detail::levenshtein_distance_1d_cutoff(a, b, cutoff, heap_buf);
 }
 
 /**
