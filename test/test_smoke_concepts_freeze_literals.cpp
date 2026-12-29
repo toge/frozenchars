@@ -61,6 +61,9 @@ TEST_CASE("Hex/Bin/Oct/Precision freeze yields expected string", "[freeze][conce
   // 高精度でも double の ULP に丸めを潰されず正確に丸める
   STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x3FEFFFFFFFFFFFFF}), 16}).sv() == "0.9999999999999999");
   STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x3FEFFFFFFFFFFFFF}), 26}).sv() == "0.99999999999999988897769754");
+  // 15 桁以下でも double 演算の +0.5 丸めによる誤切り上げ・二重丸めを起こさない
+  STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x3FA9999999999999}), 1}).sv() == "0.0");
+  STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x3FEFFFFFFFFFFFFB}), 15}).sv() == "0.999999999999999");
   STATIC_CHECK(freeze(42).sv() == "42");
   STATIC_CHECK(freeze(-42).sv() == "-42");
   STATIC_CHECK(freeze(2.5).sv() == "2.50");

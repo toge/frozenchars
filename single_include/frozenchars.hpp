@@ -1583,42 +1583,6 @@ template <typename T>
 
   auto const p = std::min(std::max(0, precision), static_cast<int>(buffer.size()) - 22);
 
-  // 15 桁以下は従来の double 演算で十分に正確かつ高速（0 桁だけは +0.5 の丸めを直接比較する）
-  if (p <= 15) {
-    auto integral = static_cast<long long>(value);
-    auto frac_digits = 0LL;
-    auto scale = 1LL;
-    if (p == 0) {
-      if (value - static_cast<double>(integral) >= 0.5) {
-        ++integral;
-      }
-    } else {
-      for (auto const _ : std::views::iota(0, p)) {
-        (void)_;
-        scale *= 10;
-      }
-      auto const scaled = (value - static_cast<double>(integral)) * static_cast<double>(scale) + 0.5;
-      frac_digits = static_cast<long long>(scaled);
-      if (frac_digits >= scale) {
-        frac_digits -= scale;
-        ++integral;
-      }
-    }
-    auto const [int_data, int_len] = to_dec_chars(integral);
-    for (auto const j : std::views::iota(0uz, int_len)) {
-      buffer[i++] = int_data[j];
-    }
-    if (p > 0) {
-      buffer[i++] = '.';
-      for (auto d = p - 1; d >= 0; --d) {
-        buffer[i + static_cast<size_t>(d)] = static_cast<char>('0' + frac_digits % 10);
-        frac_digits /= 10;
-      }
-      i += static_cast<size_t>(p);
-    }
-    return std::pair{buffer, i};
-  }
-
   // double の正確な値 M * 2^exp2 を求め、value * 10^p = M * 5^p * 2^(exp2 + p) を
   // 固定長の多倍長整数で計算する。2 進の指数部が負なら 2 のべき乗で割って
   // 最近接切り上げ（四捨五入）し、10^p 倍した整数から小数を直接取り出す。
