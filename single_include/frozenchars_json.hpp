@@ -8993,14 +8993,105 @@ constexpr auto js_output_ends_with_word(char const* output, size_t offset, std::
   return !js_needs_space(before, 'a');
 }
 
+// 先頭の '{' の判定は hot な minify_js ループへ展開するとコード生成が悪化するため別関数にする
+#if defined(_MSC_VER)
+#define FROZENCHARS_DETAIL_JS_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define FROZENCHARS_DETAIL_JS_NOINLINE __attribute__((noinline))
+#else
+#define FROZENCHARS_DETAIL_JS_NOINLINE
+#endif
+
+/// @brief 先頭の '{' がオブジェクトリテラルに見えるか（先頭のキー直後が ':' か）を入力から判定する
+///
+/// @param input 入力
+/// @param len 入力長
+/// @param open '{' の位置
+FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_leading_brace_is_object(char const* input, size_t len, size_t open) noexcept -> bool {
+  auto j = open + 1;
+  while (j < len && is_any_whitespace(input[j]))
+    ++j;
+  if (j >= len)
+    return false;
+  if (input[j] == '"' || input[j] == '\'') {
+    auto const q = input[j++];
+    while (j < len && input[j] != q) {
+      if (input[j] == '\\' && j + 1 < len)
+        ++j;
+      ++j;
+    }
+    if (j < len)
+      ++j;
+  } else if (input[j] == '[' || input[j] == '.') {
+    return true;
+  } else {
+    auto const is_word = [](char ch) noexcept { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$'; };
+    if (!is_word(input[j]))
+      return false;
+    while (j < len && is_word(input[j]))
+      ++j;
+  }
+  while (j < len && is_any_whitespace(input[j]))
+    ++j;
+  return j < len && input[j] == ':';
+}
+
+#undef FROZENCHARS_DETAIL_JS_NOINLINE
+
+/// @brief '{' がオブジェクトリテラルの開始か（ブロックの開始ではないか）を直前の出力から判定する
+///
+/// @param output 出力バッファ
+/// @param offset 出力長
+/// @param at_expr_start テンプレート補間式の先頭（式がまだ始まっていない）か
+constexpr auto js_brace_is_object(char const* output, size_t offset, bool at_expr_start) noexcept -> bool {
+  if (at_expr_start) {
+    return true;
+  }
+  auto j = offset;
+  while (j > 0 && (output[j - 1] == ' ' || output[j - 1] == '\t' || output[j - 1] == '\n' || output[j - 1] == '\r'))
+    --j;
+  // 式の先頭にある '{' はオブジェクトリテラルとして扱う（Issue #261）
+  if (j == 0) {
+    return true;
+  }
+  // アロー関数の本体はブロック
+  if (j >= 2 && output[j - 2] == '=' && output[j - 1] == '>') {
+    return false;
+  }
+  auto const is_word = [](char ch) noexcept { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$'; };
+  if (!is_word(output[j - 1])) {
+    auto const prev = output[j - 1];
+    // 閉じ括弧・閉じ波括弧・文字列・';' の後はブロック（制御構文や関数本体）
+    if (prev == ')' || prev == ']' || prev == '}' || prev == '"' || prev == '\'' || prev == '`' || prev == ';' || prev == '{') {
+      return false;
+    }
+    return true;
+  }
+  auto start = j;
+  while (start > 0 && is_word(output[start - 1]))
+    --start;
+  auto const word = std::string_view{output + start, j - start};
+  constexpr std::string_view keywords[] = {"return", "yield", "await", "typeof", "case", "in", "of", "new", "delete", "void", "throw"};
+  for (auto const kw : keywords) {
+    if (word == kw)
+      return true;
+  }
+  // else/do/try/finally/class/function や識別子の後はブロック
+  return false;
+}
+
 /// @brief '/' が正規表現リテラルの開始か（除算ではないか）を直前の出力から判定する
 ///
 /// @param output 出力バッファ
 /// @param offset 出力長
 /// @param after_control 直前が if/while/for/with の条件式 `)` 直後か
-constexpr auto js_regex_can_start(char const* output, size_t offset, bool after_control) noexcept -> bool {
+/// @param after_object_brace 直前がオブジェクトリテラルの閉じ `}` か
+constexpr auto js_regex_can_start(char const* output, size_t offset, bool after_control, bool after_object_brace) noexcept -> bool {
   if (after_control) {
     return true;
+  }
+  if (after_object_brace) {
+    return false;
   }
   // 後置 `++` / `--` の直後は除算（`a++ / b`）
   if (offset >= 2 && output[offset - 1] == output[offset - 2] && (output[offset - 1] == '+' || output[offset - 1] == '-')) {
@@ -9064,10 +9155,13 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
     size_t brace_depth = 0;                ///< 0 はテンプレート本文、>0 は補間式 ${...} 内
     char expr_quote = '\0';                ///< 補間式内の文字列クォート
     bool escaped = false;                  ///< 補間式内の文字列エスケープ状態
+    bool after_control = false;            ///< 補間式内で制御構文の直後か
+    bool after_object_brace = false;       ///< 補間式内で最後のトークンがオブジェクトの閉じ '}' か
+    bool expr_started = false;             ///< 補間式で有意なトークンを出力したか
     size_t last_sig_offset = 0;            ///< 補間式内で最後に有意な文字を出力した位置
+    std::uint64_t brace_object_mask = 0;   ///< 補間式内の '{' 深度ごとのオブジェクトリテラル判定
     std::array<bool, 64> control_parens{}; ///< 補間式内で制御構文の条件部か
     size_t paren_depth = 0;                ///< 補間式内の括弧深度
-    bool after_control = false;            ///< 補間式内で制御構文の直後か
   };
   auto template_stack = std::array<template_frame, 16>{};
   auto template_depth = 0uz;
@@ -9078,6 +9172,9 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
   auto control_parens = std::array<bool, 64>{};
   auto paren_depth = 0uz;
   auto after_control = false;
+  auto brace_object_mask = std::uint64_t{0};
+  auto brace_depth = 0uz;
+  auto after_object_brace = false;
   auto const put = [&](char ch) noexcept { if (offset < output_capacity) output[offset++] = ch; };
 
   for (auto i = 0uz; i < len;) {
@@ -9104,6 +9201,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
               auto& parent = template_stack[template_depth - 1];
               parent.last_sig_offset = offset;
               parent.after_control = false;
+              parent.after_object_brace = false;
             }
             ++i;
             continue;
@@ -9117,6 +9215,8 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
             frame.control_parens.fill(false);
             frame.paren_depth = 0;
             frame.after_control = false;
+            frame.after_object_brace = false;
+            frame.expr_started = false;
             i += 2;
             continue;
           }
@@ -9127,6 +9227,8 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
         if (frame.expr_quote != '\0') {
           put(c);
           frame.last_sig_offset = offset;
+          frame.after_object_brace = false;
+          frame.expr_started = true;
           if (frame.escaped) {
             frame.escaped = false;
           } else if (c == '\\') {
@@ -9141,6 +9243,8 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
         if (c == '\'' || c == '"') {
           frame.expr_quote = c;
           frame.after_control = false;
+          frame.after_object_brace = false;
+          frame.expr_started = true;
           put(c);
           frame.last_sig_offset = offset;
           ++i;
@@ -9157,6 +9261,8 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           put(c);
           frame.last_sig_offset = offset;
           frame.after_control = false;
+          frame.after_object_brace = false;
+          frame.expr_started = true;
           template_stack[template_depth] = {};
           ++template_depth;
           ++i;
@@ -9181,7 +9287,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           }
           continue;
         }
-        if (c == '/' && js_regex_can_start(output, frame.last_sig_offset, frame.after_control)) {
+        if (c == '/' && js_regex_can_start(output, frame.last_sig_offset, frame.after_control, frame.after_object_brace)) {
           put('/');
           ++i;
           bool in_class = false;
@@ -9208,6 +9314,8 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           }
           frame.last_sig_offset = offset;
           frame.after_control = false;
+          frame.after_object_brace = false;
+          frame.expr_started = true;
           continue;
         }
         if (is_any_whitespace(c)) {
@@ -9226,14 +9334,31 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           --frame.paren_depth;
           closes_control = frame.paren_depth < frame.control_parens.size() && frame.control_parens[frame.paren_depth];
         }
+        if (c == '{' && frame.brace_depth < 64) {
+          auto const bit = std::uint64_t{1} << frame.brace_depth;
+          if (js_brace_is_object(output, frame.last_sig_offset, !frame.expr_started)) {
+            frame.brace_object_mask |= bit;
+          } else {
+            frame.brace_object_mask &= ~bit;
+          }
+        }
         frame.after_control = closes_control;
         put(c);
         frame.last_sig_offset = offset;
+        frame.after_object_brace = false;
         if (c == '{') {
           ++frame.brace_depth;
         } else if (c == '}') {
-          --frame.brace_depth;
+          if (frame.brace_depth > 1) {
+            --frame.brace_depth;
+            if (frame.brace_depth < 64) {
+              frame.after_object_brace = ((frame.brace_object_mask >> frame.brace_depth) & 1) != 0;
+            }
+          } else {
+            --frame.brace_depth;
+          }
         }
+        frame.expr_started = true;
         ++i;
         continue;
       }
@@ -9286,6 +9411,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
       pending_space = false;
       pending_newline = false;
       after_control = false;
+      after_object_brace = false;
       ++i;
       continue;
     }
@@ -9304,7 +9430,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
 
     // 正規表現リテラル: 式の先頭に現れる '/' はコメントではなくリテラル。
     // 文字列と同様に閉じ '/' までをエスケープと文字クラスを考慮してそのまま出力する。
-    if (c == '/' && js_regex_can_start(output, offset, after_control)) {
+    if (c == '/' && js_regex_can_start(output, offset, after_control, after_object_brace)) {
       put('/');
       ++i;
       bool in_class = false;
@@ -9328,6 +9454,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           break;
       }
       after_control = false;
+      after_object_brace = false;
       continue;
     }
 
@@ -9343,6 +9470,24 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
       closes_control = paren_depth < control_parens.size() && control_parens[paren_depth];
     }
     after_control = closes_control;
+    after_object_brace = false;
+    if (c == '{') {
+      if (brace_depth < 64) {
+        auto const bit = std::uint64_t{1} << brace_depth;
+        auto const is_object = offset == 0 ? js_leading_brace_is_object(input, len, i) : js_brace_is_object(output, offset, false);
+        if (is_object) {
+          brace_object_mask |= bit;
+        } else {
+          brace_object_mask &= ~bit;
+        }
+      }
+      ++brace_depth;
+    } else if (c == '}' && brace_depth > 0) {
+      --brace_depth;
+      if (brace_depth < 64) {
+        after_object_brace = ((brace_object_mask >> brace_depth) & 1) != 0;
+      }
+    }
 
     if (c == '"' || c == '\'') {
       quote = c;

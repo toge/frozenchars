@@ -1940,6 +1940,21 @@ TEST_CASE("minify_js - 回帰: テンプレート補間内の文字列・正規�
   REQUIRE(minify_js("`/* keep me */ x${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`; const y = 1;").sv() ==
           "`/* keep me */ x${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`${`x`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`}`; const y = 1;");
 }
+TEST_CASE("minify_js - 回帰: オブジェクトリテラル直後の除算を正規表現と誤判定しない", "[minifier][regression]") {
+  static_assert(minify_js("const t=`${ {a:1} / 2 }`; if(x){ x/y; } const s=`a /* keep */  b`; const z = 1;").sv() == "const t=`${ {a:1} / 2 }`;if(x){x/y}const s=`a /* keep */  b`;const z=1");
+  static_assert(minify_js("const t = `${ {a:1} / 2 } x`; const y = 1;").sv() == "const t=`${ {a:1} / 2 } x`;const y=1");
+  static_assert(minify_js("const x={a:1}/2; const y = 1;").sv() == "const x={a:1}/2;const y=1");
+  static_assert(minify_js("{a:1} / 2").sv() == "{a:1}/2");
+  static_assert(minify_js("{a:1} / 2; const y = 1;").sv() == "{a:1}/2;const y=1");
+  // ブロック終端・制御構文直後の正規表現は従来どおり認識する
+  static_assert(minify_js("if(x){ x/y; } /a b/.test(s); const y=1;").sv() == "if(x){x/y}/a b/.test(s);const y=1");
+  static_assert(minify_js("{ foo(); } /a  b/.test(s); const y=1;").sv() == "{foo()}/a  b/.test(s);const y=1");
+  static_assert(minify_js("const t = `${ (() => { return {a:1} / 2; })() } x`; const y = 1;").sv() == "const t=`${ (() => { return {a:1} / 2; })() } x`;const y=1");
+  REQUIRE(minify_js("const t=`${ {a:1} / 2 }`; if(x){ x/y; } const s=`a /* keep */  b`; const z = 1;").sv() == "const t=`${ {a:1} / 2 }`;if(x){x/y}const s=`a /* keep */  b`;const z=1");
+  REQUIRE(minify_js("const x={a:1}/2; const y = 1;").sv() == "const x={a:1}/2;const y=1");
+  REQUIRE(minify_js("{a:1} / 2").sv() == "{a:1}/2");
+  REQUIRE(minify_js("if(x){ x/y; } /a b/.test(s); const y=1;").sv() == "if(x){x/y}/a b/.test(s);const y=1");
+}
 TEST_CASE("minify_js - 回帰: 数値直後のドットと CR 改行", "[minifier][regression]") {
   static_assert(minify_js("var s = 1 .toString();").sv() == "var s=1 .toString()");
   static_assert(minify_js("// c\rfoo()").sv() == "foo()");
