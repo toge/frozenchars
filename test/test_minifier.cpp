@@ -1947,13 +1947,45 @@ TEST_CASE("minify_js - 回帰: オブジェクトリテラル直後の除算を�
   static_assert(minify_js("{a:1} / 2").sv() == "{a:1}/2");
   static_assert(minify_js("{a:1} / 2; const y = 1;").sv() == "{a:1}/2;const y=1");
   // ブロック終端・制御構文直後の正規表現は従来どおり認識する
-  static_assert(minify_js("if(x){ x/y; } /a b/.test(s); const y=1;").sv() == "if(x){x/y}/a b/.test(s);const y=1");
+  static_assert(minify_js("if(x){ x/y; } /a  b/.test(s); const y=1;").sv() == "if(x){x/y}/a  b/.test(s);const y=1");
   static_assert(minify_js("{ foo(); } /a  b/.test(s); const y=1;").sv() == "{foo()}/a  b/.test(s);const y=1");
   static_assert(minify_js("const t = `${ (() => { return {a:1} / 2; })() } x`; const y = 1;").sv() == "const t=`${ (() => { return {a:1} / 2; })() } x`;const y=1");
+  // case/default/ラベルの ':' 直後のブロックと、その終端の正規表現
+  static_assert(minify_js("switch (x) { case 1: { foo(); } /a  b/.test(s); break; }").sv() == "switch(x){case 1:{foo()}/a  b/.test(s);break}");
+  static_assert(minify_js("switch (x) { default: { foo(); } /a  b/.test(s); break; }").sv() == "switch(x){default:{foo()}/a  b/.test(s);break}");
+  static_assert(minify_js("lbl: { foo(); } /a  b/.test(s); const y=1;").sv() == "lbl:{foo()}/a  b/.test(s);const y=1");
+  // 後置 ++/-- の後の改行、return/yield の改行制限により '{' はブロック
+  static_assert(minify_js("a++\n{ foo(); } /a  b/.test(s);").sv() == "a++\n{foo()}/a  b/.test(s)");
+  static_assert(minify_js("a--\n{ foo(); } /a  b/.test(s);").sv() == "a--\n{foo()}/a  b/.test(s)");
+  static_assert(minify_js("function f() { return\n{ foo(); } /a  b/.test(s); }").sv() == "function f(){return\n{foo()}/a  b/.test(s)}");
+  static_assert(minify_js("function* g() { yield\n{ foo(); } /a  b/.test(s); }").sv() == "function*g(){yield\n{foo()}/a  b/.test(s)}");
+  // 先頭ブロックの配列リテラル・分割代入・数値で始まる文
+  static_assert(minify_js("{ [1, 2].forEach(f); } /a  b/.test(s);").sv() == "{[1,2].forEach(f)}/a  b/.test(s)");
+  static_assert(minify_js("{ [a, b] = arr; } /a  b/.test(s);").sv() == "{[a,b]=arr}/a  b/.test(s)");
+  static_assert(minify_js("{ .5; } /a  b/.test(s);").sv() == "{.5}/a  b/.test(s)");
+  // 先頭オブジェクトの計算プロパティキーとスプレッドは従来どおり除算
+  static_assert(minify_js("{ [k]: 1 } / 2").sv() == "{[k]:1}/2");
+  static_assert(minify_js("{...x} / 2").sv() == "{...x}/2");
+  // オブジェクト内のプロパティ値のオブジェクト直後は除算
+  static_assert(minify_js("const x = {a:{b:1}/2}; const y=1;").sv() == "const x={a:{b:1}/2};const y=1");
+  // テンプレート補間内でも case/default/ラベル終端のブロック直後は正規表現
+  static_assert(minify_js(R"(const t = `${ (() => { switch (x) { case 1: { foo(); } /`/.test(s); break; } })() } x`; const s = `a /* keep */  b`; const z = 1;)").sv() ==
+                R"(const t=`${ (() => { switch (x) { case 1: { foo(); } /`/.test(s); break; } })() } x`;const s=`a /* keep */  b`;const z=1)");
+  static_assert(minify_js(R"(const t = `${ (() => { switch (x) { default: { foo(); } /`/.test(s); break; } })() } x`; const s = `a /* keep */  b`; const z = 1;)").sv() ==
+                R"(const t=`${ (() => { switch (x) { default: { foo(); } /`/.test(s); break; } })() } x`;const s=`a /* keep */  b`;const z=1)");
+  static_assert(minify_js(R"(const t = `${ (() => { lbl: { foo(); } /`/.test(s); })() } x`; const s = `a /* keep */  b`; const z = 1;)").sv() ==
+                R"(const t=`${ (() => { lbl: { foo(); } /`/.test(s); })() } x`;const s=`a /* keep */  b`;const z=1)");
+  static_assert(minify_js(R"(const t = `${ a++
+{ foo(); } /a  b/.test(s); } x`; const y = 1;)")
+                    .sv() == R"(const t=`${ a++
+{ foo(); } /a  b/.test(s); } x`;const y=1)");
   REQUIRE(minify_js("const t=`${ {a:1} / 2 }`; if(x){ x/y; } const s=`a /* keep */  b`; const z = 1;").sv() == "const t=`${ {a:1} / 2 }`;if(x){x/y}const s=`a /* keep */  b`;const z=1");
   REQUIRE(minify_js("const x={a:1}/2; const y = 1;").sv() == "const x={a:1}/2;const y=1");
   REQUIRE(minify_js("{a:1} / 2").sv() == "{a:1}/2");
-  REQUIRE(minify_js("if(x){ x/y; } /a b/.test(s); const y=1;").sv() == "if(x){x/y}/a b/.test(s);const y=1");
+  REQUIRE(minify_js("if(x){ x/y; } /a  b/.test(s); const y=1;").sv() == "if(x){x/y}/a  b/.test(s);const y=1");
+  REQUIRE(minify_js("switch (x) { case 1: { foo(); } /a  b/.test(s); break; }").sv() == "switch(x){case 1:{foo()}/a  b/.test(s);break}");
+  REQUIRE(minify_js("a++\n{ foo(); } /a  b/.test(s);").sv() == "a++\n{foo()}/a  b/.test(s)");
+  REQUIRE(minify_js("{ [1, 2].forEach(f); } /a  b/.test(s);").sv() == "{[1,2].forEach(f)}/a  b/.test(s)");
 }
 TEST_CASE("minify_js - 回帰: 数値直後のドットと CR 改行", "[minifier][regression]") {
   static_assert(minify_js("var s = 1 .toString();").sv() == "var s=1 .toString()");

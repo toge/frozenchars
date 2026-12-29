@@ -878,7 +878,41 @@ FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_leading_brace_is_object(char co
     }
     if (j < len)
       ++j;
-  } else if (input[j] == '[' || input[j] == '.') {
+  } else if (input[j] == '[') {
+    // 計算プロパティキー `[expr]:` のみオブジェクト。先頭ブロックの `[` はブロック
+    auto depth = 0;
+    auto q = '\0';
+    while (j < len) {
+      auto const ch = input[j];
+      if (q != '\0') {
+        if (ch == '\\' && j + 1 < len) {
+          j += 2;
+          continue;
+        }
+        if (ch == q)
+          q = '\0';
+        ++j;
+        continue;
+      }
+      if (ch == '"' || ch == '\'' || ch == '`') {
+        q = ch;
+      } else if (ch == '[') {
+        ++depth;
+      } else if (ch == ']') {
+        --depth;
+        if (depth == 0) {
+          ++j;
+          break;
+        }
+      }
+      ++j;
+    }
+    if (depth != 0)
+      return false;
+  } else if (input[j] == '.') {
+    // スプレッド `...` のみオブジェクト。`.5` はブロック内の数値リテラル
+    if (!(j + 2 < len && input[j + 1] == '.' && input[j + 2] == '.'))
+      return false;
     return true;
   } else {
     auto const is_word = [](char ch) noexcept { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$'; };
@@ -892,49 +926,66 @@ FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_leading_brace_is_object(char co
   return j < len && input[j] == ':';
 }
 
-#undef FROZENCHARS_DETAIL_JS_NOINLINE
-
-/// @brief '{' がオブジェクトリテラルの開始か（ブロックの開始ではないか）を直前の出力から判定する
+/// @brief '{' がオブジェクトリテラルかブロックかを直前の出力から判定する
 ///
+/// 戻り値は 1 がオブジェクト、0 がブロック、2 が ':' 直後で囲む波括弧の種別待ち。
 /// @param output 出力バッファ
 /// @param offset 出力長
 /// @param at_expr_start テンプレート補間式の先頭（式がまだ始まっていない）か
-constexpr auto js_brace_is_object(char const* output, size_t offset, bool at_expr_start) noexcept -> bool {
+FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_brace_kind(char const* output, size_t offset, bool at_expr_start) noexcept -> int {
   if (at_expr_start) {
-    return true;
+    return 1;
   }
   auto j = offset;
-  while (j > 0 && (output[j - 1] == ' ' || output[j - 1] == '\t' || output[j - 1] == '\n' || output[j - 1] == '\r'))
+  auto had_newline = false;
+  while (j > 0 && (output[j - 1] == ' ' || output[j - 1] == '\t' || output[j - 1] == '\n' || output[j - 1] == '\r')) {
+    if (output[j - 1] == '\n' || output[j - 1] == '\r')
+      had_newline = true;
     --j;
+  }
   // 式の先頭にある '{' はオブジェクトリテラルとして扱う（Issue #261）
   if (j == 0) {
-    return true;
+    return 1;
   }
   // アロー関数の本体はブロック
   if (j >= 2 && output[j - 2] == '=' && output[j - 1] == '>') {
-    return false;
+    return 0;
   }
   auto const is_word = [](char ch) noexcept { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$'; };
   if (!is_word(output[j - 1])) {
     auto const prev = output[j - 1];
+    // 後置 ++/-- の後の改行は ASI で式が終わるためブロック
+    if (had_newline && j >= 2 && output[j - 2] == prev && (prev == '+' || prev == '-')) {
+      return 0;
+    }
+    // ':' の後は呼び出し側で囲む波括弧の種別（オブジェクト内ならオブジェクト、他はブロック）から判定する
+    if (prev == ':') {
+      return 2;
+    }
     // 閉じ括弧・閉じ波括弧・文字列・';' の後はブロック（制御構文や関数本体）
     if (prev == ')' || prev == ']' || prev == '}' || prev == '"' || prev == '\'' || prev == '`' || prev == ';' || prev == '{') {
-      return false;
+      return 0;
     }
-    return true;
+    return 1;
   }
   auto start = j;
   while (start > 0 && is_word(output[start - 1]))
     --start;
   auto const word = std::string_view{output + start, j - start};
+  // return / yield の直後の改行は ASI で式が終わるためブロック
+  if (had_newline && (word == "return" || word == "yield")) {
+    return 0;
+  }
   constexpr std::string_view keywords[] = {"return", "yield", "await", "typeof", "case", "in", "of", "new", "delete", "void", "throw"};
   for (auto const kw : keywords) {
     if (word == kw)
-      return true;
+      return 1;
   }
   // else/do/try/finally/class/function や識別子の後はブロック
-  return false;
+  return 0;
 }
+
+#undef FROZENCHARS_DETAIL_JS_NOINLINE
 
 /// @brief '/' が正規表現リテラルの開始か（除算ではないか）を直前の出力から判定する
 ///
@@ -1192,7 +1243,9 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
         }
         if (c == '{' && frame.brace_depth < 64) {
           auto const bit = std::uint64_t{1} << frame.brace_depth;
-          if (js_brace_is_object(output, frame.last_sig_offset, !frame.expr_started)) {
+          auto const kind = js_brace_kind(output, frame.last_sig_offset, !frame.expr_started);
+          auto const enclosing_object = frame.brace_depth > 1 && ((frame.brace_object_mask >> (frame.brace_depth - 1)) & 1) != 0;
+          if (kind == 1 || (kind == 2 && enclosing_object)) {
             frame.brace_object_mask |= bit;
           } else {
             frame.brace_object_mask &= ~bit;
@@ -1330,8 +1383,9 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
     if (c == '{') {
       if (brace_depth < 64) {
         auto const bit = std::uint64_t{1} << brace_depth;
-        auto const is_object = offset == 0 ? js_leading_brace_is_object(input, len, i) : js_brace_is_object(output, offset, false);
-        if (is_object) {
+        auto const kind = offset == 0 ? (js_leading_brace_is_object(input, len, i) ? 1 : 0) : js_brace_kind(output, offset, false);
+        auto const enclosing_object = brace_depth > 0 && ((brace_object_mask >> (brace_depth - 1)) & 1) != 0;
+        if (kind == 1 || (kind == 2 && enclosing_object)) {
           brace_object_mask |= bit;
         } else {
           brace_object_mask &= ~bit;
