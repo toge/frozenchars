@@ -131,6 +131,17 @@ TEST_CASE("frozen_set same-length keys", "[frozen_set][no_hash]") {
   REQUIRE_FALSE(Set{}.contains("xyz"));
 }
 
+TEST_CASE("frozen_set same-length CRC32C collision keys", "[frozen_set]") {
+  // CRC32C(seed=0) が一致する同長キーでもシード探索が成功し、両方を引けること
+  using Set = frozen_set<"EDCr6Mud"_fs, "m5oAAUp9"_fs>;
+  static_assert(Set::contains("EDCr6Mud"));
+  static_assert(Set::contains("m5oAAUp9"));
+  static_assert(!Set::contains("m5oAAUp0"));
+  REQUIRE(Set::contains("EDCr6Mud"));
+  REQUIRE(Set::contains("m5oAAUp9"));
+  REQUIRE_FALSE(Set::contains("m5oAAUp0"));
+}
+
 TEST_CASE("frozen_set long keys (>16 bytes)", "[frozen_set][long_key]") {
   using Set = frozen_set<
     "this-is-a-long-key-01"_fs,
