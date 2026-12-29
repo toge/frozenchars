@@ -48,6 +48,9 @@ function(configure_project _label _source _binary)
   if(DEFINED CMAKE_GENERATOR_TOOLSET AND NOT "${CMAKE_GENERATOR_TOOLSET}" STREQUAL "")
     list(APPEND _command "-T" "${CMAKE_GENERATOR_TOOLSET}")
   endif()
+  if(DEFINED CMAKE_C_COMPILER AND NOT "${CMAKE_C_COMPILER}" STREQUAL "")
+    list(APPEND _command "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
+  endif()
   if(DEFINED CMAKE_BUILD_TYPE AND NOT "${CMAKE_BUILD_TYPE}" STREQUAL "")
     list(APPEND _command "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
   endif()
@@ -92,7 +95,7 @@ configure_project(
   "${SOURCE_DIR}"
   "${_no_glaze_build}"
   "-DBUILD_TEST=OFF"
-  "-DCMAKE_DISABLE_FIND_PACKAGE_glaze=TRUE"
+  "-DFROZENCHARS_ENABLE_GLAZE=OFF"
   "-DCMAKE_INSTALL_PREFIX=${_no_glaze_prefix}"
 )
 run_build("build no-glaze library" "${_no_glaze_build}")

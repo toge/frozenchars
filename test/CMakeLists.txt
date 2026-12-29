@@ -1,3 +1,10 @@
+if(POLICY CMP0169)
+  # CMP0169 (CMake 3.30+): 単一引数の FetchContent_Populate は非推奨。
+  # OLD を指定して既存の populate 後のパッチ処理を維持する。
+  # CMake 3.30 未満ではこのポリシーは存在しないため設定をスキップする。
+  cmake_policy(SET CMP0169 OLD)
+endif()
+
 # 例外なしスモークは常時ビルド可能（hosted 依存なし）
 add_executable(smoke_mod_core smoke_mod_core.cpp)
 target_link_libraries(smoke_mod_core PRIVATE frozenchars::frozenchars)
@@ -7,7 +14,14 @@ add_executable(smoke_no_exceptions smoke_no_exceptions.cpp)
 target_link_libraries(smoke_no_exceptions PRIVATE frozenchars::frozenchars)
 target_compile_features(smoke_no_exceptions PUBLIC cxx_std_23)
 # 例外なしが既定の契約を hosted でも検証する（Catch2 は例外を要するため素の main を使用）
-target_compile_options(smoke_no_exceptions PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-exceptions>)
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+  # MSVC 本体は従来どおり未指定。clang-cl は -fno-exceptions を無視するため /EHs-c- を使う。
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    target_compile_options(smoke_no_exceptions PRIVATE /EHs-c-)
+  endif()
+else()
+  target_compile_options(smoke_no_exceptions PRIVATE -fno-exceptions)
+endif()
 
 # wasm バイナリは直接実行できないため、wasmtime 経由で実行する
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
@@ -34,6 +48,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT EMSCRIPTEN)
             "-DCMAKE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
             "-DCMAKE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
             "-DCMAKE_BUILD_TYPE=$<CONFIG>"
+            "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
             "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
             "-DSUBPROJECT_CONSUMER_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/subproject_consumer"
             "-DGLAZE_AVAILABLE=${glaze_FOUND}"
@@ -173,17 +188,11 @@ if(Catch2_FOUND AND ctre_FOUND)
   endif()
 endif()
 
-# wildcards ベンチマーク依存: nanobench があるときだけ構成時に取得する
+# wildcards ベンチマーク依存: ベンチマークを構成するときだけ取得する
 # (https://github.com/zemasoft/wildcards)
 # リポジトリは 2019 年以降更新がないため、移動する master ではなくコミットで固定する
-if(nanobench_FOUND)
+if(nanobench_FOUND AND Catch2_FOUND AND ctre_FOUND)
   include(FetchContent)
-  if(POLICY CMP0169)
-    # CMP0169 (CMake 3.30+): 単一引数の FetchContent_Populate は非推奨。
-    # OLD を指定して既存の populate 後のパッチ処理を維持する。
-    # CMake 3.30 未満ではこのポリシーは存在しないため設定をスキップする。
-    cmake_policy(SET CMP0169 OLD)
-  endif()
   FetchContent_Declare(
     wildcards
     GIT_REPOSITORY https://github.com/zemasoft/wildcards.git
@@ -257,15 +266,31 @@ endif()
 unset(_frozenchars_saved_try_compile_target_type)
 
 function(_frozenchars_test_compile_flags out_var)
-  string(TOUPPER "${CMAKE_BUILD_TYPE}" _config)
-  set(_flags "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_config}}")
+  set(_flags "${CMAKE_CXX_FLAGS}")
+  if(CMAKE_CONFIGURATION_TYPES)
+    # Multi-Config Generator では CMAKE_BUILD_TYPE が空なので、
+    # 構成ごとのフラグを $<CONFIG> で選択する。
+    foreach(_cfg IN LISTS CMAKE_CONFIGURATION_TYPES)
+      string(TOUPPER "${_cfg}" _CFG)
+      if(CMAKE_CXX_FLAGS_${_CFG})
+        string(APPEND _flags " $<$<CONFIG:${_cfg}>:${CMAKE_CXX_FLAGS_${_CFG}}>")
+      endif()
+    endforeach()
+  else()
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" _config)
+    string(APPEND _flags " ${CMAKE_CXX_FLAGS_${_config}}")
+  endif()
   # 本体の frozenchars ターゲットと同じコンパイル時評価ステップ数を指定する。
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+      string(APPEND _flags " /constexpr:steps10000000")
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      string(APPEND _flags " /clang:-fconstexpr-steps=100000000")
+    endif()
+  elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     string(APPEND _flags " -fconstexpr-ops-limit=2147483647 -fconstexpr-loop-limit=100000000")
   elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     string(APPEND _flags " -fconstexpr-steps=100000000")
-  elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    string(APPEND _flags " /constexpr:steps10000000")
   endif()
   set(${out_var} "${_flags}" PARENT_SCOPE)
 endfunction()
@@ -314,7 +339,7 @@ function(add_compile_fail_test)
   file(SHA256 "${ARG_SOURCE}" TEST_HASH)
   set(_work_dir "${CMAKE_CURRENT_BINARY_DIR}/compile_fail/${TEST_HASH}")
 
-  if(MSVC)
+  if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     set(_std_flag "/std:c++latest")
     set(_compile_flag "/c")
     set(_out_flag "/Fo")

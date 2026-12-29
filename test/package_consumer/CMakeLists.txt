@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(frozenchars_package_consumer LANGUAGES CXX)
+project(frozenchars_package_consumer LANGUAGES C CXX)
 
 if(CONSUMER_KIND STREQUAL "core")
   find_package(frozenchars CONFIG REQUIRED)
@@ -9,6 +9,9 @@ if(CONSUMER_KIND STREQUAL "core")
   endif()
   add_library(consumer_core OBJECT consumer_core.cpp)
   target_link_libraries(consumer_core PRIVATE frozenchars::frozenchars)
+  # C/C++ 混合ターゲットでも C コンパイルに C++ 専用フラグが渡らないことを確認する
+  add_executable(consumer_mixed consumer_mixed.c consumer_mixed.cpp)
+  target_link_libraries(consumer_mixed PRIVATE frozenchars::frozenchars)
 elseif(CONSUMER_KIND STREQUAL "glaze")
   find_package(frozenchars CONFIG REQUIRED COMPONENTS glaze)
   if(NOT frozenchars_glaze_FOUND)

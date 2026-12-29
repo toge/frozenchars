@@ -24,7 +24,7 @@ endif()
 set(_obj "${CASE_WORK_DIR}/${CASE_NAME}.o")
 file(MAKE_DIRECTORY "${CASE_WORK_DIR}")
 
-string(REPLACE " " ";" _flags "${CASE_FLAGS}")
+separate_arguments(_flags NATIVE_COMMAND "${CASE_FLAGS}")
 
 execute_process(
   COMMAND "${CASE_CXX_COMPILER}" ${_flags} "${CASE_INC_FLAG}${CASE_INCLUDE_DIR}" "${CASE_COMPILE_FLAG}" "${CASE_SOURCE}" "${CASE_OUT_FLAG}${_obj}"
