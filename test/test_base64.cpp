@@ -1,5 +1,7 @@
 #include "catch2/catch_all.hpp"
+
 #include "frozenchars/ops.hpp"
+#include <limits>
 
 /** @brief Base64 エンコード/デコードのテスト。 */
 
@@ -66,9 +68,9 @@ TEST_CASE("Base64 decode") {
   }
 
   SECTION("NTTP tail of 3 chars with single padding") {
-    auto constexpr decoded = base64_decode<"Zg="_fs>();
-    static_assert(decoded.sv() == "f");
-    REQUIRE(decoded.sv() == "f");
+    auto constexpr decoded = base64_decode<"Zm8="_fs>();
+    static_assert(decoded.sv() == "fo");
+    REQUIRE(decoded.sv() == "fo");
   }
 
   SECTION("NTTP tail of 3 chars without padding") {
@@ -98,14 +100,24 @@ TEST_CASE("Base64 decode") {
 
   SECTION("argument version accepts short tails") {
     auto constexpr d1 = base64_decode("Zg"_fs);
-    auto constexpr d2 = base64_decode("Zg="_fs);
+    auto constexpr d2 = base64_decode("Zm8="_fs);
     auto constexpr d3 = base64_decode("Zg=="_fs);
     static_assert(d1.sv() == "f");
-    static_assert(d2.sv() == "f");
+    static_assert(d2.sv() == "fo");
     static_assert(d3.sv() == "f");
     REQUIRE(d1.sv() == "f");
-    REQUIRE(d2.sv() == "f");
+    REQUIRE(d2.sv() == "fo");
     REQUIRE(d3.sv() == "f");
+  }
+
+  SECTION("encoded size does not wrap to zero at size_t boundary") {
+    STATIC_CHECK(detail::count_base64_encoded_size(0) == 0);
+    STATIC_CHECK(detail::count_base64_encoded_size(1) == 4);
+    STATIC_CHECK(detail::count_base64_encoded_size(2) == 4);
+    STATIC_CHECK(detail::count_base64_encoded_size(3) == 4);
+    STATIC_CHECK(detail::count_base64_encoded_size(4) == 8);
+    STATIC_CHECK(detail::count_base64_encoded_size(std::numeric_limits<size_t>::max() - 1) != 0);
+    STATIC_CHECK(detail::count_base64_encoded_size(std::numeric_limits<size_t>::max()) != 0);
   }
 }
 
