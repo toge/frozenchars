@@ -1460,8 +1460,12 @@ template <size_t N>
       }
     }
 
+    // 列 0 の `---` / `...` は文書マーカー。ルートブロックスカラー（親 -1）もここで終端する
+    auto const is_doc_marker = indent == 0 && content_end - ls >= 3 && (str.buffer[ls] == '-' || str.buffer[ls] == '.') && str.buffer[ls + 1] == str.buffer[ls] &&
+                               str.buffer[ls + 2] == str.buffer[ls] && (content_end - ls == 3 || is_blank(str.buffer[ls + 3]));
+
     // ブロックスカラー本文（空行または親より深いインデントの行）は内容なのでそのまま保持する
-    if (in_block && (blank_line || static_cast<std::ptrdiff_t>(indent) > block_parent_indent)) {
+    if (in_block && (blank_line || (!is_doc_marker && static_cast<std::ptrdiff_t>(indent) > block_parent_indent))) {
       for (auto j = ls; j < content_end; ++j) {
         res.buffer[offset++] = str.buffer[j];
       }

@@ -1556,5 +1556,9 @@ TEST_CASE("minify_yaml - 回帰: 文書開始マーカー直後のルートブ�
   static_assert(minify_yaml("--- |\n# not a comment\n").sv() == "--- |\n# not a comment\n");
   static_assert(minify_yaml("--- |-\n# not a comment\n").sv() == "--- |-\n# not a comment\n");
   static_assert(minify_yaml("# header\n--- >\n# body\n").sv() == "--- >\n# body\n");
-  REQUIRE(minify_yaml("--- |\n# not a comment\n").sv() == "--- |\n# not a comment\n");
+  // ルートブロックスカラーは列 0 の文書マーカーで終端し、後続文書も minify する
+  static_assert(minify_yaml("--- |\n# body\n---\n# comment\nk: v # c\n").sv() == "--- |\n# body\n---\nk: v\n");
+  static_assert(minify_yaml("|\n# body\n...\n# comment\n").sv() == "|\n# body\n...\n");
+  REQUIRE(minify_yaml("--- |\n# body\n---\n# comment\nk: v # c\n").sv() == "--- |\n# body\n---\nk: v\n");
+  REQUIRE(minify_yaml("|\n# body\n...\n# comment\n").sv() == "|\n# body\n...\n");
 }
