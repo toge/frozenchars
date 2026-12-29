@@ -2,6 +2,7 @@
 
 #include <array>
 #include <concepts>
+#include <cstddef>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -10,9 +11,10 @@
 #include <utility>
 
 #include "frozenchars/literals.hpp"
+#include "frozenchars/map.hpp"
 #include "frozenchars/trie_index.hpp"
-#include "frozenchars/trie_set.hpp"
 #include "frozenchars/trie_map.hpp"
+#include "frozenchars/trie_set.hpp"
 
 using namespace frozenchars;
 using namespace frozenchars::literals;
@@ -287,6 +289,36 @@ TEST_CASE("frozen_trie_map iterator converts to const_iterator and compares acro
   REQUIRE(ci->second == 10);
   REQUIRE(ci->first == (*ci).first);
   REQUIRE(ci->second == (*ci).second);
+}
+
+TEST_CASE("frozen_trie_map iterator comparisons are constrained to related iterators", "[frozen_trie]") {
+  using Map = frozen_trie_map<int, "x"_fs, "y"_fs>;
+  using OtherValueMap = frozen_trie_map<double, "x"_fs, "y"_fs>;
+  using OtherSet = frozen_trie_set<"x"_fs, "y"_fs>;
+  using OtherMap = frozen_map<int, "x"_fs, "y"_fs>;
+
+  static_assert(std::equality_comparable_with<Map::iterator, Map::iterator>);
+  static_assert(std::equality_comparable_with<Map::const_iterator, Map::const_iterator>);
+  static_assert(std::sized_sentinel_for<Map::const_iterator, Map::iterator>);
+  static_assert(std::sized_sentinel_for<Map::iterator, Map::const_iterator>);
+  static_assert(requires(Map::iterator it, Map::const_iterator cit) {
+    { it == cit } -> std::same_as<bool>;
+    { cit == it } -> std::same_as<bool>;
+    { it != cit } -> std::same_as<bool>;
+    { it < cit } -> std::same_as<bool>;
+    { it - cit } -> std::same_as<std::ptrdiff_t>;
+  });
+  static_assert(std::convertible_to<Map::iterator, Map::const_iterator>);
+  static_assert(!std::convertible_to<Map::iterator, OtherValueMap::const_iterator>);
+
+  static_assert(!std::equality_comparable_with<Map::iterator, OtherSet::iterator>);
+  static_assert(!std::equality_comparable_with<Map::const_iterator, OtherSet::iterator>);
+  static_assert(!std::sized_sentinel_for<OtherSet::iterator, Map::iterator>);
+  static_assert(!std::sized_sentinel_for<Map::iterator, OtherSet::iterator>);
+  static_assert(!std::equality_comparable_with<Map::iterator, OtherMap::iterator>);
+  static_assert(!std::equality_comparable_with<Map::const_iterator, OtherMap::const_iterator>);
+  static_assert(!std::sized_sentinel_for<OtherMap::iterator, Map::iterator>);
+  static_assert(!std::sized_sentinel_for<Map::iterator, OtherMap::iterator>);
 }
 
 TEST_CASE("frozen_trie_map reference key is const", "[frozen_trie]") {

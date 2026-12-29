@@ -12520,7 +12520,7 @@ public:
    * @tparam OtherAccess 変換元の Access 型
    */
   template <typename OtherValue, typename OtherAccess>
-    requires std::convertible_to<OtherAccess, Access>
+    requires std::same_as<OtherValue, Value> && std::convertible_to<OtherAccess, Access>
   constexpr indexed_iterator(indexed_iterator<OtherValue, OtherAccess> const& other) noexcept : access_{other.access_}, index_{other.index_} {}
   /**
    * @param index 添字（Access が空クラスの場合のみ）
@@ -12563,6 +12563,7 @@ private:
  * @brief 異なる Access / Value 型の indexed_iterator 同士の等価比較（添字ベース）
  */
 template <typename Value1, typename Access1, typename Value2, typename Access2>
+  requires std::same_as<Value1, Value2> && (std::convertible_to<Access1, Access2> || std::convertible_to<Access2, Access1>)
 constexpr auto operator==(indexed_iterator<Value1, Access1> const& a, indexed_iterator<Value2, Access2> const& b) noexcept -> bool {
   return a.index() == b.index();
 }
@@ -12570,6 +12571,7 @@ constexpr auto operator==(indexed_iterator<Value1, Access1> const& a, indexed_it
  * @brief 異なる Access / Value 型の indexed_iterator 同士の三方比較（添字ベース）
  */
 template <typename Value1, typename Access1, typename Value2, typename Access2>
+  requires std::same_as<Value1, Value2> && (std::convertible_to<Access1, Access2> || std::convertible_to<Access2, Access1>)
 constexpr auto operator<=>(indexed_iterator<Value1, Access1> const& a, indexed_iterator<Value2, Access2> const& b) noexcept {
   return a.index() <=> b.index();
 }
@@ -12577,6 +12579,7 @@ constexpr auto operator<=>(indexed_iterator<Value1, Access1> const& a, indexed_i
  * @brief 異なる Access / Value 型の indexed_iterator 同士の距離（添字ベース）
  */
 template <typename Value1, typename Access1, typename Value2, typename Access2>
+  requires std::same_as<Value1, Value2> && (std::convertible_to<Access1, Access2> || std::convertible_to<Access2, Access1>)
 constexpr auto operator-(indexed_iterator<Value1, Access1> const& a, indexed_iterator<Value2, Access2> const& b) noexcept -> std::ptrdiff_t {
   return static_cast<std::ptrdiff_t>(a.index()) - static_cast<std::ptrdiff_t>(b.index());
 }
