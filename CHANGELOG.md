@@ -21,6 +21,11 @@
 - `frozen_regex`: **挙動変更**。中間の選択・連結列挙を重複除去し、一意化後の件数で `MaxStrings` を判定するように変更した。重複の多いパターンで上限判定の結果が変わる（PR #243）。
 - `constexpr_log` (`log.hpp`): `WithTimestamp = true` のタイムスタンプを 5 番目のテンプレート引数 `Timestamp`（`FrozenString` NTTP）で明示的に渡す方式に変更した（`__DATE__` / `__TIME__` をヘッダ内の inline / テンプレート本体から参照しないため。例: `constexpr_log<256, 8, true, log_level::trace, build_timestamp()>`）。`WithTimestamp = true` の既存コードは `Timestamp` の指定が必要（ソース非互換）。
 - `build_timestamp()` (`log.hpp`): 内部リンク（`static constexpr`）にし、解析処理を `detail::parse_build_timestamp(date, time)` に分離した。`build_timestamp()` は呼び出し側で `constexpr_log` の `Timestamp` NTTP に渡して使う。
+- `minify_xml`: **挙動変更**。既定オプションを `remove_end_tags` から `none` に変更し、XML では HTML5 固有の最適化（void 要素・省略可能終了タグ除去など）を行わないようにした（PR #228）。
+- `minify_sql`: **挙動変更**。既定で型キーワード短縮（`shorten_types`）を行わないように変更した。短縮したい場合は `minify_sql_opt::shorten_types` を明示する（PR #222）。
+- `parse_number`: **ソース非互換**。変換先型を `int` / `long` / `long long` / 各符号なし整数 / `float` / `double` / `long double` に制限する `ParseNumberTarget` 制約を追加し、`short` / `char` / `bool` / 128bit 整数などはコンパイルエラーになる（PR #214）。
+- `frozen_bimap`: **挙動変更 / ソース非互換**。`by_value` / `contains_value` が `T` と異種比較可能な型を受け付けるようになり、異種型の値で検索した結果が変わる場合がある。`try_make` の戻り値型も `std::expected<frozen_bimap<T, Keys...>, std::errc>` に変更した（PR #218）。
+- `frozen_format`: **挙動変更**。負の NaN の符号保持、汎用形式での明示精度 18 桁クランプ解除と丸め繰り上がり時の指数更新、`long long` 範囲超の固定小数点出力、アライン指定時の fill 文字対応などにより出力が変わる入力がある。`{` を fill 文字に指定するような不正な書式はコンパイルエラーになる（PR #209）。
 
 ### Deprecated
 
