@@ -649,11 +649,9 @@ TEST_CASE("wildcard_find_all: iterator satisfies input_range") {
 }
 
 TEST_CASE("wildcard: adaptor accepts runtime FrozenString") {
-  constexpr auto text = "abc"_fs;
-  constexpr auto matched = ops::wildcard_adaptor<"a*">{}(text);
-  STATIC_REQUIRE(matched);
-  REQUIRE(ops::wildcard_adaptor<"a*">{}(text));
-  REQUIRE_FALSE(ops::wildcard_adaptor<"b*">{}(text));
+  auto runtime_text = "abc"_fs;
+  REQUIRE(ops::wildcard_adaptor<"a*">{}(runtime_text));
+  REQUIRE_FALSE(ops::wildcard_adaptor<"b*">{}(runtime_text));
 }
 
 TEST_CASE("wildcard: trailing escape in bracket metadata stays in bounds") {
