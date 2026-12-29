@@ -31,6 +31,8 @@ namespace frozenchars {
 template <typename T, FrozenString... Keys>
 class frozen_trie_map {
   static_assert(sizeof...(Keys) > 0, "frozen_trie_map requires at least one key");
+  // frozen_trie_index を即座に完全型化し、重複キー・キー数・キー長の検証を型構築時に済ませる。
+  static_assert(frozen_trie_index<Keys...>::k_key_count == sizeof...(Keys), "frozen_trie_index key count mismatch");
 
 public:
   using key_type        = std::string_view;
