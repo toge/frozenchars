@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.25)
 
 project(frozenchars_package_consumer LANGUAGES C CXX)
 
+if(NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Werror=deprecated-declarations>)
+endif()
+
 if(CONSUMER_KIND STREQUAL "core")
   find_package(frozenchars CONFIG REQUIRED)
   if(TARGET frozenchars::glaze)

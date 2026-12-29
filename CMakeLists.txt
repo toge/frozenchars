@@ -17,6 +17,8 @@ if(PROJECT_IS_TOP_LEVEL)
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall>
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wextra>
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-pedantic>
+        # 意図的な deprecated API 呼び出しはテスト側で deprecated_warning_guard.hpp により抑止する
+        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Werror=deprecated-declarations>
         $<$<CXX_COMPILER_ID:MSVC>:/W4>
     )
 endif()
