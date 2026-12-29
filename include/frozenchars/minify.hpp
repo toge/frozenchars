@@ -2129,10 +2129,15 @@ constexpr auto sql_optimize_keyword(char const* input, size_t len, size_t& i, si
       ++next_end;
     }
     // CREATE VIEW v AS SELECT ... や CREATE TYPE ... AS ENUM / PROCEDURE ... AS BEGIN 等の文レベルの AS は残す
-    auto const statement_follows = sql_word_equal_ci(input, peek, next_end - peek, "SELECT") || sql_word_equal_ci(input, peek, next_end - peek, "WITH") ||
-                                   sql_word_equal_ci(input, peek, next_end - peek, "VALUES") || sql_word_equal_ci(input, peek, next_end - peek, "TABLE") ||
-                                   sql_word_equal_ci(input, peek, next_end - peek, "ENUM") || sql_word_equal_ci(input, peek, next_end - peek, "BEGIN") ||
-                                   sql_word_equal_ci(input, peek, next_end - peek, "RETURN") || sql_word_equal_ci(input, peek, next_end - peek, "RETURNS");
+    constexpr std::string_view statement_keywords[] = {"SELECT", "WITH",     "VALUES",   "TABLE", "ENUM",   "BEGIN", "RETURN", "RETURNS", "MATERIALIZED", "NOT",
+                                                       "OBJECT", "EXTERNAL", "IDENTITY", "RANGE", "VARRAY", "RULE",  "ON",     "DECLARE", "SET"};
+    bool statement_follows = false;
+    for (auto const keyword : statement_keywords) {
+      if (sql_word_equal_ci(input, peek, next_end - peek, keyword)) {
+        statement_follows = true;
+        break;
+      }
+    }
     if (peek < len && detail::is_sql_id_start(input[peek]) && !statement_follows) {
       i = peek;
       return true;
