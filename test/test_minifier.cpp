@@ -1807,7 +1807,16 @@ TEST_CASE("minify_sql - 回帰: remove_as が文レベルの AS を残す", "[mi
   static_assert(minify_sql("CREATE TYPE mood AS ENUM ('happy', 'sad')", minify_sql_opt::remove_as).sv() == "CREATE TYPE mood AS ENUM('happy','sad')");
   static_assert(minify_sql("CREATE PROCEDURE p() AS BEGIN SELECT 1; END", minify_sql_opt::remove_as).sv() == "CREATE PROCEDURE p() AS BEGIN SELECT 1;END");
   static_assert(minify_sql("CREATE FUNCTION f() RETURNS int AS RETURN 1", minify_sql_opt::remove_as).sv() == "CREATE FUNCTION f() RETURNS int AS RETURN 1");
+  static_assert(minify_sql("WITH t AS MATERIALIZED (SELECT 1) SELECT * FROM t", minify_sql_opt::remove_as).sv() == "WITH t AS MATERIALIZED(SELECT 1) SELECT * FROM t");
+  static_assert(minify_sql("WITH t AS NOT MATERIALIZED (SELECT 1) SELECT * FROM t", minify_sql_opt::remove_as).sv() == "WITH t AS NOT MATERIALIZED(SELECT 1) SELECT * FROM t");
+  static_assert(minify_sql("CREATE TYPE t AS OBJECT (a int)", minify_sql_opt::remove_as).sv() == "CREATE TYPE t AS OBJECT(a int)");
+  static_assert(minify_sql("CREATE FUNCTION f() LANGUAGE c AS EXTERNAL NAME 'lib.f'", minify_sql_opt::remove_as).sv() == "CREATE FUNCTION f() LANGUAGE c AS EXTERNAL NAME 'lib.f'");
+  static_assert(minify_sql("CREATE TYPE t AS RANGE (subtype = int4)", minify_sql_opt::remove_as).sv() == "CREATE TYPE t AS RANGE(subtype=int4)");
+  static_assert(minify_sql("CREATE TABLE t (id int GENERATED ALWAYS AS IDENTITY)", minify_sql_opt::remove_as).sv() == "CREATE TABLE t(id int GENERATED ALWAYS AS IDENTITY)");
+  static_assert(minify_sql("WITH t AS MATERIALIZED (SELECT a AS b FROM u) SELECT b AS c FROM t", minify_sql_opt::remove_as).sv() == "WITH t AS MATERIALIZED(SELECT a b FROM u) SELECT b c FROM t");
+  static_assert(minify_sql("with t as not materialized (select 1) select * from t", minify_sql_opt::remove_as).sv() == "with t as not materialized(select 1) select * from t");
   REQUIRE(minify_sql("CREATE TYPE mood AS ENUM ('happy', 'sad')", minify_sql_opt::remove_as).sv() == "CREATE TYPE mood AS ENUM('happy','sad')");
+  REQUIRE(minify_sql("WITH t AS MATERIALIZED (SELECT 1) SELECT * FROM t", minify_sql_opt::remove_as).sv() == "WITH t AS MATERIALIZED(SELECT 1) SELECT * FROM t");
 }
 
 TEST_CASE("minify_sql - 回帰: ブラケット識別子の ]] と未終端コメント", "[minifier][regression]") {
