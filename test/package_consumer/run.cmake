@@ -104,6 +104,16 @@ configure_and_build_consumer(core "${_no_glaze_prefix}" FALSE)
 configure_and_build_consumer(optional-glaze "${_no_glaze_prefix}" FALSE)
 
 if(GLAZE_AVAILABLE)
+  configure_project(
+    "configure pre-found-glaze consumer"
+    "${SUBPROJECT_CONSUMER_SOURCE_DIR}"
+    "${BINARY_DIR}/consumer-subproject-pre-found-glaze"
+    "-DFROZENCHARS_SOURCE_DIR=${SOURCE_DIR}"
+    "-DSUB_PROJECT_PRE_FOUND_GLAZE=ON"
+    "-DFROZENCHARS_ENABLE_GLAZE=OFF"
+    "-Dglaze_DIR=${GLAZE_DIR}"
+  )
+
   configure_and_build_consumer(missing-glaze "${_no_glaze_prefix}" TRUE)
 
   set(_glaze_build "${BINARY_DIR}/library-glaze")

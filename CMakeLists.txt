@@ -65,7 +65,7 @@ target_include_directories(frozenchars
 if(FROZENCHARS_ENABLE_GLAZE)
     find_package(glaze CONFIG QUIET)
 endif()
-if(glaze_FOUND)
+if(FROZENCHARS_ENABLE_GLAZE AND glaze_FOUND)
     add_library(frozenchars_glaze INTERFACE)
     add_library(frozenchars::glaze ALIAS frozenchars_glaze)
     set_target_properties(frozenchars_glaze PROPERTIES EXPORT_NAME glaze)
