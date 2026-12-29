@@ -2997,6 +2997,9 @@ FROZENCHARS_DETAIL_LUA_NOINLINE constexpr std::size_t lua_consume_backtick(char 
                 put(input[pos++]);
               continue;
             }
+            while (input[pos] != '\0')
+              put(input[pos++]);
+            return pos;
           }
         }
         while (input[pos] != '\0' && input[pos] != '\n' && input[pos] != '\r')
@@ -3015,6 +3018,9 @@ FROZENCHARS_DETAIL_LUA_NOINLINE constexpr std::size_t lua_consume_backtick(char 
               put(input[pos++]);
             continue;
           }
+          while (input[pos] != '\0')
+            put(input[pos++]);
+          return pos;
         }
       }
     }

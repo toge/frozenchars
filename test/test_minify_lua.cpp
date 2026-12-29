@@ -263,3 +263,26 @@ TEST_CASE("minify_lua - issue #171 回帰テスト", "[minifier][regression]") {
     REQUIRE(minify_lua("--!strict\r\nlocal x = 1").sv() == "local x=1");
   }
 }
+
+TEST_CASE("minify_lua - issue #258 回帰テスト", "[minifier][regression]") {
+  SECTION("補間式内の未閉じ長括弧コメントは EOF まで verbatim") {
+    auto constexpr result = minify_lua("local s = `{ --[[ unclosed\n} x` local y = 1");
+    static_assert(result.sv() == "local s=`{ --[[ unclosed\n} x` local y = 1");
+    REQUIRE(result.sv() == "local s=`{ --[[ unclosed\n} x` local y = 1");
+  }
+
+  SECTION("補間式内の未閉じ長括弧文字列は EOF まで verbatim") {
+    auto constexpr result = minify_lua("local s = `{ [==[ unclosed ]=]\n} x` local y = 1");
+    static_assert(result.sv() == "local s=`{ [==[ unclosed ]=]\n} x` local y = 1");
+    REQUIRE(result.sv() == "local s=`{ [==[ unclosed ]=]\n} x` local y = 1");
+  }
+
+  SECTION("閉じた長括弧は従来どおり補間式の解析を継続する") {
+    auto constexpr comment = minify_lua("local s = `{ --[=[`}]=] 1 } x` local y = 1");
+    static_assert(comment.sv() == "local s=`{ --[=[`}]=] 1 } x` local y=1");
+    REQUIRE(comment.sv() == "local s=`{ --[=[`}]=] 1 } x` local y=1");
+    auto constexpr str = minify_lua("local s = `{ [==[`}]`]==] } x` local y = 1");
+    static_assert(str.sv() == "local s=`{ [==[`}]`]==] } x` local y=1");
+    REQUIRE(str.sv() == "local s=`{ [==[`}]`]==] } x` local y=1");
+  }
+}
