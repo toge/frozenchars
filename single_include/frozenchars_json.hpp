@@ -8127,79 +8127,109 @@ auto constexpr is_markup_space(char c) noexcept {
 }
 
 /**
+ * @brief 文字列 a を小文字化して参照文字列 b（小文字前提）と一致するか判定する
+ */
+auto constexpr ci_equal(char const* a, size_t a_len, std::string_view b) noexcept -> bool {
+  if (a_len != b.size()) {
+    return false;
+  }
+  for (size_t j = 0; j < a_len; ++j) {
+    auto ca = a[j];
+    if (ca >= 'A' && ca <= 'Z') {
+      ca = static_cast<char>(ca + 32);
+    }
+    if (ca != b[j]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * @brief 文字列がテーブル内のいずれかと一致するか判定する（大文字小文字不区別）
+ */
+template <size_t M>
+auto constexpr table_contains_ci(char const* value, size_t len, std::string_view const (&table)[M]) noexcept -> bool {
+  // テーブルは長さ昇順に並べておき、長さで二分探索する
+  auto lo = 0uz;
+  auto hi = M;
+  while (lo < hi) {
+    auto const mid = lo + (hi - lo) / 2;
+    if (table[mid].size() < len) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  for (; lo < M && table[lo].size() == len; ++lo) {
+    if (ci_equal(value, len, table[lo])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * @brief SQL で前後空白の削除対象にできる記号か判定する
  */
 auto constexpr is_sql_punct(char c) noexcept {
   return c == ',' || c == ';' || c == '(' || c == '=' || c == '+' || c == '-' || c == '/' || c == '<' || c == '>' || c == ':' || c == '|' || c == '@' || c == '#';
 }
 
+inline constexpr std::string_view BOOLEAN_ATTRIBUTE_NAMES[] = {
+    "loop",     "open",     "async",    "defer",    "ismap",    "muted",    "hidden",   "nowrap",    "scoped",    "checked",    "autoplay",
+    "controls", "disabled", "readonly", "required", "reversed", "seamless", "selected", "autofocus", "itemscope", "novalidate", "formnovalidate",
+};
+
+struct redundant_attribute_rule {
+  std::string_view tag;
+  std::string_view attr;
+  std::string_view value;
+};
+
+// type="module" は ES Module の指定なので除去しない
+inline constexpr redundant_attribute_rule REDUNDANT_ATTRIBUTE_RULES[] = {
+    {"script", "type", "text/javascript"}, {"script", "type", "application/javascript"}, {"style", "type", "text/css"}, {"input", "type", "text"}, {"form", "method", "get"},
+    {"button", "type", "submit"},
+};
+
+inline constexpr std::string_view OPTIONAL_END_TAG_NAMES[] = {
+    "p", "dd", "dt", "li", "td", "th", "tr", "tbody", "tfoot", "thead", "option", "colgroup", "optgroup",
+};
+
+inline constexpr std::string_view VOID_ELEMENT_NAMES[] = {
+    "br", "hr", "col", "img", "wbr", "area", "base", "link", "meta", "embed", "input", "param", "track", "source",
+};
+
+inline constexpr std::string_view INLINE_TAG_NAMES[] = {
+    "a",   "b",   "i",    "q",    "s",    "u",    "em",   "bdi",  "bdo",  "del",  "dfn",   "img",   "ins",   "kbd",    "sub",
+    "sup", "var", "abbr", "cite", "code", "data", "mark", "samp", "span", "time", "input", "label", "small", "button", "strong",
+};
+
+// CSS 文字種フラグ（1: エスケープ, 2: 文字列引用符, 4: ブロック開始, 8: ブロック終了）
+inline constexpr std::array<uint8_t, 256> CSS_CHAR_FLAGS = [] {
+  std::array<uint8_t, 256> flags{};
+  flags[static_cast<unsigned char>('\\')] = 1;
+  flags[static_cast<unsigned char>('"')] = 2;
+  flags[static_cast<unsigned char>('\'')] = 2;
+  flags[static_cast<unsigned char>('{')] = 4;
+  flags[static_cast<unsigned char>('}')] = 8;
+  return flags;
+}();
+
 /**
  * @brief boolean属性名か判定する
  */
 auto constexpr is_boolean_attribute(char const* name, size_t len) noexcept {
-  // oxfmt-ignore
-  return (len == 8 && name[0] == 'd' && name[1] == 'i' && name[2] == 's' && name[3] == 'a' && name[4] == 'b' && name[5] == 'l' && name[6] == 'e' && name[7] == 'd')
-      || (len == 7 && name[0] == 'c' && name[1] == 'h' && name[2] == 'e' && name[3] == 'c' && name[4] == 'k' && name[5] == 'e' && name[6] == 'd')
-      || (len == 8 && name[0] == 'r' && name[1] == 'e' && name[2] == 'a' && name[3] == 'd' && name[4] == 'o' && name[5] == 'n' && name[6] == 'l' && name[7] == 'y')
-      || (len == 8 && name[0] == 'r' && name[1] == 'e' && name[2] == 'q' && name[3] == 'u' && name[4] == 'i' && name[5] == 'r' && name[6] == 'e' && name[7] == 'd')
-      || (len == 9 && name[0] == 'a' && name[1] == 'u' && name[2] == 't' && name[3] == 'o' && name[4] == 'f' && name[5] == 'o' && name[6] == 'c' && name[7] == 'u' && name[8] == 's')
-      || (len == 8 && name[0] == 'a' && name[1] == 'u' && name[2] == 't' && name[3] == 'o' && name[4] == 'p' && name[5] == 'l' && name[6] == 'a' && name[7] == 'y')
-      || (len == 8 && name[0] == 'c' && name[1] == 'o' && name[2] == 'n' && name[3] == 't' && name[4] == 'r' && name[5] == 'o' && name[6] == 'l' && name[7] == 's')
-      || (len == 4 && name[0] == 'l' && name[1] == 'o' && name[2] == 'o' && name[3] == 'p')
-      || (len == 5 && name[0] == 'm' && name[1] == 'u' && name[2] == 't' && name[3] == 'e' && name[4] == 'd')
-      || (len == 6 && name[0] == 'h' && name[1] == 'i' && name[2] == 'd' && name[3] == 'd' && name[4] == 'e' && name[5] == 'n')
-      || (len == 5 && name[0] == 'd' && name[1] == 'e' && name[2] == 'f' && name[3] == 'e' && name[4] == 'r')
-      || (len == 5 && name[0] == 'a' && name[1] == 's' && name[2] == 'y' && name[3] == 'n' && name[4] == 'c')
-      || (len == 9 && name[0] == 'n' && name[1] == 'o' && name[2] == 'v' && name[3] == 'a' && name[4] == 'l' && name[5] == 'i' && name[6] == 'd' && name[7] == 'a' && name[8] == 't')
-      || (len == 13 && name[0] == 'f' && name[1] == 'o' && name[2] == 'r' && name[3] == 'm' && name[4] == 'n' && name[5] == 'o' && name[6] == 'v' && name[7] == 'a' && name[8] == 'l' && name[9] == 'i' && name[10] == 'd' && name[11] == 'a' && name[12] == 't')
-      || (len == 8 && name[0] == 'r' && name[1] == 'e' && name[2] == 'v' && name[3] == 'e' && name[4] == 'r' && name[5] == 's' && name[6] == 'e' && name[7] == 'd')
-      || (len == 6 && name[0] == 'o' && name[1] == 'p' && name[2] == 'e' && name[3] == 'n' && name[4] == 'e' && name[5] == 'd')
-      || (len == 8 && name[0] == 's' && name[1] == 'e' && name[2] == 'l' && name[3] == 'e' && name[4] == 'c' && name[5] == 't' && name[6] == 'e' && name[7] == 'd')
-      || (len == 6 && name[0] == 'a' && name[1] == 'u' && name[2] == 't' && name[3] == 'o' && name[4] == 'p' && name[5] == 'l')
-      || (len == 6 && name[0] == 'n' && name[1] == 'o' && name[2] == 'w' && name[3] == 'r' && name[4] == 'a' && name[5] == 'p')
-      || (len == 6 && name[0] == 's' && name[1] == 'c' && name[2] == 'o' && name[3] == 'p' && name[4] == 'e' && name[5] == 'd')
-      || (len == 8 && name[0] == 's' && name[1] == 'e' && name[2] == 'a' && name[3] == 'm' && name[4] == 'l' && name[5] == 'e' && name[6] == 's' && name[7] == 's')
-      || (len == 5 && name[0] == 'i' && name[1] == 's' && name[2] == 'm' && name[3] == 'a' && name[4] == 'p')
-      || (len == 9 && name[0] == 'i' && name[1] == 't' && name[2] == 'e' && name[3] == 'm' && name[4] == 's' && name[5] == 'c' && name[6] == 'o' && name[7] == 'p' && name[8] == 'e');
+  return table_contains_ci(name, len, BOOLEAN_ATTRIBUTE_NAMES);
 }
 
 /**
  * @brief 冗長な属性か判定する（デフォルト値と一致する場合）
  */
 auto constexpr is_redundant_attribute(char const* tag, size_t tag_len, char const* attr_name, size_t attr_len, char const* attr_val, size_t val_len) noexcept {
-  // <script type="text/javascript"> → type 属性は冗長
-  if (tag_len == 6 && tag[0] == 's' && tag[1] == 'c' && tag[2] == 'r' && tag[3] == 'i' && tag[4] == 'p' && tag[5] == 't' && attr_len == 4 && attr_name[0] == 't' && attr_name[1] == 'y' && attr_name[2] == 'p' && attr_name[3] == 'e') {
-    if (val_len == 15 && attr_val[0] == 't' && attr_val[1] == 'e' && attr_val[2] == 'x' && attr_val[3] == 't' && attr_val[4] == '/' && attr_val[5] == 'j' && attr_val[6] == 'a' && attr_val[7] == 'v' && attr_val[8] == 'a' && attr_val[9] == 's' && attr_val[10] == 'c' && attr_val[11] == 'r' && attr_val[12] == 'i' && attr_val[13] == 'p' && attr_val[14] == 't') {
-      return true;
-    }
-    if (val_len == 19 && attr_val[0] == 'a' && attr_val[1] == 'p' && attr_val[2] == 'p' && attr_val[3] == 'l' && attr_val[4] == 'i' && attr_val[5] == 'c' && attr_val[6] == 'a' && attr_val[7] == 't' && attr_val[8] == 'i' && attr_val[9] == 'o' && attr_val[10] == 'n' && attr_val[11] == '/' && attr_val[12] == 'j' && attr_val[13] == 'a' && attr_val[14] == 'v' && attr_val[15] == 'a' && attr_val[16] == 's' && attr_val[17] == 'c' && attr_val[18] == 'r') {
-      return true;
-    }
-    if (val_len == 6 && attr_val[0] == 'm' && attr_val[1] == 'o' && attr_val[2] == 'd' && attr_val[3] == 'u' && attr_val[4] == 'l' && attr_val[5] == 'e') {
-      return true;
-    }
-  }
-  // <style type="text/css"> → type 属性は冗長
-  if (tag_len == 5 && tag[0] == 's' && tag[1] == 't' && tag[2] == 'y' && tag[3] == 'l' && tag[4] == 'e' && attr_len == 4 && attr_name[0] == 't' && attr_name[1] == 'y' && attr_name[2] == 'p' && attr_name[3] == 'e') {
-    if (val_len == 8 && attr_val[0] == 't' && attr_val[1] == 'e' && attr_val[2] == 'x' && attr_val[3] == 't' && attr_val[4] == '/' && attr_val[5] == 'c' && attr_val[6] == 's' && attr_val[7] == 's') {
-      return true;
-    }
-  }
-  // <input type="text"> → type 属性は冗長（デフォルトが text）
-  if (tag_len == 5 && tag[0] == 'i' && tag[1] == 'n' && tag[2] == 'p' && tag[3] == 'u' && tag[4] == 't' && attr_len == 4 && attr_name[0] == 't' && attr_name[1] == 'y' && attr_name[2] == 'p' && attr_name[3] == 'e') {
-    if (val_len == 4 && attr_val[0] == 't' && attr_val[1] == 'e' && attr_val[2] == 'x' && attr_val[3] == 't') {
-      return true;
-    }
-  }
-  // <form method="get"> → method 属性は冗長（デフォルトが get）
-  if (tag_len == 4 && tag[0] == 'f' && tag[1] == 'o' && tag[2] == 'r' && tag[3] == 'm' && attr_len == 6 && attr_name[0] == 'm' && attr_name[1] == 'e' && attr_name[2] == 't' && attr_name[3] == 'h' && attr_name[4] == 'o' && attr_name[5] == 'd') {
-    if (val_len == 3 && attr_val[0] == 'g' && attr_val[1] == 'e' && attr_val[2] == 't') {
-      return true;
-    }
-  }
-  // <button type="submit"> → type 属性は冗長（デフォルトが submit）
-  if (tag_len == 6 && tag[0] == 'b' && tag[1] == 'u' && tag[2] == 't' && tag[3] == 't' && tag[4] == 'o' && tag[5] == 'n' && attr_len == 4 && attr_name[0] == 't' && attr_name[1] == 'y' && attr_name[2] == 'p' && attr_name[3] == 'e') {
-    if (val_len == 6 && attr_val[0] == 's' && attr_val[1] == 'u' && attr_val[2] == 'b' && attr_val[3] == 'm' && attr_val[4] == 'i' && attr_val[5] == 't') {
+  for (auto const& rule : REDUNDANT_ATTRIBUTE_RULES) {
+    if (ci_equal(tag, tag_len, rule.tag) && ci_equal(attr_name, attr_len, rule.attr) && ci_equal(attr_val, val_len, rule.value)) {
       return true;
     }
   }
@@ -8210,21 +8240,7 @@ auto constexpr is_redundant_attribute(char const* tag, size_t tag_len, char cons
  * @brief 省略可能な終了タグか判定する
  */
 auto constexpr is_optional_end_tag(char const* tag, size_t tag_len) noexcept {
-  // oxfmt-ignore
-  return (tag_len == 2 && tag[0] == 'l' && tag[1] == 'i')
-      || (tag_len == 2 && tag[0] == 'd' && tag[1] == 't')
-      || (tag_len == 2 && tag[0] == 'd' && tag[1] == 'd')
-      || (tag_len == 1 && tag[0] == 'p')
-      || (tag_len == 2 && tag[0] == 't' && tag[1] == 'r')
-      || (tag_len == 2 && tag[0] == 't' && tag[1] == 'd')
-      || (tag_len == 2 && tag[0] == 't' && tag[1] == 'h')
-      || (tag_len == 5 && tag[0] == 't' && tag[1] == 'h' && tag[2] == 'e' && tag[3] == 'a' && tag[4] == 'd')
-      || (tag_len == 5 && tag[0] == 't' && tag[1] == 'b' && tag[2] == 'o' && tag[3] == 'd' && tag[4] == 'y')
-      || (tag_len == 5 && tag[0] == 't' && tag[1] == 'f' && tag[2] == 'o' && tag[3] == 'o' && tag[4] == 't')
-      || (tag_len == 6 && tag[0] == 'o' && tag[1] == 'p' && tag[2] == 't' && tag[3] == 'i' && tag[4] == 'o' && tag[5] == 'n')
-      || (tag_len == 7 && tag[0] == 'o' && tag[1] == 'p' && tag[2] == 't' && tag[3] == 'g' && tag[4] == 'r' && tag[5] == 'o' && tag[6] == 'u')
-      || (tag_len == 8 && tag[0] == 'c' && tag[1] == 'o' && tag[2] == 'l' && tag[3] == 'g' && tag[4] == 'r' && tag[5] == 'o' && tag[6] == 'u' && tag[7] == 'p')
-      || (tag_len == 7 && tag[0] == 'c' && tag[1] == 'a' && tag[2] == 'p' && tag[3] == 't' && tag[4] == 'i' && tag[5] == 'o' && tag[6] == 'n');
+  return table_contains_ci(tag, tag_len, OPTIONAL_END_TAG_NAMES);
 }
 
 /**
@@ -8247,20 +8263,7 @@ auto constexpr can_remove_attribute_quotes(char const* val, size_t len) noexcept
  * @brief void 要素タグか判定する（閉じタグが不要な HTML5 void 要素）
  */
 auto constexpr is_void_element(char const* tag, size_t tag_len) noexcept {
-  return (tag_len == 4 && tag[0] == 'a' && tag[1] == 'r' && tag[2] == 'e' && tag[3] == 'a')
-      || (tag_len == 4 && tag[0] == 'b' && tag[1] == 'a' && tag[2] == 's' && tag[3] == 'e')
-      || (tag_len == 2 && tag[0] == 'b' && tag[1] == 'r')
-      || (tag_len == 3 && tag[0] == 'c' && tag[1] == 'o' && tag[2] == 'l')
-      || (tag_len == 5 && tag[0] == 'e' && tag[1] == 'm' && tag[2] == 'b' && tag[3] == 'e' && tag[4] == 'd')
-      || (tag_len == 2 && tag[0] == 'h' && tag[1] == 'r')
-      || (tag_len == 3 && tag[0] == 'i' && tag[1] == 'm' && tag[2] == 'g')
-      || (tag_len == 5 && tag[0] == 'i' && tag[1] == 'n' && tag[2] == 'p' && tag[3] == 'u' && tag[4] == 't')
-      || (tag_len == 4 && tag[0] == 'l' && tag[1] == 'i' && tag[2] == 'n' && tag[3] == 'k')
-      || (tag_len == 4 && tag[0] == 'm' && tag[1] == 'e' && tag[2] == 't' && tag[3] == 'a')
-      || (tag_len == 5 && tag[0] == 'p' && tag[1] == 'a' && tag[2] == 'r' && tag[3] == 'a' && tag[4] == 'm')
-      || (tag_len == 6 && tag[0] == 's' && tag[1] == 'o' && tag[2] == 'u' && tag[3] == 'r' && tag[4] == 'c' && tag[5] == 'e')
-      || (tag_len == 5 && tag[0] == 't' && tag[1] == 'r' && tag[2] == 'a' && tag[3] == 'c' && tag[4] == 'k')
-      || (tag_len == 3 && tag[0] == 'w' && tag[1] == 'b' && tag[2] == 'r');
+  return table_contains_ci(tag, tag_len, VOID_ELEMENT_NAMES);
 }
 
 /**
@@ -8272,19 +8275,7 @@ auto constexpr is_void_element(char const* tag, size_t tag_len) noexcept {
 auto constexpr tag_equal_ci(char const* tag, size_t tag_len, char const* ref, size_t ref_len) noexcept -> bool;
 
 auto constexpr is_inline_tag(char const* tag, size_t tag_len) noexcept -> bool {
-  constexpr std::string_view names[] = {
-    "a", "abbr", "b", "bdi", "bdo", "button", "cite", "code", "data", "del", "dfn", "em", "i", "img", "input",
-    "ins", "kbd", "label", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var",
-  };
-  for (auto const n : names) {
-    if (n.size() != tag_len) continue;
-    auto eq = true;
-    for (size_t j = 0; j < tag_len && eq; ++j) {
-      eq = (tag[j] | 0x20) == n[j];
-    }
-    if (eq) return true;
-  }
-  return false;
+  return table_contains_ci(tag, tag_len, INLINE_TAG_NAMES);
 }
 
 /**
@@ -8368,9 +8359,7 @@ constexpr auto skip_markup_comment(char const* buf, size_t len, size_t& i) noexc
     while (i + 2 < len && !(buf[i] == '-' && buf[i + 1] == '-' && buf[i + 2] == '>')) {
       ++i;
     }
-    if (i + 2 < len) {
-      i += 3;
-    }
+    i = i + 2 < len ? i + 3 : len;
     return true;
   }
   return false;
@@ -8428,10 +8417,11 @@ constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out,
 /// @brief 属性値を出力バッファへ書き込む（冗長/空/布爾/クォート除去を適用）
 /// @return 次に処理すべき入力位置（値の終端）
 constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, size_t attr_len, size_t eq_pos, size_t val_start, char val_quote, size_t val_end, char* out, size_t& offset,
-                              size_t output_capacity, char const* tag_name, size_t tag_len, minify_markup_opt options, bool is_xml = false) noexcept -> size_t {
+                              size_t output_capacity, char const* tag_name, size_t tag_len, minify_markup_opt options, bool is_xml, bool& value_unquoted) noexcept -> size_t {
   // '=' が無ければ布爾属性（= なし）としてそのまま出力
   if (!(eq_pos < len && buf[eq_pos] == '=')) {
     emit_range(buf + attr_start, val_start - attr_start, out, offset, output_capacity);
+    value_unquoted = false;
     return val_start;
   }
   // 引用符を除いた値本体の範囲を計算
@@ -8448,6 +8438,7 @@ constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, si
     // 空値: <div class=""> → <div class>
     if (val_content_len == 0 && val_quote != '\0') {
       emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
+      value_unquoted = false;
       return val_end;
     }
     // 布爾属性: value が属性名と同一なら value を省略
@@ -8461,27 +8452,40 @@ constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, si
       }
       if (is_same && is_boolean_attribute(buf + attr_start, attr_len)) {
         emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
+        value_unquoted = false;
         return val_end;
       }
     }
   }
   // 通常属性: 安全ならクォートなしで出力（XML では常に保持）
-  auto const can_unquote = !is_xml && has_flag(options, minify_markup_opt::remove_quotes) && val_quote != '\0' && can_remove_attribute_quotes(buf + val_content_start, val_content_len);
-  auto const value_from  = can_unquote ? val_content_start : val_start;
-  auto const value_to    = can_unquote ? val_content_end : val_end;
+  auto can_unquote = !is_xml && has_flag(options, minify_markup_opt::remove_quotes) && val_quote != '\0' && can_remove_attribute_quotes(buf + val_content_start, val_content_len);
+  if (can_unquote) {
+    // 非クォート属性値の直後に自己閉じ '/' が来ると値に '/' が取り込まれるためクォートを保持する
+    auto next = val_end;
+    while (next < len && is_markup_space(buf[next])) {
+      ++next;
+    }
+    if (next < len && buf[next] == '/') {
+      can_unquote = false;
+    }
+  }
+  auto const value_from = can_unquote ? val_content_start : val_start;
+  auto const value_to = can_unquote ? val_content_end : val_end;
   emit_range(buf + attr_start, attr_len, out, offset, output_capacity);
   if (offset < output_capacity) {
     out[offset++] = '=';
   }
   emit_range(buf + value_from, value_to - value_from, out, offset, output_capacity);
+  value_unquoted = val_quote == '\0' || can_unquote;
   return val_end;
 }
 
 /// @brief 開きタグ <tag ...> を処理し、属性の最適化を施して出力する
-/// @param preserve_script_out script 系タグかつ non-JS (PyScript 等) の場合 true を返す出力パラメータ（省略可）
+/// @param script_mode_out script の内容モード（0=JS, 1=JSON, 2=preserve）の出力先（省略可）
+/// @param self_closing_out 自己閉じタグなら true を返す出力ポインタ（省略可）
 /// @return 次に処理すべき入力位置（タグの終端 '>' の直後）
 constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, size_t& offset, size_t output_capacity, minify_markup_opt options, unsigned* script_mode_out = nullptr,
-                             bool is_xml = false) noexcept -> size_t {
+                             bool* self_closing_out = nullptr, bool is_xml = false) noexcept -> size_t {
   auto tag_start = i + 1;
   auto tag_end   = tag_start;
   while (tag_end < len && buf[tag_end] != '>' && !is_markup_space(buf[tag_end])) {
@@ -8504,6 +8508,8 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
 
   // 属性を順次解析・出力する
   auto pos = tag_end;
+  auto last_value_unquoted = false;
+  auto self_closing = tag_len > 0 && buf[tag_end - 1] == '/';
   while (pos < len && buf[pos] != '>') {
     // 空白は次に有効な属性名（アルファベット/_/:）がある場合のみ単一空白に集約
     if (is_markup_space(buf[pos])) {
@@ -8521,12 +8527,19 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
     }
     // 自己閉じ '/' は直前の空白を落として出力（空白を足して出力を膨張させない）
     if (buf[pos] == '/') {
-      if (offset > 0 && out[offset - 1] == ' ')
+      if (last_value_unquoted) {
+        if (offset > 0 && out[offset - 1] != ' ' && offset < output_capacity) {
+          out[offset++] = ' ';
+        }
+      } else if (offset > 0 && out[offset - 1] == ' ') {
         --offset;
+      }
       if (offset < output_capacity) {
         out[offset++] = '/';
       }
       ++pos;
+      last_value_unquoted = false;
+      self_closing = true;
       continue;
     }
     // 属性名の開始: 名前・'='・値を解析して emit_attribute へ委譲
@@ -8536,10 +8549,13 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
         out[offset++] = buf[pos];
       }
       ++pos;
+      last_value_unquoted = false;
+      self_closing = false;
       continue;
     }
+    self_closing = false;
     auto attr_start = pos;
-    while (pos < len && buf[pos] != '=' && buf[pos] != '>' && !is_markup_space(buf[pos])) {
+    while (pos < len && buf[pos] != '=' && buf[pos] != '>' && buf[pos] != '/' && !is_markup_space(buf[pos])) {
       ++pos;
     }
     auto eq_pos = pos;
@@ -8609,13 +8625,15 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
       }
     }
 
-    pos = emit_attribute(buf, len, attr_start, attr_len, eq_pos, val_start, val_quote, val_end, out, offset, output_capacity, buf + tag_start, tag_len, options, is_xml);
+    pos = emit_attribute(buf, len, attr_start, attr_len, eq_pos, val_start, val_quote, val_end, out, offset, output_capacity, buf + tag_start, tag_len, options, is_xml, last_value_unquoted);
   }
 
   // 不要な末尾空白を削って '>' を出力
   while (offset > 0 && out[offset - 1] == ' ') {
     --offset;
   }
+  if (self_closing_out)
+    *self_closing_out = self_closing;
   if (pos < len && buf[pos] == '>') {
     if (offset < output_capacity) {
       out[offset++] = '>';
@@ -8627,21 +8645,10 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
   return pos;
 }
 
-/// @brief 直前に空白があれば削ってから 1 文字を出力する
-constexpr void emit_trimmed(char c, char* out, size_t& offset, size_t output_capacity) noexcept {
-  if (offset > 0 && out[offset - 1] == ' ') {
-    --offset;
-  }
-  if (offset < output_capacity) {
-    out[offset++] = c;
-  }
-}
-
 /// @brief 遅延空白を出力するか判定し、必要なら 1 文字出力する
-constexpr void flush_pending_space(char prev, char c, char* out, size_t& offset, size_t output_capacity, bool& pending_space, bool after_inline_tag = false) noexcept {
-  auto const prev_ok = prev != '\0' && prev != '<' && prev != '=' && prev != '/' && (prev != '>' || after_inline_tag);
-  auto const emit    = prev_ok && c != '>' && c != '=' && c != '/';
-  if (emit && offset < output_capacity) {
+constexpr void flush_pending_space(char prev, char* out, size_t& offset, size_t output_capacity, bool& pending_space, bool after_tag, bool after_inline_tag = false) noexcept {
+  auto const prev_ok = prev != '\0' && prev != '<' && !(after_tag && !after_inline_tag);
+  if (prev_ok && offset < output_capacity) {
     out[offset++] = ' ';
   }
   pending_space = false;
@@ -9043,10 +9050,13 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
   auto pending_space   = false;
   // 直前に出力したタグがインライン要素なら、その後ろの空白は 1 個残す
   auto last_tag_inline = false;
+  // 直前の出力がタグ終端 '>' か（本文中の '>' と区別する）
+  auto after_tag = false;
   auto in_style        = false;
   char css_quote = '\0';
   auto css_escaped = false;
   auto css_last_escaped = false;
+  auto css_brace_depth = 0uz;
   auto const len       = std::char_traits<char>::length(input);
 
   auto const is_style_close = [&](std::size_t pos) noexcept {
@@ -9066,7 +9076,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
     if (is_xml && i + 8 < len && input[i] == '<' && input[i + 1] == '!' && input[i + 2] == '[' && input[i + 3] == 'C' && input[i + 4] == 'D' && input[i + 5] == 'A' && input[i + 6] == 'T' &&
         input[i + 7] == 'A' && input[i + 8] == '[') {
       if (pending_space && offset > 0 && offset < output_capacity) {
-        flush_pending_space(output[offset - 1], '<', output, offset, output_capacity, pending_space, last_tag_inline);
+        flush_pending_space(output[offset - 1], output, offset, output_capacity, pending_space, after_tag, last_tag_inline);
       }
       pending_space = false;
       auto end = i + 9;
@@ -9098,8 +9108,10 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
         css_quote = '\0';
         css_escaped = false;
         css_last_escaped = false;
+        css_brace_depth = 0;
         if (emit_close_tag(input, len, i, output, offset, output_capacity, options, is_xml)) {
           last_tag_inline = false;
+          after_tag = true;
           continue;
         }
       }
@@ -9122,11 +9134,14 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
           continue;
         }
 
-        // /* */ コメント除去
+        // /* */ コメント除去（</style> はコメント内でも要素を終了させるため超えて走査しない）
         if (c == '/' && i + 1 < len && input[i + 1] == '*') {
           i += 2;
-          while (i + 1 < len && !(input[i] == '*' && input[i + 1] == '/')) ++i;
-          if (i + 1 < len) i += 2;
+          while (i + 1 < len && !(input[i] == '*' && input[i + 1] == '/') && !is_style_close(i))
+            ++i;
+          if (!is_style_close(i)) {
+            i = i + 1 < len ? i + 2 : len;
+          }
           pending_space = true;
           continue;
         }
@@ -9138,48 +9153,61 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
           continue;
         }
 
-        // CSS 構文文字の前の不要な空白を除去
-        if (pending_space && (c == '{' || c == '}' || c == ':' || c == ';')) {
-          if (!css_last_escaped && offset > 0 && output[offset - 1] == ' ')
-            --offset;
-          pending_space = false;
-        }
-
         // 末尾のセミコロンを } の前に除去
         if (!css_last_escaped && c == '}' && offset > 0 && output[offset - 1] == ';') {
           --offset;
         }
 
-        // 遅延空白を出力（セレクタ間のスペースは保持）
-        // CSS 構文文字の直後の空白は除去（{ : ; の後の空白）
-        if (pending_space && offset > 0) {
-          auto const prev = output[offset - 1];
-          auto const emit_css = prev != '\0' && (css_last_escaped || (prev != '<' && prev != '>' && prev != '=' && prev != '/' && prev != '{' && prev != ':' && prev != ';')) && c != '>' && c != '=' &&
-                                c != '/' && c != '{' && c != '}' && c != ':';
-          if (emit_css && offset < output_capacity) {
-            output[offset++] = ' ';
-            css_last_escaped = false;
+        // セレクタ部（brace depth 0）の ':' 前空白と `--prop: ;` / `--prop: }` の空白は保持する
+        if (pending_space) {
+          auto const preserve_colon_space = c == ':' && css_brace_depth == 0;
+          auto const preserve_custom_prop_space = (c == ';' || c == '}') && offset > 0 && output[offset - 1] == ':';
+          // CSS 構文文字の前の不要な空白を除去
+          if ((c == '{' || c == '}' || (c == ':' && !preserve_colon_space) || c == ';') && !preserve_custom_prop_space) {
+            if (!css_last_escaped && offset > 0 && output[offset - 1] == ' ' && !(offset >= 2 && output[offset - 2] == ':'))
+              --offset;
+            pending_space = false;
           }
-          pending_space = false;
+          // 遅延空白を出力（セレクタ間のスペースは保持）
+          // CSS 構文文字の直後の空白は除去（{ : ; の後の空白）
+          if (pending_space && offset > 0) {
+            auto const prev = output[offset - 1];
+            auto const prev_ok = prev != '\0' && (css_last_escaped || (prev != '<' && prev != '>' && prev != '=' && prev != '/' && prev != '{' && prev != ':' && prev != ';'));
+            auto const next_ok = c != '>' && c != '=' && c != '/' && c != '{' && (c != '}' || preserve_custom_prop_space) && (c != ':' || preserve_colon_space);
+            auto const emit_css = (prev_ok || preserve_custom_prop_space) && next_ok;
+            if (emit_css && offset < output_capacity) {
+              output[offset++] = ' ';
+              css_last_escaped = false;
+            }
+            pending_space = false;
+          }
         }
 
-        if (c == '\\') {
-          if (offset < output_capacity)
-            output[offset++] = c;
-          ++i;
-          if (i < len && !is_style_close(i)) {
+        auto const flags = CSS_CHAR_FLAGS[static_cast<unsigned char>(c)];
+        if (flags != 0) {
+          if (flags & 1) {
             if (offset < output_capacity)
-              output[offset++] = input[i];
-            css_last_escaped = true;
+              output[offset++] = c;
             ++i;
-          } else {
-            css_last_escaped = false;
+            if (i < len && !is_style_close(i)) {
+              if (offset < output_capacity)
+                output[offset++] = input[i];
+              css_last_escaped = true;
+              ++i;
+            } else {
+              css_last_escaped = false;
+            }
+            continue;
           }
-          continue;
-        }
-        if (c == '"' || c == '\'') {
-          css_quote = c;
-          css_escaped = false;
+          if (flags & 2) {
+            css_quote = c;
+            css_escaped = false;
+          }
+          if (flags & 4) {
+            ++css_brace_depth;
+          } else if (flags & 8 && css_brace_depth > 0) {
+            --css_brace_depth;
+          }
         }
         if (offset < output_capacity) output[offset++] = c;
         css_last_escaped = false;
@@ -9197,7 +9225,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
       if (structural) {
         if (offset > 0 && output[offset - 1] == ' ') --offset;
       } else if (pending_space && offset > 0 && offset < output_capacity) {
-        flush_pending_space(output[offset - 1], '{', output, offset, output_capacity, pending_space, last_tag_inline);
+        flush_pending_space(output[offset - 1], output, offset, output_capacity, pending_space, after_tag, last_tag_inline);
       }
       pending_space = false;
       // {{ から最初に現れる }} までをそのまま出力する
@@ -9220,6 +9248,7 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
       }
       i             = j;
       pending_space = false;
+      after_tag = false;
       if (structural) {
         while (i < len && is_markup_space(input[i])) ++i;
       }
@@ -9239,24 +9268,35 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
       if (offset > 0 && output[offset - 1] == ' ') {
         --offset;
       }
-      if (this_tag_inline && pending_space && offset > 0 && offset < output_capacity && (output[offset - 1] != '>' || last_tag_inline)) {
+      if (this_tag_inline && pending_space && offset > 0 && offset < output_capacity && (!after_tag || last_tag_inline)) {
         output[offset++] = ' ';
       }
       pending_space = false;
 
       // 閉じタグ処理（void / 省略可能ならスキップ、それ以外は出力）
+      auto const before_close = offset;
       if (emit_close_tag(input, len, i, output, offset, output_capacity, options, is_xml)) {
         last_tag_inline = this_tag_inline;
+        if (offset > before_close) {
+          after_tag = true;
+        }
         continue;
       }
       // 開いたタグ: <! や <? 等はそのまま出力、通常タグは属性最適化
       if (i + 1 < len && input[i + 1] != '/' && input[i + 1] != '!' && input[i + 1] != '?') {
         // script_mode: 0 = JS (minify_js), 1 = importmap (minify_json), 2 = preserve
         auto script_mode = 0u;
-        i = emit_open_tag(input, len, i, output, offset, output_capacity, options, &script_mode, is_xml);
+        auto self_closing = false;
+        i = emit_open_tag(input, len, i, output, offset, output_capacity, options, &script_mode, &self_closing, is_xml);
         last_tag_inline = this_tag_inline;
-        if (!is_xml && is_tag("style")) {
+        after_tag = true;
+        if (!is_xml && is_tag("style") && !self_closing) {
           in_style = true;
+          css_brace_depth = 0;
+          css_quote = '\0';
+          css_escaped = false;
+          css_last_escaped = false;
+          after_tag = false;
         }
         // <script> は type に応じて JS / JSON 最小化、<pre> / <textarea> と preserve_script 指定時は終了タグまで透過コピーする（XML では無効）
         auto const is_script = is_tag("script");
@@ -9277,21 +9317,17 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
             }
           }
           i = close;
+          auto const before_close_content = offset;
           emit_close_tag(input, len, i, output, offset, output_capacity, options, is_xml);
+          after_tag = offset > before_close_content;
         }
         continue;
       }
 
+      after_tag = false;
       if (offset < output_capacity) {
         output[offset++] = c;
       }
-      ++i;
-      continue;
-    }
-
-    // テキスト中の '>' は直前に空白があれば削ってから出力する
-    if (c == '>') {
-      emit_trimmed(c, output, offset, output_capacity);
       ++i;
       continue;
     }
@@ -9305,11 +9341,12 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
 
     // 遅延された空白を出力するか判定してから文字を出力
     if (pending_space && offset > 0) {
-      flush_pending_space(output[offset - 1], c, output, offset, output_capacity, pending_space, last_tag_inline);
+      flush_pending_space(output[offset - 1], output, offset, output_capacity, pending_space, after_tag, last_tag_inline);
     }
     if (offset < output_capacity) {
       output[offset++] = c;
     }
+    after_tag = false;
     ++i;
   }
 
