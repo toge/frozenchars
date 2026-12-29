@@ -2203,6 +2203,9 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
   auto in_double     = false;
   auto in_backtick   = false;
   auto in_bracket    = false;
+  auto bracket_nested = false;
+  auto bracket_quote = '\0';
+  auto bracket_depth = 0uz;
   auto pending_space = false;
   auto const len     = std::char_traits<char>::length(input);
   // 括弧の深さと、各深さの開き括弧が CAST 系関数のものかのビット集合（64 段まで追跡）
@@ -2263,7 +2266,28 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
       if (offset < output_capacity) {
         output[offset++] = c;
       }
-      if (c == ']') {
+      if (bracket_nested) {
+        // 配列添字など式に続く `[` は入れ子を数える
+        if (bracket_quote != '\0') {
+          if (c == bracket_quote) {
+            if ((c == '\'' || c == '"') && i + 1 < len && input[i + 1] == c) {
+              if (offset < output_capacity) {
+                output[offset++] = c;
+              }
+              i += 2;
+              continue;
+            }
+            bracket_quote = '\0';
+          }
+        } else if (c == '\'' || c == '"' || c == '`') {
+          bracket_quote = c;
+        } else if (c == '[') {
+          ++bracket_depth;
+        } else if (c == ']' && --bracket_depth == 0) {
+          in_bracket = false;
+          bracket_quote = '\0';
+        }
+      } else if (c == ']') {
         if (i + 1 < len && input[i + 1] == ']') {
           // SQL Server のブラケット識別子は `]]` で `]` をエスケープする
           if (offset < output_capacity) {
@@ -2273,6 +2297,7 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
           continue;
         }
         in_bracket = false;
+        bracket_depth = 0;
       }
       ++i;
       continue;
@@ -2354,6 +2379,9 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
       in_backtick = true;
     } else if (c == '[') {
       in_bracket = true;
+      bracket_depth = 1;
+      bracket_quote = '\0';
+      bracket_nested = detail::sql_bracket_opens_nested(input, i);
     }
     if (offset < output_capacity) {
       output[offset++] = c;

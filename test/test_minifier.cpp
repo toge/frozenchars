@@ -990,6 +990,66 @@ TEST_CASE("sql_uppercase_keywords", "[minifier]")
   auto constexpr q10 = sql_uppercase_keywords("select [a]]select] from t"_fs);
   static_assert(q10.sv() == "SELECT [a]]select] FROM t");
   REQUIRE(q10.sv() == "SELECT [a]]select] FROM t");
+
+  auto constexpr q11 = sql_uppercase_keywords("select a[b[select]] from t"_fs);
+  static_assert(q11.sv() == "SELECT a[b[select]] FROM t");
+  REQUIRE(q11.sv() == "SELECT a[b[select]] FROM t");
+
+  auto constexpr q12 = sql_uppercase_keywords("select a[b[c[select]]] from t"_fs);
+  static_assert(q12.sv() == "SELECT a[b[c[select]]] FROM t");
+  REQUIRE(q12.sv() == "SELECT a[b[c[select]]] FROM t");
+
+  auto constexpr q13 = sql_uppercase_keywords("select [abc[]]select] from t"_fs);
+  static_assert(q13.sv() == "SELECT [abc[]]select] FROM t");
+  REQUIRE(q13.sv() == "SELECT [abc[]]select] FROM t");
+
+  auto constexpr q14 = sql_uppercase_keywords("select [a[b] from t"_fs);
+  static_assert(q14.sv() == "SELECT [a[b] FROM t");
+  REQUIRE(q14.sv() == "SELECT [a[b] FROM t");
+
+  auto constexpr q15 = sql_uppercase_keywords("select [a[b]]] from t"_fs);
+  static_assert(q15.sv() == "SELECT [a[b]]] FROM t");
+  REQUIRE(q15.sv() == "SELECT [a[b]]] FROM t");
+
+  auto constexpr q16 = sql_uppercase_keywords("select a['['] from t"_fs);
+  static_assert(q16.sv() == "SELECT a['['] FROM t");
+  REQUIRE(q16.sv() == "SELECT a['['] FROM t");
+
+  auto constexpr q17 = sql_uppercase_keywords("select a[']'] from t"_fs);
+  static_assert(q17.sv() == "SELECT a[']'] FROM t");
+  REQUIRE(q17.sv() == "SELECT a[']'] FROM t");
+
+  auto constexpr q18 = sql_uppercase_keywords("select a[b['[']] from t"_fs);
+  static_assert(q18.sv() == "SELECT a[b['[']] FROM t");
+  REQUIRE(q18.sv() == "SELECT a[b['[']] FROM t");
+
+  auto constexpr q19 = sql_uppercase_keywords("select a[\"[\"] from t"_fs);
+  static_assert(q19.sv() == "SELECT a[\"[\"] FROM t");
+  REQUIRE(q19.sv() == "SELECT a[\"[\"] FROM t");
+
+  auto constexpr q20 = sql_uppercase_keywords("select[a]]select] from t"_fs);
+  static_assert(q20.sv() == "SELECT[a]]select] FROM t");
+  REQUIRE(q20.sv() == "SELECT[a]]select] FROM t");
+
+  auto constexpr q21 = sql_uppercase_keywords("select ARRAY[b[1]] from t"_fs);
+  static_assert(q21.sv() == "SELECT ARRAY[b[1]] FROM t");
+  REQUIRE(q21.sv() == "SELECT ARRAY[b[1]] FROM t");
+
+  auto constexpr q22 = sql_uppercase_keywords("select f()[b[select]] from t"_fs);
+  static_assert(q22.sv() == "SELECT f()[b[select]] FROM t");
+  REQUIRE(q22.sv() == "SELECT f()[b[select]] FROM t");
+
+  auto constexpr q23 = sql_uppercase_keywords("select a['\"['] from t"_fs);
+  static_assert(q23.sv() == "SELECT a['\"['] FROM t");
+  REQUIRE(q23.sv() == "SELECT a['\"['] FROM t");
+
+  auto constexpr q24 = sql_uppercase_keywords("select a[\"'[\"] from t"_fs);
+  static_assert(q24.sv() == "SELECT a[\"'[\"] FROM t");
+  REQUIRE(q24.sv() == "SELECT a[\"'[\"] FROM t");
+
+  auto constexpr q25 = sql_uppercase_keywords("select t.value[b[1]] from t"_fs);
+  static_assert(q25.sv() == "SELECT t.VALUE[b[1]] FROM t");
+  REQUIRE(q25.sv() == "SELECT t.VALUE[b[1]] FROM t");
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -1823,8 +1883,33 @@ TEST_CASE("minify_sql - 回帰: ブラケット識別子の ]] と未終端コ�
   using frozenchars::minify_sql;
   static_assert(minify_sql("SELECT [a]]--b] FROM t").sv() == "SELECT [a]]--b] FROM t");
   static_assert(minify_sql("SELECT [a]] b] FROM t").sv() == "SELECT [a]] b] FROM t");
+  static_assert(minify_sql("SELECT a[b[1]] FROM t WHERE x = 1").sv() == "SELECT a[b[1]] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a[b[c[1]]] FROM t WHERE x = 1").sv() == "SELECT a[b[c[1]]] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a[b[1] + c[2]] FROM t WHERE x = 1").sv() == "SELECT a[b[1] + c[2]] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a[b[1]], [x]]y] FROM t WHERE z = 2").sv() == "SELECT a[b[1]],[x]]y] FROM t WHERE z=2");
+  static_assert(minify_sql("SELECT [abc[]]--x] FROM t").sv() == "SELECT [abc[]]--x] FROM t");
+  static_assert(minify_sql("SELECT [a[b] FROM t WHERE x = 1").sv() == "SELECT [a[b] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT [a[b]]] FROM t WHERE x = 1").sv() == "SELECT [a[b]]] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a[b[1]]").sv() == "SELECT a[b[1]]");
+  static_assert(minify_sql("SELECT a[b[1]").sv() == "SELECT a[b[1]");
+  static_assert(minify_sql("SELECT a['['] FROM t WHERE x = 1").sv() == "SELECT a['['] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a[']'] FROM t WHERE x = 1").sv() == "SELECT a[']'] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a[b['[']] FROM t WHERE x = 1").sv() == "SELECT a[b['[']] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a[\"[\"] FROM t WHERE x = 1").sv() == "SELECT a[\"[\"] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT f()[b[1]] FROM t WHERE x = 1").sv() == "SELECT f()[b[1]] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a[1][b[2]] FROM t WHERE x = 1").sv() == "SELECT a[1][b[2]] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT \"a\"[b[1]] FROM t WHERE x = 1").sv() == "SELECT \"a\"[b[1]] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT `a`[b[1]] FROM t WHERE x = 1").sv() == "SELECT `a`[b[1]] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT[a]]--b] FROM t").sv() == "SELECT[a]]--b] FROM t");
+  static_assert(minify_sql("SELECT ARRAY[b[1]] FROM t WHERE x = 1").sv() == "SELECT ARRAY[b[1]] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a['\"['] FROM t WHERE x = 1").sv() == "SELECT a['\"['] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT a[\"'[\"] FROM t WHERE x = 1").sv() == "SELECT a[\"'[\"] FROM t WHERE x=1");
+  static_assert(minify_sql("SELECT t.value[b[1]] FROM t WHERE x = 1").sv() == "SELECT t.value[b[1]] FROM t WHERE x=1");
   static_assert(minify_sql("SELECT 1 /* abc").sv() == "SELECT 1");
   REQUIRE(minify_sql("SELECT [a]]--b] FROM t").sv() == "SELECT [a]]--b] FROM t");
+  REQUIRE(minify_sql("SELECT a[b[1]] FROM t WHERE x = 1").sv() == "SELECT a[b[1]] FROM t WHERE x=1");
+  REQUIRE(minify_sql("SELECT [abc[]]--x] FROM t").sv() == "SELECT [abc[]]--x] FROM t");
+  REQUIRE(minify_sql("SELECT [a[b]]] FROM t WHERE x = 1").sv() == "SELECT [a[b]]] FROM t WHERE x=1");
   REQUIRE(minify_sql("SELECT 1 /* abc").sv() == "SELECT 1");
 }
 
