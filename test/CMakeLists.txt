@@ -897,6 +897,20 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME chrono_format_iso_datetime_year_wrapped
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/chrono_format_iso_datetime_year_wrapped.cpp
+  EXPECTED_TEXT "format_iso_datetime: year must be in 0..9999"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
+  NAME chrono_format_iso_datetime_sys_seconds_min
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/chrono_format_iso_datetime_sys_seconds_min.cpp
+  EXPECTED_TEXT "format_iso_datetime: year must be in 0..9999"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
   NAME chrono_format_iso_date_invalid_calendar
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/chrono_format_iso_date_invalid_calendar.cpp
   EXPECTED_TEXT "format_iso_date: ymd must be a valid calendar date"

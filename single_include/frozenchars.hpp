@@ -18503,11 +18503,16 @@ namespace detail {
 template <bool WithZ>
 [[nodiscard]] constexpr auto format_iso_datetime_impl(std::chrono::sys_seconds tp) noexcept -> FrozenString<21> {
   using namespace std::chrono;
+  // year_month_day は year を 16bit で保持するため、先に sys_seconds で範囲を検証して
+  // 年ラップアラウンドや floor<days> での桁あふれを防ぐ。上限は year 10000 の
+  // 変換に依存しないよう、9999-12-31 に 1 日足して求める。
+  auto constexpr min_tp = sys_seconds{sys_days{year{0} / January / 1}};
+  auto constexpr max_tp = sys_seconds{sys_days{year{9999} / December / 31}} + days{1};
+  FROZENCHARS_PRECONDITION(tp >= min_tp && tp < max_tp, "format_iso_datetime: year must be in 0..9999");
   auto const dd = floor<days>(tp);
   auto const ymd = year_month_day{dd};
   auto const tod = hh_mm_ss{tp - dd};
   auto const y = static_cast<int>(ymd.year());
-  FROZENCHARS_PRECONDITION(y >= 0 && y <= 9999, "format_iso_datetime: year must be in 0..9999");
   auto const m = static_cast<unsigned>(ymd.month());
   auto const d = static_cast<unsigned>(ymd.day());
   auto const h = static_cast<unsigned>(tod.hours().count());
