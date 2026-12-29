@@ -256,6 +256,56 @@ else()
 endif()
 unset(_frozenchars_saved_try_compile_target_type)
 
+function(_frozenchars_test_compile_flags out_var)
+  string(TOUPPER "${CMAKE_BUILD_TYPE}" _config)
+  set(_flags "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_config}}")
+  # 本体の frozenchars ターゲットと同じコンパイル時評価ステップ数を指定する。
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    string(APPEND _flags " -fconstexpr-ops-limit=2147483647 -fconstexpr-loop-limit=100000000")
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    string(APPEND _flags " -fconstexpr-steps=100000000")
+  elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    string(APPEND _flags " /constexpr:steps10000000")
+  endif()
+  set(${out_var} "${_flags}" PARENT_SCOPE)
+endfunction()
+
+# ヘッダ単体でインクルードできることを確認する（直接 #include 漏れの検出）。
+function(add_standalone_header_test HEADER)
+  string(REPLACE "/" "_" _case_name "${HEADER}")
+  string(REPLACE "." "_" _case_name "${_case_name}")
+  set(_work_dir "${CMAKE_CURRENT_BINARY_DIR}/standalone_headers/${_case_name}")
+
+  _frozenchars_test_compile_flags(_flags)
+  if(MSVC)
+    set(_std_flag "/std:c++latest")
+    set(_compile_flag "/c")
+    set(_out_flag "/Fo")
+    set(_inc_flag "/I")
+  else()
+    set(_std_flag "-std=c++23")
+    set(_compile_flag "-c")
+    set(_out_flag "-o")
+    set(_inc_flag "-I")
+  endif()
+  string(APPEND _flags " ${_std_flag}")
+
+  add_test(
+    NAME standalone_${_case_name}
+    COMMAND ${CMAKE_COMMAND}
+            -DHEADER=${HEADER}
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DFLAGS=${_flags}"
+            -DINCLUDE_DIR=${CMAKE_SOURCE_DIR}/include
+            -DOUT_FLAG=${_out_flag}
+            -DINC_FLAG=${_inc_flag}
+            -DCOMPILE_FLAG=${_compile_flag}
+            -DWORK_DIR=${_work_dir}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/compile_standalone_header.cmake
+  )
+  set_tests_properties(standalone_${_case_name} PROPERTIES TIMEOUT 300)
+endfunction()
+
 # compile-fail ケースは ctest のテストとして登録する。
 # 静的_assert のメッセージを変更したら EXPECTED_TEXT も更新すること。
 function(add_compile_fail_test)
@@ -276,16 +326,8 @@ function(add_compile_fail_test)
     set(_inc_flag "-I")
   endif()
 
-  string(TOUPPER "${CMAKE_BUILD_TYPE}" _config)
-  set(_flags "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_config}} ${_std_flag}")
-  # 本体の frozenchars ターゲットと同じコンパイル時評価ステップ数を指定する。
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    string(APPEND _flags " -fconstexpr-ops-limit=2147483647 -fconstexpr-loop-limit=100000000")
-  elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    string(APPEND _flags " -fconstexpr-steps=100000000")
-  elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    string(APPEND _flags " /constexpr:steps10000000")
-  endif()
+  _frozenchars_test_compile_flags(_flags)
+  string(APPEND _flags " ${_std_flag}")
 
   add_test(
     NAME compile_fail_${ARG_NAME}
@@ -306,6 +348,27 @@ function(add_compile_fail_test)
   )
   set_tests_properties(compile_fail_${ARG_NAME} PROPERTIES TIMEOUT 300)
 endfunction()
+
+foreach(_header IN ITEMS
+    frozenchars/detail/freeze_impl.hpp
+    frozenchars/detail/number_conv.hpp
+    frozenchars/string.hpp
+    frozenchars/freeze.hpp
+    frozenchars/frozen_format.hpp
+    frozenchars/trie_index.hpp
+    frozenchars/detail/unique_keys.hpp
+    frozenchars/set.hpp
+    frozenchars/bimap.hpp
+    frozenchars/wildcard.hpp
+    frozenchars/url.hpp
+    frozenchars/log.hpp
+    frozenchars/ctre.hpp
+    frozenchars/hash.hpp
+    frozenchars/case_conv.hpp
+    frozenchars/char_pred.hpp
+    frozenchars/concepts.hpp)
+  add_standalone_header_test(${_header})
+endforeach()
 
 add_compile_fail_test(
   NAME frozen_map_duplicate_keys

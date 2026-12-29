@@ -1,10 +1,14 @@
 #pragma once
 
+#include "../string.hpp"
 #include "char_utils.hpp"
-#include <cstddef>
+
 #include <algorithm>
+#include <concepts>
+#include <cstddef>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 namespace frozenchars::detail {
 

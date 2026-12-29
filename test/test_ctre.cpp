@@ -146,4 +146,25 @@ TEST_CASE("ctre_* wrappers are constexpr") {
   SUCCEED();
 }
 
+TEST_CASE("ctre_* wrappers forward variadic arguments and conditional noexcept") {
+  static constexpr auto pattern = FrozenString{"abcde"};
+  static constexpr std::string_view text = "abcde";
+  static_assert(ctre_match<pattern>(text.begin(), text.end()));
+  static_assert(ctre_search<pattern>(text.begin(), text.end()));
+  static_assert(ctre_starts_with<pattern>(text.begin(), text.end()));
+  static_assert(ctre_range<pattern>(text.begin(), text.end()).begin() != ctre_range<pattern>(text.begin(), text.end()).end());
+  static_assert(ctre_tokenize<pattern>(text.begin(), text.end()).begin() != ctre_tokenize<pattern>(text.begin(), text.end()).end());
+  static_assert(ctre_split<pattern>(text.begin(), text.end()).begin() != ctre_split<pattern>(text.begin(), text.end()).end());
+  static_assert(ctre_search_all<pattern>(text.begin(), text.end()).begin() != ctre_search_all<pattern>(text.begin(), text.end()).end());
+
+  static_assert(noexcept(ctre_match<pattern>(text)) == noexcept(ctre::match<to_ctre<pattern>()>(text)));
+  static_assert(noexcept(ctre_search<pattern>(text)) == noexcept(ctre::search<to_ctre<pattern>()>(text)));
+  static_assert(noexcept(ctre_starts_with<pattern>(text)) == noexcept(ctre::starts_with<to_ctre<pattern>()>(text)));
+  static_assert(noexcept(ctre_range<pattern>(text)) == noexcept(ctre::search_all<to_ctre<pattern>()>(text)));
+  static_assert(noexcept(ctre_tokenize<pattern>(text)) == noexcept(ctre::tokenize<to_ctre<pattern>()>(text)));
+  static_assert(noexcept(ctre_split<pattern>(text)) == noexcept(ctre::split<to_ctre<pattern>()>(text)));
+  static_assert(noexcept(ctre_search_all<pattern>(text)) == noexcept(ctre::search_all<to_ctre<pattern>()>(text)));
+  REQUIRE(ctre_match<pattern>(text.begin(), text.end()));
+}
+
 #endif // __has_include(<ctll/fixed_string.hpp>)

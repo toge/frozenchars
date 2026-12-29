@@ -106,13 +106,20 @@ inline constexpr std::size_t hash_v = fnv1a(S.sv());
  */
 template <typename T>
 struct constexpr_hash {
+  using is_transparent = void;
+
   /**
    * @brief ハッシュ値を計算する
    *
+   * @tparam U ハッシュ対象の型（T または変換可能な関連型）
    * @param value 対象の値
    * @return std::size_t ハッシュ値
    */
-  [[nodiscard]] constexpr auto operator()(T const& value) const noexcept -> std::size_t {
+  template <typename U = T>
+    requires requires(U const& value) {
+      { fnv1a(value) } -> std::convertible_to<std::size_t>;
+    }
+  [[nodiscard]] constexpr auto operator()(U const& value) const noexcept -> std::size_t {
     return fnv1a(value);
   }
 };
@@ -146,6 +153,7 @@ struct constexpr_hash {
  * @return std::size_t 結合後のハッシュ値
  */
 template <typename... Rest>
+  requires(sizeof...(Rest) > 0 && (std::convertible_to<Rest, std::size_t> && ...))
 [[nodiscard]] constexpr auto hash_combine(std::size_t const h1, std::size_t const h2, Rest... rest) noexcept -> std::size_t {
   return hash_combine(hash_combine(h1, h2), rest...);
 }

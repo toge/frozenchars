@@ -5,6 +5,7 @@
 #include "frozenchars/string.hpp"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <string_view>
 

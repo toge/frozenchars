@@ -93,6 +93,24 @@ concept ParseNumberTarget =
   || std::same_as<std::remove_cv_t<T>, float>
   || std::same_as<std::remove_cv_t<T>, double>;
 
+namespace detail {
+
+/**
+ * @brief Hex/Bin/Oct タグの値を符号なし整数へ正規化する
+ *
+ * plain char は環境により符号付き/符号なしが異なるため unsigned char を経由する。
+ */
+template <typename T>
+constexpr auto to_tag_value(T v) noexcept -> unsigned long long {
+  if constexpr (std::same_as<std::remove_cv_t<T>, char>) {
+    return static_cast<unsigned char>(v);
+  } else {
+    return static_cast<unsigned long long>(v);
+  }
+}
+
+} // namespace detail
+
 /**
  * @brief 整数値を16進数表現するためのタグ
  *
@@ -105,7 +123,7 @@ struct Hex {
    */
   template <Integral T>
     requires(!std::same_as<std::remove_cv_t<T>, bool>)
-  constexpr Hex(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
+  constexpr Hex(T v) noexcept : value(detail::to_tag_value(v)) {}
 };
 
 /**
@@ -120,7 +138,7 @@ struct Bin {
    */
   template <Integral T>
     requires(!std::same_as<std::remove_cv_t<T>, bool>)
-  constexpr Bin(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
+  constexpr Bin(T v) noexcept : value(detail::to_tag_value(v)) {}
 };
 
 /**
@@ -135,7 +153,7 @@ struct Oct {
    */
   template <Integral T>
     requires(!std::same_as<std::remove_cv_t<T>, bool>)
-  constexpr Oct(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
+  constexpr Oct(T v) noexcept : value(detail::to_tag_value(v)) {}
 };
 
 /**
@@ -228,7 +246,7 @@ constexpr bool is_xdigit(char c) noexcept {
  * @return true 制御文字（0x00-0x1F, 0x7F）の場合
  */
 constexpr bool is_cntrl(char c) noexcept {
-  return (c >= 0 && c <= '\x1F') || c == '\x7F';
+  return static_cast<unsigned char>(c) <= 0x1F || c == '\x7F';
 }
 
 /**
@@ -493,6 +511,7 @@ template <size_t N, PipeAdaptor Adaptor>
 #include <ostream>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 namespace frozenchars {
 
@@ -906,13 +925,20 @@ inline constexpr std::size_t hash_v = fnv1a(S.sv());
  */
 template <typename T>
 struct constexpr_hash {
+  using is_transparent = void;
+
   /**
    * @brief ハッシュ値を計算する
    *
+   * @tparam U ハッシュ対象の型（T または変換可能な関連型）
    * @param value 対象の値
    * @return std::size_t ハッシュ値
    */
-  [[nodiscard]] constexpr auto operator()(T const& value) const noexcept -> std::size_t {
+  template <typename U = T>
+    requires requires(U const& value) {
+      { fnv1a(value) } -> std::convertible_to<std::size_t>;
+    }
+  [[nodiscard]] constexpr auto operator()(U const& value) const noexcept -> std::size_t {
     return fnv1a(value);
   }
 };
@@ -946,6 +972,7 @@ struct constexpr_hash {
  * @return std::size_t 結合後のハッシュ値
  */
 template <typename... Rest>
+  requires(sizeof...(Rest) > 0 && (std::convertible_to<Rest, std::size_t> && ...))
 [[nodiscard]] constexpr auto hash_combine(std::size_t const h1, std::size_t const h2, Rest... rest) noexcept -> std::size_t {
   return hash_combine(hash_combine(h1, h2), rest...);
 }
@@ -976,258 +1003,6 @@ namespace frozenchars::literals {
 // ---- end frozenchars/hash.hpp ----
 // ---- begin frozenchars/freeze.hpp ----
 
-// ---- begin frozenchars/detail/number_conv.hpp ----
-
-
-#include <array>
-#include <bit>
-#include <cstdint>
-#if __STDC_HOSTED__ == 1 && defined(__has_include) && __has_include(<charconv>)
-#include <charconv>
-#define FROZENCHARS_DETAIL_HAS_CHARCONV 1
-#else
-#define FROZENCHARS_DETAIL_HAS_CHARCONV 0
-#endif
-#include <limits>
-#include <ranges>
-#include <utility>
-#include <algorithm>
-
-namespace frozenchars::detail {
-
-/**
- * @brief 値が負の符号を持つか（-0.0 を含む）を判定する
- *
- * @details std::signbit は libstdc++ 14 以前では constexpr ではないため、
- *          符号ビットを直接調べて定数評価でも使えるようにする。
- * @param value 判定する値
- * @return bool 負の符号を持てば true
- */
-[[nodiscard]] constexpr auto is_negative(double value) noexcept -> bool {
-  return value < 0.0 || (value == 0.0 && (std::bit_cast<std::uint64_t>(value) >> 63) != 0);
-}
-
-/**
- * @brief 10進数整数を文字列に変換する（charconv 非対応環境用フォールバック）
- *
- * @param v 変換する整数
- * @return auto 変換された文字列とその長さのペア
- */
-template <typename T>
-  requires std::same_as<T, long long> || std::same_as<T, unsigned long long>
-[[nodiscard]] auto constexpr to_dec_chars_fallback(T v) noexcept {
-  auto buffer = std::array<char, 21>{};
-  if (v == 0) {
-    buffer[0] = '0';
-    return std::pair{buffer, 1uz};
-  }
-  bool neg = false;
-  unsigned long long uv;
-  if constexpr (std::is_signed_v<T>) {
-    if (v < 0) {
-      neg = true;
-      uv = static_cast<unsigned long long>(-(v + 1)) + 1ull;
-    } else
-      uv = static_cast<unsigned long long>(v);
-  } else {
-    uv = static_cast<unsigned long long>(v);
-  }
-  auto i = 0uz;
-  auto tmp = uv;
-  while (tmp > 0) {
-    ++i;
-    tmp /= 10;
-  }
-  auto len = i + (neg ? 1 : 0);
-  auto pos = len;
-  tmp = uv;
-  while (tmp > 0) {
-    buffer[--pos] = static_cast<char>('0' + (tmp % 10));
-    tmp /= 10;
-  }
-  if (neg)
-    buffer[0] = '-';
-  return std::pair{buffer, len};
-}
-
-/**
- * @brief 10進数整数を文字列に変換する
- *
- * @param v 変換する整数
- * @return auto 変換された文字列とその長さのペア
- */
-template <typename T>
-  requires std::same_as<T, long long> || std::same_as<T, unsigned long long>
-[[nodiscard]] auto constexpr to_dec_chars(T v) noexcept {
-#if FROZENCHARS_DETAIL_HAS_CHARCONV
-  auto buffer = std::array<char, 21>{};
-  auto const [end, ec] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), v);
-  if (ec != std::errc{}) {
-    return std::pair{buffer, 0uz};
-  }
-  return std::pair{buffer, static_cast<std::size_t>(end - buffer.data())};
-#else
-  return to_dec_chars_fallback(v);
-#endif
-}
-
-/**
- * @brief 16進数整数を文字列に変換する
- *
- * @param value 変換する整数
- * @return auto 変換文字列とその長さのペア
- */
-[[nodiscard]] auto constexpr to_hex_chars(unsigned long long value) noexcept {
-  auto buffer = std::array<char, 17>{};
-#if FROZENCHARS_DETAIL_HAS_CHARCONV
-  auto const [end, ec] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value, 16);
-  if (ec != std::errc{}) {
-    return std::pair{buffer, 0uz};
-  }
-  return std::pair{buffer, static_cast<std::size_t>(end - buffer.data())};
-#else
-  if (value == 0) { buffer[0] = '0'; return std::pair{buffer, 1uz}; }
-  auto i = 0uz;
-  auto tmp = value;
-  while (tmp > 0) { ++i; tmp >>= 4; }
-  auto len = i;
-  auto pos = len;
-  tmp = value;
-  while (tmp > 0) { auto d = tmp & 0xF; buffer[--pos] = d < 10 ? static_cast<char>('0' + d) : static_cast<char>('a' + (d - 10)); tmp >>= 4; }
-  return std::pair{buffer, len};
-#endif
-}
-
-/**
- * @brief 16進数整数を文字列に変換する（符号付き版）
- */
-[[nodiscard]] auto constexpr to_hex_chars(long long value) noexcept {
-  return to_hex_chars(static_cast<unsigned long long>(value));
-}
-
-/**
- * @brief 2進数整数を文字列に変換する
- *
- * @param v 変換する整数
- * @return auto 変換文字列とその長さのペア
- */
-[[nodiscard]] auto constexpr to_bin_chars(unsigned long long v) noexcept {
-  auto buffer = std::array<char, 65>{};
-  if (v == 0) {
-    buffer[0] = '0';
-    return std::pair{buffer, 1uz};
-  }
-  auto i = 0uz;
-  while (v > 0) {
-    buffer[i++] = '0' + static_cast<char>(v % 2); v /= 2;
-  }
-  for (auto const j : std::views::iota(0uz, i / 2)) {
-    std::swap(buffer[j], buffer[i - j - 1]);
-  }
-  return std::pair{buffer, i};
-}
-
-/**
- * @brief 2進数整数を文字列に変換する（符号付き版）
- */
-[[nodiscard]] auto constexpr to_bin_chars(long long value) noexcept {
-  return to_bin_chars(static_cast<unsigned long long>(value));
-}
-
-/**
- * @brief 8進数整数を文字列に変換する
- *
- * @param v 変換する整数
- * @return auto 変換された文字列とその長さのペア
- */
-[[nodiscard]] auto constexpr to_oct_chars(unsigned long long v) noexcept {
-  auto buffer = std::array<char, 23>{};
-  if (v == 0) {
-    buffer[0] = '0';
-    return std::pair{buffer, 1uz};
-  }
-  auto i = 0uz;
-  while (v > 0) {
-    buffer[i++] = '0' + static_cast<char>(v % 8); v /= 8;
-  }
-  for (auto const j : std::views::iota(0uz, i / 2)) {
-    std::swap(buffer[j], buffer[i - j - 1]);
-  }
-  return std::pair{buffer, i};
-}
-
-/**
- * @brief 8進数整数を文字列に変換する（符号付き版）
- */
-[[nodiscard]] auto constexpr to_oct_chars(long long value) noexcept {
-  return to_oct_chars(static_cast<unsigned long long>(value));
-}
-
-/**
- * @brief 浮動小数点数を文字列に変換する（簡易固定小数点）
- *
- * @param value 変換する浮動小数点数
- * @param precision 小数点以下の桁数
- * @return auto 変換文字列とその長さのペア
- */
-[[nodiscard]] auto constexpr to_float_chars(double value, int precision) noexcept {
-  auto buffer = std::array<char, 48>{};
-  auto i = 0uz;
-
-  if (value != value || value > std::numeric_limits<double>::max() || value < -std::numeric_limits<double>::max()) {
-    FROZENCHARS_PRECONDITION(false, "to_float_chars: NaN/Infinity is not supported");
-    return std::pair{buffer, i};
-  }
-
-  if (is_negative(value)) {
-    buffer[i++] = '-'; value = -value;
-  }
-
-  if (value >= static_cast<double>(std::numeric_limits<long long>::max())) {
-    FROZENCHARS_PRECONDITION(false, "to_float_chars: value exceeds long long range");
-    return std::pair{buffer, i};
-  }
-
-  auto integral = static_cast<long long>(value);
-
-  // 小数部は 10^p 倍して四捨五入した整数として扱う（1 桁ずつ切り捨てると
-  // 0.57 → "0.56" のように二進表現の誤差が出る）。long long に収まる 18 桁までを
-  // 丸め対象とし、それより下位の桁は 0 で埋める。
-  auto const p = std::min(std::max(0, precision), static_cast<int>(buffer.size()) - 22);
-  auto const round_digits = std::min(p, 18);
-  auto scale = 1LL;
-  for (auto const _ : std::views::iota(0, round_digits)) {
-    scale *= 10;
-  }
-  auto const scaled = (value - static_cast<double>(integral)) * static_cast<double>(scale) + 0.5;
-  auto frac_digits = static_cast<long long>(scaled);
-  if (frac_digits >= scale) {
-    // 0.999.. が繰り上がって整数部に桁上がりする
-    frac_digits -= scale;
-    ++integral;
-  }
-
-  auto [int_data, int_len] = to_dec_chars(integral);
-  for (auto const j : std::views::iota(0uz, int_len)) {
-    buffer[i++] = int_data[j];
-  }
-
-  if (p > 0) {
-    buffer[i++] = '.';
-    for (auto d = round_digits - 1; d >= 0; --d) {
-      buffer[i + static_cast<size_t>(d)] = static_cast<char>('0' + frac_digits % 10);
-      frac_digits /= 10;
-    }
-    i += static_cast<size_t>(round_digits);
-    for (auto const _ : std::views::iota(round_digits, p)) {
-      buffer[i++] = '0';
-    }
-  }
-  return std::pair{buffer, i};
-}
-
-} // namespace frozenchars::detail
-// ---- end frozenchars/detail/number_conv.hpp ----
 // ---- begin frozenchars/detail/freeze_impl.hpp ----
 
 // ---- begin frozenchars/detail/char_utils.hpp ----
@@ -1490,10 +1265,13 @@ template <size_t N>
 
 } // namespace frozenchars::detail
 // ---- end frozenchars/detail/char_utils.hpp ----
-#include <cstddef>
+
 #include <algorithm>
+#include <concepts>
+#include <cstddef>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 namespace frozenchars::detail {
 
@@ -1594,8 +1372,265 @@ template <typename Elem, size_t Extent>
 
 } // namespace frozenchars::detail
 // ---- end frozenchars/detail/freeze_impl.hpp ----
+// ---- begin frozenchars/detail/number_conv.hpp ----
+
 
 #include <array>
+#include <bit>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#if __STDC_HOSTED__ == 1 && defined(__has_include) && __has_include(<charconv>)
+#include <charconv>
+#define FROZENCHARS_DETAIL_HAS_CHARCONV 1
+#else
+#define FROZENCHARS_DETAIL_HAS_CHARCONV 0
+#endif
+#include <algorithm>
+#include <limits>
+#include <ranges>
+#include <system_error>
+#include <type_traits>
+#include <utility>
+
+namespace frozenchars::detail {
+
+/**
+ * @brief 値が負の符号を持つか（-0.0 を含む）を判定する
+ *
+ * @details std::signbit は libstdc++ 14 以前では constexpr ではないため、
+ *          符号ビットを直接調べて定数評価でも使えるようにする。
+ * @param value 判定する値
+ * @return bool 負の符号を持てば true
+ */
+[[nodiscard]] constexpr auto is_negative(double value) noexcept -> bool {
+  return value < 0.0 || (value == 0.0 && (std::bit_cast<std::uint64_t>(value) >> 63) != 0);
+}
+
+/**
+ * @brief 10進数整数を文字列に変換する（charconv 非対応環境用フォールバック）
+ *
+ * @param v 変換する整数
+ * @return auto 変換された文字列とその長さのペア
+ */
+template <typename T>
+  requires std::same_as<T, long long> || std::same_as<T, unsigned long long>
+[[nodiscard]] auto constexpr to_dec_chars_fallback(T v) noexcept {
+  auto buffer = std::array<char, 21>{};
+  if (v == 0) {
+    buffer[0] = '0';
+    return std::pair{buffer, 1uz};
+  }
+  bool neg = false;
+  unsigned long long uv;
+  if constexpr (std::is_signed_v<T>) {
+    if (v < 0) {
+      neg = true;
+      uv = static_cast<unsigned long long>(-(v + 1)) + 1ull;
+    } else
+      uv = static_cast<unsigned long long>(v);
+  } else {
+    uv = static_cast<unsigned long long>(v);
+  }
+  auto i = 0uz;
+  auto tmp = uv;
+  while (tmp > 0) {
+    ++i;
+    tmp /= 10;
+  }
+  auto len = i + (neg ? 1 : 0);
+  auto pos = len;
+  tmp = uv;
+  while (tmp > 0) {
+    buffer[--pos] = static_cast<char>('0' + (tmp % 10));
+    tmp /= 10;
+  }
+  if (neg)
+    buffer[0] = '-';
+  return std::pair{buffer, len};
+}
+
+/**
+ * @brief 10進数整数を文字列に変換する
+ *
+ * @param v 変換する整数
+ * @return auto 変換された文字列とその長さのペア
+ */
+template <typename T>
+  requires std::same_as<T, long long> || std::same_as<T, unsigned long long>
+[[nodiscard]] auto constexpr to_dec_chars(T v) noexcept {
+#if FROZENCHARS_DETAIL_HAS_CHARCONV
+  auto buffer = std::array<char, 21>{};
+  auto const [end, ec] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), v);
+  if (ec != std::errc{}) {
+    return std::pair{buffer, 0uz};
+  }
+  return std::pair{buffer, static_cast<std::size_t>(end - buffer.data())};
+#else
+  return to_dec_chars_fallback(v);
+#endif
+}
+
+/**
+ * @brief 16進数整数を文字列に変換する
+ *
+ * @param value 変換する整数
+ * @return auto 変換文字列とその長さのペア
+ */
+[[nodiscard]] auto constexpr to_hex_chars(unsigned long long value) noexcept {
+  auto buffer = std::array<char, 17>{};
+#if FROZENCHARS_DETAIL_HAS_CHARCONV
+  auto const [end, ec] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value, 16);
+  if (ec != std::errc{}) {
+    return std::pair{buffer, 0uz};
+  }
+  return std::pair{buffer, static_cast<std::size_t>(end - buffer.data())};
+#else
+  if (value == 0) { buffer[0] = '0'; return std::pair{buffer, 1uz}; }
+  auto i = 0uz;
+  auto tmp = value;
+  while (tmp > 0) { ++i; tmp >>= 4; }
+  auto len = i;
+  auto pos = len;
+  tmp = value;
+  while (tmp > 0) { auto d = tmp & 0xF; buffer[--pos] = d < 10 ? static_cast<char>('0' + d) : static_cast<char>('a' + (d - 10)); tmp >>= 4; }
+  return std::pair{buffer, len};
+#endif
+}
+
+/**
+ * @brief 16進数整数を文字列に変換する（符号付き版）
+ */
+[[nodiscard]] auto constexpr to_hex_chars(long long value) noexcept {
+  return to_hex_chars(static_cast<unsigned long long>(value));
+}
+
+/**
+ * @brief 2進数整数を文字列に変換する
+ *
+ * @param v 変換する整数
+ * @return auto 変換文字列とその長さのペア
+ */
+[[nodiscard]] auto constexpr to_bin_chars(unsigned long long v) noexcept {
+  auto buffer = std::array<char, 65>{};
+  if (v == 0) {
+    buffer[0] = '0';
+    return std::pair{buffer, 1uz};
+  }
+  auto i = 0uz;
+  while (v > 0) {
+    buffer[i++] = '0' + static_cast<char>(v % 2); v /= 2;
+  }
+  for (auto const j : std::views::iota(0uz, i / 2)) {
+    std::swap(buffer[j], buffer[i - j - 1]);
+  }
+  return std::pair{buffer, i};
+}
+
+/**
+ * @brief 2進数整数を文字列に変換する（符号付き版）
+ */
+[[nodiscard]] auto constexpr to_bin_chars(long long value) noexcept {
+  return to_bin_chars(static_cast<unsigned long long>(value));
+}
+
+/**
+ * @brief 8進数整数を文字列に変換する
+ *
+ * @param v 変換する整数
+ * @return auto 変換された文字列とその長さのペア
+ */
+[[nodiscard]] auto constexpr to_oct_chars(unsigned long long v) noexcept {
+  auto buffer = std::array<char, 23>{};
+  if (v == 0) {
+    buffer[0] = '0';
+    return std::pair{buffer, 1uz};
+  }
+  auto i = 0uz;
+  while (v > 0) {
+    buffer[i++] = '0' + static_cast<char>(v % 8); v /= 8;
+  }
+  for (auto const j : std::views::iota(0uz, i / 2)) {
+    std::swap(buffer[j], buffer[i - j - 1]);
+  }
+  return std::pair{buffer, i};
+}
+
+/**
+ * @brief 8進数整数を文字列に変換する（符号付き版）
+ */
+[[nodiscard]] auto constexpr to_oct_chars(long long value) noexcept {
+  return to_oct_chars(static_cast<unsigned long long>(value));
+}
+
+/**
+ * @brief 浮動小数点数を文字列に変換する（簡易固定小数点）
+ *
+ * @param value 変換する浮動小数点数
+ * @param precision 小数点以下の桁数
+ * @return auto 変換文字列とその長さのペア
+ */
+[[nodiscard]] auto constexpr to_float_chars(double value, int precision) noexcept {
+  auto buffer = std::array<char, 48>{};
+  auto i = 0uz;
+
+  if (value != value || value > std::numeric_limits<double>::max() || value < -std::numeric_limits<double>::max()) {
+    FROZENCHARS_PRECONDITION(false, "to_float_chars: NaN/Infinity is not supported");
+    return std::pair{buffer, i};
+  }
+
+  if (is_negative(value)) {
+    buffer[i++] = '-'; value = -value;
+  }
+
+  if (value >= static_cast<double>(std::numeric_limits<long long>::max())) {
+    FROZENCHARS_PRECONDITION(false, "to_float_chars: value exceeds long long range");
+    return std::pair{buffer, i};
+  }
+
+  auto integral = static_cast<long long>(value);
+
+  // 小数部は 10^p 倍して四捨五入した整数として扱う（1 桁ずつ切り捨てると
+  // 0.57 → "0.56" のように二進表現の誤差が出る）。long long に収まる 18 桁までを
+  // 丸め対象とし、それより下位の桁は 0 で埋める。
+  auto const p = std::min(std::max(0, precision), static_cast<int>(buffer.size()) - 22);
+  auto const round_digits = std::min(p, 18);
+  auto scale = 1LL;
+  for (auto const _ : std::views::iota(0, round_digits)) {
+    scale *= 10;
+  }
+  auto const scaled = (value - static_cast<double>(integral)) * static_cast<double>(scale) + 0.5;
+  auto frac_digits = static_cast<long long>(scaled);
+  if (frac_digits >= scale) {
+    // 0.999.. が繰り上がって整数部に桁上がりする
+    frac_digits -= scale;
+    ++integral;
+  }
+
+  auto [int_data, int_len] = to_dec_chars(integral);
+  for (auto const j : std::views::iota(0uz, int_len)) {
+    buffer[i++] = int_data[j];
+  }
+
+  if (p > 0) {
+    buffer[i++] = '.';
+    for (auto d = round_digits - 1; d >= 0; --d) {
+      buffer[i + static_cast<size_t>(d)] = static_cast<char>('0' + frac_digits % 10);
+      frac_digits /= 10;
+    }
+    i += static_cast<size_t>(round_digits);
+    for (auto const _ : std::views::iota(round_digits, p)) {
+      buffer[i++] = '0';
+    }
+  }
+  return std::pair{buffer, i};
+}
+
+} // namespace frozenchars::detail
+// ---- end frozenchars/detail/number_conv.hpp ----
+
+#include <array>
+#include <concepts>
 #include <cstddef>
 #include <span>
 #include <string_view>
@@ -2728,7 +2763,7 @@ template <size_t N>
 [[nodiscard]] auto consteval count_snake_underscores(FrozenString<N> const& str) noexcept -> std::size_t {
   auto count = 0uz;
   for (auto i = 1uz; i < str.length; ++i) {
-    if (str.buffer[i] >= 'A' && str.buffer[i] <= 'Z') {
+    if (str.buffer[i] >= 'A' && str.buffer[i] <= 'Z' && str.buffer[i - 1] != '_') {
       ++count;
     }
   }
@@ -5699,7 +5734,7 @@ template <size_t N>
   auto offset = 0uz;
   for (auto i = 0uz; i < str.length; ++i) {
     auto const c = str.buffer[i];
-    if (c >= 'A' && c <= 'Z' && i > 0) {
+    if (c >= 'A' && c <= 'Z' && i > 0 && str.buffer[i - 1] != '_') {
       res.buffer[offset++] = '_';
     }
     res.buffer[offset++] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
@@ -5738,7 +5773,7 @@ template <auto Str>
   auto offset = 0uz;
   for (auto i = 0uz; i < Str.length; ++i) {
     auto const c = Str.buffer[i];
-    if (c >= 'A' && c <= 'Z' && i > 0) {
+    if (c >= 'A' && c <= 'Z' && i > 0 && Str.buffer[i - 1] != '_') {
       res.buffer[offset++] = '_';
     }
     res.buffer[offset++] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
@@ -5764,7 +5799,7 @@ template <size_t N>
   for (auto i = 0uz; i < str.length; ++i) {
     auto const c = str.buffer[i];
     if (c == '_') {
-      next_upper = true;
+      next_upper = offset > 0;
     } else if (next_upper) {
       res.buffer[offset++] = (c >= 'a' && c <= 'z') ? static_cast<char>(c - ('a' - 'A')) : c;
       next_upper = false;
@@ -5858,9 +5893,6 @@ template <size_t N>
       }
       res.buffer[offset++] = static_cast<char>(c + ('a' - 'A'));
       prev_was_sep = false;
-      continue;
-    }
-    if (offset > 0 && prev_was_sep && c == '-') {
       continue;
     }
     res.buffer[offset++] = c;
@@ -12013,7 +12045,10 @@ template <auto Str>
 // ---- begin frozenchars/url.hpp ----
 
 
+#include <concepts>
+#include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace frozenchars {
@@ -12168,6 +12203,7 @@ template <class... Args>
 
 #include <array>
 #include <concepts>
+#include <cstddef>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -12431,6 +12467,7 @@ private:
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <string_view>
 
 
@@ -14031,10 +14068,11 @@ constexpr auto make_frozen_multimap(std::array<T, sizeof...(Keys)> values) -> fr
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
-#include <string_view>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <type_traits>
+#include <utility>
 
 
 namespace frozenchars {
@@ -14164,6 +14202,7 @@ constexpr auto to_frozen_map(frozen_set<Keys...>, std::array<T, sizeof...(Keys)>
 #include <cstring>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 
 namespace frozenchars {
@@ -15426,7 +15465,9 @@ private:
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace frozenchars {
 
@@ -16779,89 +16820,89 @@ template <auto S>
  * @brief CTREのmatch関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのsearch関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_match(auto&& text) noexcept {
-  return ctre::match<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_match(Args&&... args) noexcept(noexcept(ctre::match<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::match<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのsearch関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのsearch関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_search(auto&& text) noexcept {
-  return ctre::search<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_search(Args&&... args) noexcept(noexcept(ctre::search<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::search<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのstarts_with関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのstarts_with関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_starts_with(auto&& text) noexcept {
-  return ctre::starts_with<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_starts_with(Args&&... args) noexcept(noexcept(ctre::starts_with<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::starts_with<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのrange関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのrange関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_range(auto&& text) noexcept {
-  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_range(Args&&... args) noexcept(noexcept(ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのtokenize関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのtokenize関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_tokenize(auto&& text) noexcept {
-  return ctre::tokenize<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_tokenize(Args&&... args) noexcept(noexcept(ctre::tokenize<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::tokenize<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのsplit関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのsplit関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_split(auto&& text) noexcept {
-  return ctre::split<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_split(Args&&... args) noexcept(noexcept(ctre::split<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::split<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 /**
  * @brief CTREのsearch_all関数をFrozenStringリテラルで呼び出す
  *
  * @tparam Pattern FrozenStringリテラル
- * @param text 検索対象の文字列
+ * @param args CTRE の exec に転送する引数
  * @return auto CTREのsearch_all関数の戻り値
  */
-template <frozenchars::FrozenString Pattern>
-constexpr auto ctre_search_all(auto&& text) noexcept {
-  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<decltype(text)>(text));
+template <frozenchars::FrozenString Pattern, typename... Args>
+constexpr auto ctre_search_all(Args&&... args) noexcept(noexcept(ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...))) {
+  return ctre::search_all<frozenchars::to_ctre<Pattern>()>(std::forward<Args>(args)...);
 }
 
 } // namespace frozenchars
 
-#endif // __has_include (<ctll/fixed_string.hpp>)
+#endif // __has_include(<ctre.hpp>)
 // ---- end frozenchars/ctre.hpp ----
 // ---- end frozenchars/mod/regex.hpp ----
 // ---- begin frozenchars/mod/formatting.hpp ----
@@ -16875,6 +16916,7 @@ constexpr auto ctre_search_all(auto&& text) noexcept {
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -17554,25 +17596,6 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
     buf[pos + j] = src[j];
   }
   return src_len;
-}
-
-/**
- * @brief フィールド先頭に符号文字を書き込む
- *
- * @param buf 出力バッファ
- * @param pos 書き込み位置
- * @param is_negative 値が負かどうか
- * @param sign_mode 符号表示モード（'+' / ' ' / その他は負のみ）
- * @return size_t 書き込んだバイト数（符号なしなら 0）
- */
-template <typename Buf>
-constexpr auto write_sign(Buf& buf, size_t pos, bool is_negative, char sign_mode, size_t max_pos) noexcept -> size_t {
-  if (pos < max_pos) {
-    if (is_negative) { buf[pos] = '-'; return 1; }
-    if (sign_mode == '+') { buf[pos] = '+'; return 1; }
-    if (sign_mode == ' ') { buf[pos] = ' '; return 1; }
-  }
-  return 0;
 }
 
 /**
@@ -19813,6 +19836,7 @@ template <Integral T, PipeAdaptor Adaptor>
 
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <string_view>
 

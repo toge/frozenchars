@@ -1,10 +1,12 @@
 #pragma once
 
-#include "string.hpp"
-#include "detail/number_conv.hpp"
+#include "concepts.hpp"
 #include "detail/freeze_impl.hpp"
+#include "detail/number_conv.hpp"
+#include "string.hpp"
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <span>
 #include <string_view>

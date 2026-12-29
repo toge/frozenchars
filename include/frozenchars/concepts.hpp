@@ -45,6 +45,24 @@ concept ParseNumberTarget =
   || std::same_as<std::remove_cv_t<T>, float>
   || std::same_as<std::remove_cv_t<T>, double>;
 
+namespace detail {
+
+/**
+ * @brief Hex/Bin/Oct タグの値を符号なし整数へ正規化する
+ *
+ * plain char は環境により符号付き/符号なしが異なるため unsigned char を経由する。
+ */
+template <typename T>
+constexpr auto to_tag_value(T v) noexcept -> unsigned long long {
+  if constexpr (std::same_as<std::remove_cv_t<T>, char>) {
+    return static_cast<unsigned char>(v);
+  } else {
+    return static_cast<unsigned long long>(v);
+  }
+}
+
+} // namespace detail
+
 /**
  * @brief 整数値を16進数表現するためのタグ
  *
@@ -57,7 +75,7 @@ struct Hex {
    */
   template <Integral T>
     requires(!std::same_as<std::remove_cv_t<T>, bool>)
-  constexpr Hex(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
+  constexpr Hex(T v) noexcept : value(detail::to_tag_value(v)) {}
 };
 
 /**
@@ -72,7 +90,7 @@ struct Bin {
    */
   template <Integral T>
     requires(!std::same_as<std::remove_cv_t<T>, bool>)
-  constexpr Bin(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
+  constexpr Bin(T v) noexcept : value(detail::to_tag_value(v)) {}
 };
 
 /**
@@ -87,7 +105,7 @@ struct Oct {
    */
   template <Integral T>
     requires(!std::same_as<std::remove_cv_t<T>, bool>)
-  constexpr Oct(T v) noexcept : value(static_cast<unsigned long long>(v)) {}
+  constexpr Oct(T v) noexcept : value(detail::to_tag_value(v)) {}
 };
 
 /**
