@@ -2496,6 +2496,11 @@ consteval auto make_log() {
 }
 
 constexpr auto g_log = make_log();          // 静的記憶域（ビルド時に構築）
+// 注意: この例は単一 TU 前提です。ヘッダに置いて複数 TU から include すると
+// 名前空間スコープの constexpr 変数は TU ごとに別の内部リンク実体になります。
+// 複数 TU で共有する場合はヘッダで inline constexpr として定義するか、
+// 共有したい .cpp で一度だけ定義して公開してください（インライン関数内から
+// 内部リンクの実体を参照すると ODR 違反になります）。
 
 // 実行時
 std::string_view text = g_log.sv();                        // 全文 "start\nvalue=42\n"
