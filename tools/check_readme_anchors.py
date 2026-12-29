@@ -21,13 +21,23 @@ def slugify(text: str) -> str:
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # リンクは文言だけを残す
     text = KEEP.sub("", text.lower())
     text = text.replace(" ", "-")
-    # 連続するハイフンは github-slugger に従って1つにまとめる
-    text = re.sub(r"-+", "-", text)
-    return text.strip("-")
+    return text
 
 
 def headings(lines):
+    fence = None
     for i, line in enumerate(lines):
+        m_fence = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if fence is None:
+                fence = marker
+                continue
+            if marker[0] == fence[0] and len(marker) >= len(fence):
+                fence = None
+                continue
+        if fence is not None:
+            continue
         m = re.match(r"^(#{2,4})\s+(.*)$", line)
         if m:
             yield i + 1, len(m.group(1)), m.group(2).strip()
@@ -81,7 +91,8 @@ def main() -> int:
             anchor = base if n == 0 else f"{base}-{n}"
             resolved.append(f"{indent_of[level]}- [{title}](#{anchor})")
         new_toc = ["## 目次", ""] + resolved
-        out = lines[:toc_start] + new_toc + [""] + lines[toc_end:]
+        tail = lines[toc_end:] if toc_end is not None else []
+        out = lines[:toc_start] + new_toc + [""] + tail
         README.write_text("\n".join(out) + "\n", encoding="utf-8")
         print(f"目次を {len(resolved)} 項目で再生成しました")
         return 0

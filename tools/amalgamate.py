@@ -41,16 +41,21 @@ def read_license() -> str:
   return "// MIT License — see LICENSE in repository"
 
 
-def resolve(rel: str, visited: set[str]) -> str:
+def resolve(rel: str, visited: set[str], active: list[str] | None = None) -> str:
   """
   include/ 相対パス rel のヘッダを再帰的にインライン展開して返す。
   visited は呼び出し間で共有し、同じヘッダを 2 度展開しない。
+  active は循環 include を検出するための展開中スタック。
   システムヘッダは #if ガード付きで出現するため hoist せずそのまま残す
   (重複は各ヘッダの include guard で吸収される)。
   """
+  if active is None:
+    active = []
+  if rel in active:
+    raise ValueError(f"circular include detected: {' -> '.join([*active, rel])}")
   if rel in visited:
     return ""
-  visited.add(rel)
+  active.append(rel)
   full = INCLUDE_ROOT / rel
   if not full.exists():
     raise FileNotFoundError(f"include not found: {rel}")
@@ -59,7 +64,7 @@ def resolve(rel: str, visited: set[str]) -> str:
     m = RE_INCLUDE_QUOTED.match(line)
     if m:
       target = resolve_include_path(rel, m.group(1))
-      inlined = resolve(target, visited)
+      inlined = resolve(target, visited, active)
       if inlined:
         out.append(f"// ---- begin {target} ----")
         out.append(inlined)
@@ -68,6 +73,8 @@ def resolve(rel: str, visited: set[str]) -> str:
     if RE_PRAGMA_ONCE.match(line):
       continue
     out.append(line)
+  active.pop()
+  visited.add(rel)
   return "\n".join(out)
 
 
@@ -78,9 +85,9 @@ def resolve_include_path(rel: str, inc: str) -> str:
   cur_dir = pathlib.Path(rel).parent
   candidate = INCLUDE_ROOT / cur_dir / inc
   try:
-    target = str(candidate.resolve().relative_to(INCLUDE_ROOT.resolve()))
+    target = candidate.resolve().relative_to(INCLUDE_ROOT.resolve()).as_posix()
   except ValueError:
-    target = str(pathlib.PurePosixPath(str(cur_dir / inc).replace("\\", "/")))
+    target = pathlib.PurePosixPath(str(cur_dir / inc).replace("\\", "/")).as_posix()
   for alt in (target, f"frozenchars/{inc}", f"frozenchars/detail/{inc}"):
     if (INCLUDE_ROOT / alt).exists():
       return alt
@@ -159,8 +166,8 @@ def main() -> int:
     sys.stdout.write(amalgamate(args.entry))
     return 0
 
-  # --entry がデフォルト以外ならそのエントリだけを生成/検証する
-  if args.entry != "frozenchars/mod/all_basic.hpp":
+  # --entry / --output がデフォルト以外ならその出力だけを生成/検証する
+  if args.entry != "frozenchars/mod/all_basic.hpp" or args.output != "single_include/frozenchars.hpp":
     return check_or_write([(ROOT / args.output, amalgamate(args.entry))], args.check)
 
   std_txt = amalgamate("frozenchars/mod/all_basic.hpp")

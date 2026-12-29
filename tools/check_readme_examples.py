@@ -29,30 +29,37 @@ def extract_blocks(text: str):
     skipping = False
     i = 0
     while i < len(lines):
-        if "check: skip" in lines[i]:
-            # 意図的にコンパイルエラーになる例は次の ```cpp ブロックまで読み飛ばす
+        if "check: skip" in lines[i] and not skipping:
+            # 意図的にコンパイルエラーになる例は次のコードフェンス 1 つを読み飛ばす
             skipping = True
             i += 1
             continue
-        m = re.match(r"^```cpp\s*$", lines[i])
-        if m and skipping:
-            skipping = False
-            start = i + 1
-            i += 1
-            while i < len(lines) and not lines[i].startswith("```"):
-                i += 1
+        m_fence = re.match(r"^\s*(`{3,}|~{3,})(.*)$", lines[i])
+        if not m_fence:
+            if skipping and "check: skip" in lines[i]:
+                pass
             i += 1
             continue
-        if m:
-            start = i + 1
-            body = []
-            i += 1
-            while i < len(lines) and not lines[i].startswith("```"):
-                body.append(lines[i])
-                i += 1
-            blocks.append((start, "\n".join(body)))
+        fence = m_fence.group(1)
+        info = m_fence.group(2).strip()
+        close_re = re.compile(r"^\s*" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}\s*$")
+        start = i + 1
         i += 1
+        body = []
+        while i < len(lines) and not close_re.match(lines[i]):
+            body.append(lines[i])
+            i += 1
+        i += 1
+        if skipping:
+            skipping = False
+            continue
+        if fence[0] == "`" and info == "cpp":
+            blocks.append((start, "\n".join(body)))
     return blocks
+
+
+def has_main_definition(body: str) -> bool:
+    return re.search(r"(?m)^\s*(?:int|auto)\s+main\s*\(", body) is not None
 
 
 def main() -> int:
@@ -62,8 +69,8 @@ def main() -> int:
     for lineno, body in blocks:
         if not body.strip():
             continue
-        # main() を持つブロックはそのまま、それ以外はプリアンブルを足す
-        src = body if "int main(" in body else PRELUDE + body + "\nint main() {}\n"
+        # main() 定義を持つブロックはそのまま、それ以外はプリアンブルを足す
+        src = body if has_main_definition(body) else PRELUDE + body + "\nint main() {}\n"
         with tempfile.TemporaryDirectory() as tmp:
             cpp = Path(tmp) / "block.cpp"
             cpp.write_text(src, encoding="utf-8")

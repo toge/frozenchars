@@ -908,3 +908,11 @@ add_compile_fail_test(
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_pad_left_width_overflow.cpp
   EXPECTED_TEXT "pad_left: Width must be less than SIZE_MAX"
 )
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT EMSCRIPTEN)
+  add_test(
+    NAME tools_test
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools_test.py
+  )
+endif()
