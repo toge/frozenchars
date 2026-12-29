@@ -1290,6 +1290,18 @@ TEST_CASE("minify_html - <style> CSS の構文を壊さない", "[minifier][regr
   static_assert(selector_colon_no_space.sv() == "<style>.parent:hover{color:red}</style>");
   REQUIRE(selector_colon_no_space.sv() == "<style>.parent:hover{color:red}</style>");
 
+  auto constexpr nested_selector_colon = minify_html("<style>.a { .b :hover { color: red; } }</style>"_fs);
+  static_assert(nested_selector_colon.sv() == "<style>.a{.b :hover{color:red}}</style>");
+  REQUIRE(nested_selector_colon.sv() == "<style>.a{.b :hover{color:red}}</style>");
+
+  auto constexpr media_selector_colon = minify_html("<style>@media (min-width: 100px) { .a :hover { color: red; } }</style>"_fs);
+  static_assert(media_selector_colon.sv() == "<style>@media (min-width:100px){.a :hover{color:red}}</style>");
+  REQUIRE(media_selector_colon.sv() == "<style>@media (min-width:100px){.a :hover{color:red}}</style>");
+
+  auto constexpr declaration_colon_space = minify_html("<style>.a { color : red; }</style>"_fs);
+  static_assert(declaration_colon_space.sv() == "<style>.a{color :red}</style>");
+  REQUIRE(declaration_colon_space.sv() == "<style>.a{color :red}</style>");
+
   auto constexpr comment_close = minify_html("<style>a{/* </style><p>hi</p>"_fs);
   static_assert(comment_close.sv() == "<style>a{</style><p>hi");
   REQUIRE(comment_close.sv() == "<style>a{</style><p>hi");
