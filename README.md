@@ -2504,12 +2504,16 @@ consteval auto make_level_log() {
 
 ### ビルド時タイムスタンプ
 
-`WithTimestamp = true` にすると、各行の先頭にビルド時刻のプレフィクス
-`[YYYY-MM-DDTHH:MM:SS] ` が付きます（`__DATE__` / `__TIME__` 由来の翻訳環境ローカル時刻）。
+`WithTimestamp = true` にすると、各行の先頭にタイムスタンププレフィクス
+`[Timestamp] ` が付きます。タイムスタンプは 5 番目のテンプレート引数（`FrozenString` NTTP）で
+明示的に渡します。ビルド時刻を使う場合は `build_timestamp()` の戻り値を渡します
+（`__DATE__` / `__TIME__` 由来の翻訳環境ローカル時刻）。
+`build_timestamp()` は内部リンクのため、複数 TU で共有する inline 関数の本体ではなく
+呼び出し側で NTTP に渡してください。
 
 ```cpp
 consteval auto make_ts_log() {
-  constexpr_log<256, 8, true> log;
+  constexpr_log<256, 8, true, log_level::trace, build_timestamp()> log;
   log.log("hello");
   return log;
 }
@@ -2525,7 +2529,7 @@ consteval auto make_ts_log() {
 
 ```cpp
 consteval auto make_log() {
-  constexpr_log<256, 8, true> log;
+  constexpr_log<256, 8, true, log_level::trace, build_timestamp()> log;
   log.log("hello");
   return log;
 }

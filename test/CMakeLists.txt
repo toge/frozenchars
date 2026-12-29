@@ -1053,6 +1053,12 @@ add_compile_fail_test(
                  "use of undefined type 'frozenchars::constexpr_log_dump"
 )
 
+add_compile_fail_test(
+  NAME constexpr_log_missing_timestamp
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/constexpr_log_missing_timestamp.cpp
+  EXPECTED_TEXT "constexpr_log: WithTimestamp requires non-empty Timestamp NTTP (e.g. build_timestamp())"
+)
+
 
 
 # ---- 監査指摘の回帰テスト (不正入力の拒否) ----
