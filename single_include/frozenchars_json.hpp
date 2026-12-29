@@ -16073,7 +16073,7 @@ struct enumerator {
       std::vector<std::string> res;
       res.reserve(dot_chars.size());
       for (auto c : dot_chars) res.push_back(std::string{c});
-      return res;
+      return dedup(std::move(res));
     }
     case node_kind::char_class: {
       std::vector<char> chars = n.char_set;
@@ -16081,7 +16081,7 @@ struct enumerator {
       std::vector<std::string> res;
       res.reserve(chars.size());
       for (auto c : chars) res.push_back(std::string{c});
-      return res;
+      return dedup(std::move(res));
     }
     case node_kind::group: {
       return enumerate_node(n.child_indices[0]);
@@ -16102,35 +16102,40 @@ struct enumerator {
     FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: unreachable");
   }
 
-  /// @brief CONCAT の直積: 単位元 "" から各子の文字列を順に結合
+  /// @brief sort + unique による重複除去
+  static consteval auto dedup(std::vector<std::string> strs) -> std::vector<std::string> {
+    std::ranges::sort(strs);
+    strs.erase(std::unique(strs.begin(), strs.end()), strs.end());
+    return strs;
+  }
+
+  /// @brief CONCAT の直積: 単位元 "" から各子の文字列を順に結合（各段で重複除去し一意化後の件数で上限判定）
   consteval auto cartesian_concat(std::vector<std::vector<std::string>> children) -> std::vector<std::string> {
     std::vector<std::string> acc{""};
     for (auto& child : children) {
-      if (!child.empty() && acc.size() > MaxStrings / child.size()) {
-        FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: enumeration exceeds MaxStrings");
-      }
       std::vector<std::string> next;
       next.reserve(acc.size() * child.size());
       for (auto const& prefix : acc) {
         for (auto const& suffix : child) {
           next.push_back(prefix + suffix);
-          check_overflow(next.size());
         }
       }
-      acc = std::move(next);
+      acc = dedup(std::move(next));
+      check_overflow(acc.size());
     }
     return acc;
   }
 
-  /// @brief ALT の和集合（重複除去は finalize で実施）
+  /// @brief ALT の和集合（重複除去し一意化後の件数で上限判定）
   consteval auto merge_alt(std::vector<std::vector<std::string>> children) -> std::vector<std::string> {
     std::vector<std::string> res;
     for (auto& child : children) {
       for (auto& s : child) {
         res.push_back(std::move(s));
-        check_overflow(res.size());
       }
     }
+    res = dedup(std::move(res));
+    check_overflow(res.size());
     return res;
   }
 
@@ -16150,10 +16155,8 @@ struct enumerator {
     return res;
   }
 
-  /// @brief sort + dedup + max_length 計算
+  /// @brief max_length 計算と上限判定（各ノードの列挙結果は sort + dedup 済み）
   static consteval auto finalize(std::vector<std::string> strs) -> enumerate_result {
-    std::ranges::sort(strs);
-    strs.erase(std::unique(strs.begin(), strs.end()), strs.end());
     if (strs.size() > MaxStrings) FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: enumeration exceeds MaxStrings");
     std::size_t maxlen = 0;
     for (auto const& s : strs) maxlen = std::max(maxlen, s.size());
