@@ -8587,7 +8587,7 @@ constexpr auto emit_attribute(char const* buf, size_t len, size_t attr_start, si
 /// @param self_closing_out 自己閉じタグなら true を返す出力ポインタ（省略可）
 /// @return 次に処理すべき入力位置（タグの終端 '>' の直後）
 constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, size_t& offset, size_t output_capacity, minify_markup_opt options, unsigned* script_mode_out = nullptr,
-                             bool* self_closing_out = nullptr, bool is_xml = false) noexcept -> size_t {
+                             bool* self_closing_out = nullptr, bool is_xml = false, unsigned* xml_space_mode_out = nullptr) noexcept -> size_t {
   auto tag_start = i + 1;
   auto tag_end   = tag_start;
   while (tag_end < len && buf[tag_end] != '>' && !is_markup_space(buf[tag_end])) {
@@ -8607,6 +8607,8 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
       && ((buf[tag_start + 3] | 0x20) == 'i') && ((buf[tag_start + 4] | 0x20) == 'p') && ((buf[tag_start + 5] | 0x20) == 't'));
   // script の type 属性に基づくモード: 0 = JS (デフォルト/no type), 1 = importmap(JSON), 2 = preserve (その他)
   auto mode = 0u;
+  // xml:space 属性: 0 = 未指定、1 = preserve、2 = default
+  auto xml_space_mode = 0u;
 
   // 属性を順次解析・出力する
   auto pos = tag_end;
@@ -8689,6 +8691,15 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
       }
     }
     auto const attr_len = pos - attr_start;
+    if (is_xml && has_eq && attr_len == 9 && std::string_view{buf + attr_start, 9} == "xml:space") {
+      auto const val_content_start = val_quote != '\0' ? val_start + 1 : val_start;
+      auto const val_content_len = val_quote != '\0' ? (val_end - val_start - 2) : (val_end - val_start);
+      if (val_content_len == 8 && std::string_view{buf + val_content_start, 8} == "preserve") {
+        xml_space_mode = 1;
+      } else if (val_content_len == 7 && std::string_view{buf + val_content_start, 7} == "default") {
+        xml_space_mode = 2;
+      }
+    }
 
     // script タグかつ type 属性で PyScript 系が指定されているか判定
     if (is_script_tag && attr_len == 4
@@ -8743,7 +8754,10 @@ constexpr auto emit_open_tag(char const* buf, size_t len, size_t i, char* out, s
     ++pos;
   }
 
-  if (script_mode_out) *script_mode_out = mode;
+  if (script_mode_out)
+    *script_mode_out = mode;
+  if (xml_space_mode_out)
+    *xml_space_mode_out = xml_space_mode;
   return pos;
 }
 
@@ -8765,6 +8779,128 @@ constexpr auto find_close_tag(char const* buf, size_t len, size_t i, std::string
     auto name_end = i + 2;
     while (name_end < len && buf[name_end] != '>' && !is_markup_space(buf[name_end])) ++name_end;
     if (tag_equal_ci(buf + i + 2, name_end - (i + 2), name.data(), name.size())) return i;
+  }
+  return len;
+}
+
+/// @brief XML タグの xml:space 属性値（0=未指定, 1=preserve, 2=default）を調べる
+constexpr auto xml_space_attr_mode(char const* buf, size_t len, size_t pos) noexcept -> unsigned {
+  while (pos < len && buf[pos] != '>' && !is_markup_space(buf[pos]))
+    ++pos;
+  while (pos < len && buf[pos] != '>') {
+    while (pos < len && is_markup_space(buf[pos]))
+      ++pos;
+    if (pos >= len || buf[pos] == '>' || buf[pos] == '/')
+      break;
+    auto name_start = pos;
+    while (pos < len && buf[pos] != '=' && buf[pos] != '>' && buf[pos] != '/' && !is_markup_space(buf[pos]))
+      ++pos;
+    auto name_end = pos;
+    while (pos < len && is_markup_space(buf[pos]))
+      ++pos;
+    if (pos >= len || buf[pos] != '=')
+      continue;
+    ++pos;
+    while (pos < len && is_markup_space(buf[pos]))
+      ++pos;
+    if (pos >= len)
+      break;
+    char quote = '\0';
+    if (buf[pos] == '"' || buf[pos] == '\'')
+      quote = buf[pos++];
+    auto val_start = pos;
+    while (pos < len && (quote != '\0' ? buf[pos] != quote : (buf[pos] != '>' && !is_markup_space(buf[pos]))))
+      ++pos;
+    auto val_end = pos;
+    if (quote != '\0' && pos < len)
+      ++pos;
+    if (name_end - name_start == 9 && std::string_view{buf + name_start, 9} == "xml:space") {
+      auto const val_len = val_end - val_start;
+      if (val_len == 8 && std::string_view{buf + val_start, 8} == "preserve")
+        return 1;
+      if (val_len == 7 && std::string_view{buf + val_start, 7} == "default")
+        return 2;
+    }
+  }
+  return 0;
+}
+
+/// @brief XML で同名タグの入れ子を数えながら対応する終了タグの位置を返す
+constexpr auto find_matching_close_tag_xml(char const* buf, size_t len, size_t pos, std::string_view name) noexcept -> size_t {
+  auto depth = 1uz;
+  while (pos < len) {
+    if (buf[pos] != '<') {
+      ++pos;
+      continue;
+    }
+    if (pos + 3 < len && buf[pos + 1] == '!' && buf[pos + 2] == '-' && buf[pos + 3] == '-') {
+      pos += 4;
+      while (pos + 2 < len && !(buf[pos] == '-' && buf[pos + 1] == '-' && buf[pos + 2] == '>'))
+        ++pos;
+      pos = pos + 2 < len ? pos + 3 : len;
+      continue;
+    }
+    if (pos + 8 < len && std::string_view{buf + pos, 9} == "<![CDATA[") {
+      pos += 9;
+      while (pos + 2 < len && !(buf[pos] == ']' && buf[pos + 1] == ']' && buf[pos + 2] == '>'))
+        ++pos;
+      pos = pos + 2 < len ? pos + 3 : len;
+      continue;
+    }
+    if (pos + 1 < len && buf[pos + 1] == '?') {
+      pos += 2;
+      while (pos + 1 < len && !(buf[pos] == '?' && buf[pos + 1] == '>'))
+        ++pos;
+      pos = pos + 1 < len ? pos + 2 : len;
+      continue;
+    }
+    if (pos + 1 < len && buf[pos + 1] == '!') {
+      ++pos;
+      char quote = '\0';
+      while (pos < len) {
+        auto const ch = buf[pos++];
+        if (quote != '\0') {
+          if (ch == quote)
+            quote = '\0';
+        } else if (ch == '"' || ch == '\'') {
+          quote = ch;
+        } else if (ch == '>') {
+          break;
+        }
+      }
+      continue;
+    }
+    auto const closing = pos + 1 < len && buf[pos + 1] == '/';
+    auto name_start = pos + (closing ? 2 : 1);
+    auto name_end = name_start;
+    while (name_end < len && buf[name_end] != '>' && buf[name_end] != '/' && !is_markup_space(buf[name_end]))
+      ++name_end;
+    auto const name_view = std::string_view{buf + name_start, name_end - name_start};
+    auto scan = name_end;
+    char quote = '\0';
+    while (scan < len) {
+      auto const ch = buf[scan++];
+      if (quote != '\0') {
+        if (ch == quote)
+          quote = '\0';
+      } else if (ch == '"' || ch == '\'') {
+        quote = ch;
+      } else if (ch == '>') {
+        break;
+      }
+    }
+    auto slash = scan >= 2 ? scan - 2 : 0uz;
+    while (slash > name_end && is_markup_space(buf[slash]))
+      --slash;
+    auto const self_closing = scan > 0 && scan <= len && buf[scan - 1] == '>' && slash >= name_end && buf[slash] == '/';
+    if (closing && name_view == name) {
+      --depth;
+      if (depth == 0)
+        return pos;
+    } else if (!closing && name_view == name && !self_closing) {
+      ++depth;
+    }
+    pos = scan;
   }
   return len;
 }
@@ -9236,8 +9372,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
 /// @param options minify オプション（ビットフィールド）
 /// @param is_xml true なら XML モード（HTML 固有最適化を無効化し、CDATA を透過コピーする）
 /// @return constexpr std::size_t 圧縮後の長さ
-constexpr auto minify_markup(char const* input, char* output, std::size_t output_capacity, minify_markup_opt options = minify_markup_opt::remove_quotes | minify_markup_opt::remove_end_tags,
-                             bool is_xml = false) noexcept -> std::size_t {
+constexpr auto minify_markup_len(char const* input, std::size_t len, char* output, std::size_t output_capacity, minify_markup_opt options, bool is_xml) noexcept -> std::size_t {
   // 出力位置・入力位置・空白遅延フラグの初期化
   auto offset          = 0uz;
   auto i               = 0uz;
@@ -9251,7 +9386,9 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
   auto css_escaped = false;
   auto css_last_escaped = false;
   auto css_brace_depth = 0uz;
-  auto const len       = std::char_traits<char>::length(input);
+  auto xml_last_tag_closed = false;
+  auto xml_after_cdata = false;
+  auto pending_space_multiline = false;
 
   auto const is_style_close = [&](std::size_t pos) noexcept {
     if (pos + 7 >= len || input[pos] != '<' || input[pos + 1] != '/') {
@@ -9270,9 +9407,14 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
     if (is_xml && i + 8 < len && input[i] == '<' && input[i + 1] == '!' && input[i + 2] == '[' && input[i + 3] == 'C' && input[i + 4] == 'D' && input[i + 5] == 'A' && input[i + 6] == 'T' &&
         input[i + 7] == 'A' && input[i + 8] == '[') {
       if (pending_space && offset > 0 && offset < output_capacity) {
-        flush_pending_space(output[offset - 1], output, offset, output_capacity, pending_space, after_tag, last_tag_inline);
+        if (is_xml && after_tag && !pending_space_multiline && xml_last_tag_closed) {
+          output[offset++] = ' ';
+        } else {
+          flush_pending_space(output[offset - 1], output, offset, output_capacity, pending_space, after_tag, last_tag_inline);
+        }
       }
       pending_space = false;
+      pending_space_multiline = false;
       auto end = i + 9;
       while (end + 2 < len && !(input[end] == ']' && input[end + 1] == ']' && input[end + 2] == '>')) {
         ++end;
@@ -9284,6 +9426,8 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
       }
       // CDATA はテキスト扱いなので、直後の空白をブロック境界として捨てない
       last_tag_inline = true;
+      after_tag = false;
+      xml_after_cdata = true;
       continue;
     }
     // HTML/XML コメントをブロックごとスキップ（<style> は RAWTEXT 要素なので解釈しない）
@@ -9414,14 +9558,16 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
     if (c == '{' && i + 1 < len && input[i + 1] == '{') {
       // セクション/コメント/パーシャル ({{# {{/ {{^ {{! {{>) は構造タグなので前後の空白を捨てる。
       // それ以外 ({{name}} 等) はインラインテキスト扱いで、前の空白は 1 個残す
-      auto const sigil      = i + 2 < len ? input[i + 2] : '\0';
+      auto const sigil = i + 2 < len ? input[i + 2] : '\0';
       auto const structural = sigil == '#' || sigil == '/' || sigil == '^' || sigil == '!' || sigil == '>';
       if (structural) {
-        if (offset > 0 && output[offset - 1] == ' ') --offset;
+        if (offset > 0 && output[offset - 1] == ' ')
+          --offset;
       } else if (pending_space && offset > 0 && offset < output_capacity) {
         flush_pending_space(output[offset - 1], output, offset, output_capacity, pending_space, after_tag, last_tag_inline);
       }
       pending_space = false;
+      pending_space_multiline = false;
       // {{ から最初に現れる }} までをそのまま出力する
       auto j = i;
       if (offset + 1 < output_capacity) {
@@ -9440,11 +9586,13 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
         output[offset++] = '}';
         j += 2;
       }
-      i             = j;
+      i = j;
       pending_space = false;
+      pending_space_multiline = false;
       after_tag = false;
       if (structural) {
-        while (i < len && is_markup_space(input[i])) ++i;
+        while (i < len && is_markup_space(input[i]))
+          ++i;
       }
       continue;
     }
@@ -9453,19 +9601,78 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
     if (c == '<') {
       // タグ名を取り出し、インライン要素なら直前の空白を 1 個残す (それ以外は削除)
       auto tag_name_start = i + 1;
-      if (tag_name_start < len && input[tag_name_start] == '/') ++tag_name_start;
+      auto const is_closing_tag = tag_name_start < len && input[tag_name_start] == '/';
+      if (is_closing_tag)
+        ++tag_name_start;
       auto tag_name_end = tag_name_start;
-      while (tag_name_end < len && input[tag_name_end] != '>' && input[tag_name_end] != '/' && !is_markup_space(input[tag_name_end])) ++tag_name_end;
-      auto const tag_name     = std::string_view{input + tag_name_start, tag_name_end - tag_name_start};
-      auto const is_tag       = [&](std::string_view ref) noexcept { return tag_equal_ci(tag_name.data(), tag_name.size(), ref.data(), ref.size()); };
-      auto const this_tag_inline = is_inline_tag(tag_name.data(), tag_name.size());
+      while (tag_name_end < len && input[tag_name_end] != '>' && input[tag_name_end] != '/' && !is_markup_space(input[tag_name_end]))
+        ++tag_name_end;
+      auto const tag_name = std::string_view{input + tag_name_start, tag_name_end - tag_name_start};
+      auto const is_tag = [&](std::string_view ref) noexcept { return tag_equal_ci(tag_name.data(), tag_name.size(), ref.data(), ref.size()); };
+      auto const is_xml_pre = is_xml && tag_name.size() == 3 && tag_name[0] == 'p' && tag_name[1] == 'r' && tag_name[2] == 'e';
+      auto const this_tag_inline = !is_xml && is_inline_tag(tag_name.data(), tag_name.size());
+      auto const xml_preserve_before_open = is_xml && !is_closing_tag && pending_space && offset > 0 &&
+                                            ((!after_tag && (!xml_after_cdata || !pending_space_multiline)) || (after_tag && !pending_space_multiline && xml_last_tag_closed));
       if (offset > 0 && output[offset - 1] == ' ') {
         --offset;
       }
-      if (this_tag_inline && pending_space && offset > 0 && offset < output_capacity && (!after_tag || last_tag_inline)) {
+      if (((this_tag_inline && pending_space && offset > 0 && offset < output_capacity && (!after_tag || last_tag_inline)) || xml_preserve_before_open) && offset < output_capacity) {
         output[offset++] = ' ';
       }
       pending_space = false;
+      pending_space_multiline = false;
+
+      // XML 宣言・DOCTYPE・処理命令はそのまま透過コピーし、テキストとして扱わない
+      if (is_xml && i + 1 < len && (input[i + 1] == '?' || input[i + 1] == '!')) {
+        auto end = i + 2;
+        if (input[i + 1] == '?') {
+          while (end + 1 < len && !(input[end] == '?' && input[end + 1] == '>')) {
+            ++end;
+          }
+          end = end + 1 < len ? end + 2 : len;
+        } else {
+          char quote = '\0';
+          auto brackets = 0;
+          while (end < len) {
+            if (quote == '\0' && end + 3 < len && input[end] == '<' && input[end + 1] == '!' && input[end + 2] == '-' && input[end + 3] == '-') {
+              end += 4;
+              while (end + 2 < len && !(input[end] == '-' && input[end + 1] == '-' && input[end + 2] == '>'))
+                ++end;
+              end = end + 2 < len ? end + 3 : len;
+              continue;
+            }
+            if (quote == '\0' && end + 1 < len && input[end] == '<' && input[end + 1] == '?') {
+              end += 2;
+              while (end + 1 < len && !(input[end] == '?' && input[end + 1] == '>'))
+                ++end;
+              end = end + 1 < len ? end + 2 : len;
+              continue;
+            }
+            auto const ch = input[end++];
+            if (quote != '\0') {
+              if (ch == quote)
+                quote = '\0';
+            } else if (ch == '"' || ch == '\'') {
+              quote = ch;
+            } else if (ch == '[') {
+              ++brackets;
+            } else if (ch == ']' && brackets > 0) {
+              --brackets;
+            } else if (ch == '>' && brackets == 0) {
+              break;
+            }
+          }
+        }
+        for (; i < end; ++i) {
+          if (offset < output_capacity)
+            output[offset++] = input[i];
+        }
+        last_tag_inline = false;
+        after_tag = true;
+        xml_last_tag_closed = true;
+        xml_after_cdata = false;
+        continue;
+      }
 
       // 閉じタグ処理（void / 省略可能ならスキップ、それ以外は出力）
       auto const before_close = offset;
@@ -9474,6 +9681,10 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
         if (offset > before_close) {
           after_tag = true;
         }
+        if (is_xml) {
+          xml_last_tag_closed = true;
+          xml_after_cdata = false;
+        }
         continue;
       }
       // 開いたタグ: <! や <? 等はそのまま出力、通常タグは属性最適化
@@ -9481,7 +9692,8 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
         // script_mode: 0 = JS (minify_js), 1 = importmap (minify_json), 2 = preserve
         auto script_mode = 0u;
         auto self_closing = false;
-        i = emit_open_tag(input, len, i, output, offset, output_capacity, options, &script_mode, &self_closing, is_xml);
+        auto xml_space_mode = 0u;
+        i = emit_open_tag(input, len, i, output, offset, output_capacity, options, &script_mode, &self_closing, is_xml, &xml_space_mode);
         last_tag_inline = this_tag_inline;
         after_tag = true;
         if (!is_xml && is_tag("style") && !self_closing) {
@@ -9492,11 +9704,13 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
           css_last_escaped = false;
           after_tag = false;
         }
-        // <script> は type に応じて JS / JSON 最小化、<pre> / <textarea> と preserve_script 指定時は終了タグまで透過コピーする（XML では無効）
+        // <script> は type に応じて JS / JSON 最小化、<pre> / <textarea> と preserve_script 指定時は終了タグまで透過コピーする
         auto const is_script = is_tag("script");
-        if (!is_xml && (is_script || is_tag("pre") || is_tag("textarea"))) {
+        auto const is_pre = is_tag("pre");
+        auto const raw_tag = !self_closing && !is_xml && (is_script || is_pre || is_tag("textarea"));
+        if (raw_tag) {
           auto const close = find_close_tag(input, len, i, tag_name);
-          auto const mode  = is_script && !has_flag(options, minify_markup_opt::preserve_script) ? script_mode : 2u;
+          auto const mode = is_script && !has_flag(options, minify_markup_opt::preserve_script) ? script_mode : 2u;
           if (mode == 0u) {
             if (offset < output_capacity) {
               offset += minify_js(input + i, close - i, output + offset, output_capacity - offset);
@@ -9507,13 +9721,110 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
             }
           } else {
             for (; i < close; ++i) {
-              if (offset < output_capacity) output[offset++] = input[i];
+              if (offset < output_capacity)
+                output[offset++] = input[i];
             }
           }
           i = close;
           auto const before_close_content = offset;
           emit_close_tag(input, len, i, output, offset, output_capacity, options, is_xml);
           after_tag = offset > before_close_content;
+        } else if (is_xml && !self_closing && (xml_space_mode == 1 || (is_xml_pre && xml_space_mode != 2))) {
+          // xml:space="preserve" / <pre> は終了タグまで内容を保持し、xml:space="default" の子だけ再帰的に minify する
+          auto const close = find_matching_close_tag_xml(input, len, i, tag_name);
+          auto pos = i;
+          while (pos < close) {
+            auto text_end = pos;
+            while (text_end < close && input[text_end] != '<')
+              ++text_end;
+            for (; pos < text_end; ++pos) {
+              if (offset < output_capacity)
+                output[offset++] = input[pos];
+            }
+            if (pos >= close)
+              break;
+            if (pos + 3 < close && input[pos + 1] == '!' && input[pos + 2] == '-' && input[pos + 3] == '-') {
+              auto end = pos + 4;
+              while (end + 2 < close && !(input[end] == '-' && input[end + 1] == '-' && input[end + 2] == '>'))
+                ++end;
+              end = end + 2 < close ? end + 3 : close;
+              for (; pos < end; ++pos) {
+                if (offset < output_capacity)
+                  output[offset++] = input[pos];
+              }
+              continue;
+            }
+            if (pos + 8 < close && std::string_view{input + pos, 9} == "<![CDATA[") {
+              auto end = pos + 9;
+              while (end + 2 < close && !(input[end] == ']' && input[end + 1] == ']' && input[end + 2] == '>'))
+                ++end;
+              end = end + 2 < close ? end + 3 : close;
+              for (; pos < end; ++pos) {
+                if (offset < output_capacity)
+                  output[offset++] = input[pos];
+              }
+              continue;
+            }
+            if (pos + 1 < close && input[pos + 1] == '?') {
+              auto end = pos + 2;
+              while (end + 1 < close && !(input[end] == '?' && input[end + 1] == '>'))
+                ++end;
+              end = end + 1 < close ? end + 2 : close;
+              for (; pos < end; ++pos) {
+                if (offset < output_capacity)
+                  output[offset++] = input[pos];
+              }
+              continue;
+            }
+            auto const child_closing = pos + 1 < close && input[pos + 1] == '/';
+            auto name_start = pos + (child_closing ? 2 : 1);
+            auto name_end = name_start;
+            while (name_end < close && input[name_end] != '>' && input[name_end] != '/' && !is_markup_space(input[name_end]))
+              ++name_end;
+            auto tag_end = name_end;
+            char quote = '\0';
+            while (tag_end < close) {
+              auto const ch = input[tag_end++];
+              if (quote != '\0') {
+                if (ch == quote)
+                  quote = '\0';
+              } else if (ch == '"' || ch == '\'') {
+                quote = ch;
+              } else if (ch == '>') {
+                break;
+              }
+            }
+            auto slash_pos = tag_end >= 2 ? tag_end - 2 : 0uz;
+            while (slash_pos > name_end && is_markup_space(input[slash_pos]))
+              --slash_pos;
+            auto const tag_self_closing = tag_end > 0 && input[tag_end - 1] == '>' && slash_pos >= name_end && input[slash_pos] == '/';
+            if (!child_closing && !tag_self_closing && xml_space_attr_mode(input, close, pos) == 2) {
+              auto const child_name = std::string_view{input + name_start, name_end - name_start};
+              auto child_close = find_matching_close_tag_xml(input, close, tag_end, child_name);
+              auto child_end = child_close;
+              while (child_end < close && input[child_end] != '>')
+                ++child_end;
+              child_end = child_end < close ? child_end + 1 : close;
+              if (offset < output_capacity) {
+                offset += minify_markup_len(input + pos, child_end - pos, output + offset, output_capacity - offset, options, true);
+              }
+              pos = child_end;
+              continue;
+            }
+            for (; pos < tag_end; ++pos) {
+              if (offset < output_capacity)
+                output[offset++] = input[pos];
+            }
+          }
+          i = close;
+          auto const before_close_content = offset;
+          emit_close_tag(input, len, i, output, offset, output_capacity, options, is_xml);
+          after_tag = offset > before_close_content;
+          xml_last_tag_closed = true;
+          xml_after_cdata = false;
+        } else if (is_xml) {
+          xml_last_tag_closed = self_closing;
+          xml_after_cdata = false;
         }
         continue;
       }
@@ -9529,18 +9840,31 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
     // 空白文字は遅延フラグを立ててスキップ
     if (is_markup_space(c)) {
       pending_space = true;
+      if (is_xml && (c == '\n' || c == '\r')) {
+        pending_space_multiline = true;
+      }
       ++i;
       continue;
     }
 
     // 遅延された空白を出力するか判定してから文字を出力
-    if (pending_space && offset > 0) {
-      flush_pending_space(output[offset - 1], output, offset, output_capacity, pending_space, after_tag, last_tag_inline);
+    if (pending_space) {
+      if (offset > 0) {
+        if (is_xml && after_tag && xml_last_tag_closed) {
+          if (offset < output_capacity)
+            output[offset++] = ' ';
+        } else {
+          flush_pending_space(output[offset - 1], output, offset, output_capacity, pending_space, after_tag, last_tag_inline);
+        }
+      }
+      pending_space = false;
+      pending_space_multiline = false;
     }
     if (offset < output_capacity) {
       output[offset++] = c;
     }
     after_tag = false;
+    xml_after_cdata = false;
     ++i;
   }
 
@@ -9552,6 +9876,12 @@ constexpr auto minify_markup(char const* input, char* output, std::size_t output
     output[offset] = '\0';
   }
   return offset;
+}
+
+/// @brief HTML/XML 本文を最小限の空白へ圧縮する内部実装（バッファベース）
+constexpr auto minify_markup(char const* input, char* output, std::size_t output_capacity, minify_markup_opt options = minify_markup_opt::remove_quotes | minify_markup_opt::remove_end_tags,
+                             bool is_xml = false) noexcept -> std::size_t {
+  return minify_markup_len(input, std::char_traits<char>::length(input), output, output_capacity, options, is_xml);
 }
 
 /// @brief HTML/XML 本文を最小限の空白へ圧縮する内部実装（FrozenString ラッパ）
@@ -9605,6 +9935,8 @@ template <size_t N>
  *
  * HTML5 固有の最適化（void 要素・省略可能終了タグの除去、属性値の省略・クォート除去、
  * `<style>` / `<script>` の特殊処理）は行わず、`<![CDATA[...]]>` はそのまま保持します。
+ * テキストと子要素が混在する混合コンテンツの要素境界の空白、`xml:space="preserve"`
+ * のサブツリー、`<pre>` の内容は保持します。
  *
  * @tparam N 文字列長（終端文字を含む）
  * @param str 対象文字列
