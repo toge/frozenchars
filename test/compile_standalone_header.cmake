@@ -20,7 +20,9 @@ set(_source "${WORK_DIR}/${_name}.cpp")
 set(_object "${WORK_DIR}/${_name}.o")
 file(WRITE "${_source}" "#include \"${HEADER}\"\n")
 
-string(REPLACE " " ";" _flags "${FLAGS}")
+# 空白を含むパス等のクォートを保つため、run_compile_fail.cmake と同じく
+# ネイティブコマンドの構文でフラグ列を分解する。
+separate_arguments(_flags NATIVE_COMMAND "${FLAGS}")
 execute_process(
   COMMAND "${CXX_COMPILER}" ${_flags} "${INC_FLAG}${INCLUDE_DIR}" "${COMPILE_FLAG}" "${_source}" "${OUT_FLAG}${_object}"
   RESULT_VARIABLE COMPILE_RESULT
