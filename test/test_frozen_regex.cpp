@@ -69,6 +69,17 @@ TEST_CASE("frozen_regex concatenation dedup", "[frozen_regex]") {
   REQUIRE_FALSE(R::contains("abbcabc"));
 }
 
+TEST_CASE("frozen_regex concatenation fallback dedups above-product result", "[frozen_regex]") {
+  // 直積 2*2=4 は MaxStrings=3 を超えるが、一意化後は 3 件なので成功する
+  using R = frozen_regex<"(a|aa)(a|aa)"_fs, 3>;
+  static_assert(R::count_v == 3);
+  static_assert(R::max_length_v == 4);
+  REQUIRE(R::contains("aa"));
+  REQUIRE(R::contains("aaa"));
+  REQUIRE(R::contains("aaaa"));
+  REQUIRE_FALSE(R::contains("a"));
+}
+
 TEST_CASE("frozen_regex duplicate custom DotChars", "[frozen_regex]") {
   // 重複した DotChars を展開したままにすると直積が 3*3=9 件となり MaxStrings=4 に誤って超過する（回帰）
   using R = frozen_regex<".."_fs, 4, "aab"_fs>;
