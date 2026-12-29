@@ -15912,6 +15912,7 @@ private:
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string>
@@ -15941,8 +15942,7 @@ template <FrozenString PAT>
 [[nodiscard]] constexpr size_t find_matching_close_bracket(size_t pos) noexcept {
   auto i = pos + 1uz;
   while (i < PAT.size() && PAT.data()[i] != ']') {
-    if (PAT.data()[i] == '\\') ++i;
-    ++i;
+    i += (PAT.data()[i] == '\\' && i + 1 < PAT.size()) ? 2 : 1;
   }
   return i;
 }
@@ -16402,7 +16402,7 @@ inline constexpr bool wildcard_has_star_v = []() consteval {
  * `*` の個数に対して指数的に増える。このメモは (テキスト位置, パターン位置) の
  * 結果を記録し、同じ状態の再計算を省略する（メモ化により O(text × pattern) に収まる）。
  *
- * 記録対象はパターン全体（pi_end == PAT.size()）に限定し、テキスト長も上限を設ける。
+ * 記録対象は呼び出し時のパターン範囲（pi_end == target_pi_end）に限定し、テキスト長も上限を設ける。
  * 上限を超えた状態はメモ化しない（正確性は保たれる）。
  *
  * @tparam PAT パターン文字列（FrozenString NTTP）
@@ -16417,6 +16417,8 @@ struct wildcard_memo {
   static constexpr std::uint32_t k_failed = 1u;
   static constexpr std::uint32_t k_success_bias = 2u;
   static constexpr size_t k_max_pos = static_cast<size_t>(std::numeric_limits<std::uint32_t>::max()) - k_success_bias;
+  /// メモ化対象のパターン範囲の終端（wildcard_match_top で設定する）
+  size_t target_pi_end = PAT.size();
   /// 0 = 未計算, 1 = 失敗, 2 以上 = 成功時の終了位置 + 2
   std::array<std::uint32_t, k_stride * k_text_cap> states{};
 
@@ -16426,11 +16428,11 @@ struct wildcard_memo {
    * @brief 状態に対応する記録済みの結果を取得する
    * @param ti テキスト位置
    * @param pi パターン位置
-   * @param pi_end パターン範囲の終端（パターン全体以外では記録しない）
+   * @param pi_end パターン範囲の終端（target_pi_end 以外では記録しない）
    * @return 記録済みなら結果。未計算または記録対象外なら nullopt
    */
   [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end) const noexcept -> std::optional<match_result> {
-    if (pi_end != PAT.size() || ti >= k_text_cap) {
+    if (pi_end != target_pi_end || ti >= k_text_cap) {
       return std::nullopt;
     }
     auto const value = states[index(ti, pi)];
@@ -16447,7 +16449,7 @@ struct wildcard_memo {
    * @brief 状態に対応する結果を記録する
    */
   constexpr void store(size_t ti, size_t pi, size_t pi_end, match_result result) noexcept {
-    if (pi_end != PAT.size() || ti >= k_text_cap) {
+    if (pi_end != target_pi_end || ti >= k_text_cap) {
       return;
     }
     if (result.matched) {
@@ -16522,9 +16524,9 @@ template <FrozenString PAT>
                 continue;
               if (partial && ti == match_start && i > ti && r.pos == i)
                 continue;
+              if (partial && ti == match_start && r.pos == match_start)
+                continue;
               if (!partial || !remain_has_alternatives)
-                return r;
-              if (r.pos == match_start)
                 return r;
               if (!best_found || r.pos < best_pos) {
                 best_found = true;
@@ -16586,9 +16588,9 @@ template <FrozenString PAT>
             continue;
           if (partial && ti == match_start && i > ti && r.pos == i)
             continue;
+          if (partial && ti == match_start && r.pos == match_start)
+            continue;
           if (!partial || !remain_has_alternatives)
-            return r;
-          if (r.pos == match_start)
             return r;
           if (!best_found || r.pos < best_pos) {
             best_found = true;
@@ -16728,6 +16730,7 @@ template <FrozenString PAT>
 [[nodiscard]] constexpr match_result wildcard_match_top(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, size_t match_start) noexcept {
   if constexpr (wildcard_has_star_v<PAT>) {
     auto memo = wildcard_memo<PAT>{};
+    memo.target_pi_end = pi_end;
     return wildcard_match_impl<PAT>(text, ti, pi, pi_end, partial, &memo, match_start);
   } else {
     return wildcard_match_impl<PAT>(text, ti, pi, pi_end, partial, nullptr, match_start);
@@ -16933,19 +16936,7 @@ template <FrozenString PAT>
   constexpr auto starts_with_star = PAT.size() > 0 && PAT.data()[0] == '*';
 
   if constexpr (starts_with_star) {
-    if (auto const result = wildcard_find_shortest_match_from<PAT>(text, search_from)) {
-      return result;
-    }
-
-    if (search_from < text.size()) {
-      for (auto candidate = search_from + 1; candidate <= text.size(); ++candidate) {
-        if (auto const result = wildcard_find_shortest_match_from<PAT>(text, candidate)) {
-          return result;
-        }
-      }
-    }
-
-    return std::nullopt;
+    return wildcard_find_shortest_match_from<PAT>(text, search_from);
   }
 
   if constexpr (prefix_length > 0) {
@@ -17109,9 +17100,14 @@ template <FrozenString PAT>
  */
 template <FrozenString PAT>
 [[nodiscard]] constexpr auto wildcard_find_all(std::string_view text) noexcept {
-  struct sentinel_type {};
+  struct sentinel_type;
 
   struct iterator {
+    using value_type [[maybe_unused]] = std::string_view;
+    using difference_type [[maybe_unused]] = std::ptrdiff_t;
+    using iterator_concept [[maybe_unused]] = std::input_iterator_tag;
+    using iterator_category [[maybe_unused]] = std::input_iterator_tag;
+
     std::string_view text_;
     size_t start_ = 0;
     size_t end_ = 0;
@@ -17131,7 +17127,19 @@ template <FrozenString PAT>
       return *this;
     }
 
-    constexpr bool operator!=(sentinel_type) const noexcept { return !done_; }
+    constexpr iterator operator++(int) noexcept {
+      auto copy = *this;
+      ++*this;
+      return copy;
+    }
+
+    constexpr bool operator==(sentinel_type const&) const noexcept { return done_; }
+    constexpr bool operator!=(sentinel_type const&) const noexcept { return !done_; }
+  };
+
+  struct sentinel_type {
+    constexpr bool operator==(iterator const& it) const noexcept { return it.done_; }
+    constexpr bool operator!=(iterator const& it) const noexcept { return !it.done_; }
   };
 
   /** @brief 範囲for で全マッチを走査するための range */
@@ -17174,7 +17182,7 @@ struct wildcard_adaptor : pipe_adaptor_base {
    * @return bool マッチした場合 true
    */
   template <size_t N>
-  [[nodiscard]] consteval bool operator()(FrozenString<N> const& text) const noexcept {
+  [[nodiscard]] constexpr bool operator()(FrozenString<N> const& text) const noexcept {
     return frozenchars::wildcard_match<PAT>(text.sv());
   }
 
