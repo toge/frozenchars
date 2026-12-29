@@ -9820,43 +9820,57 @@ constexpr bool cypher_needs_space(char last_out, char c, char const* last_id, st
   return id_to_paren && needs_space_before_paren(last_id, last_id_len);
 }
 
-/// @brief output[0, len) の末尾が Lua の 16 進数リテラル（0x...）で終わるか判定する
+/// @brief output[0, len) の末尾が Lua/Luau の 16 進数リテラル（0x...）で終わるか判定する
 constexpr bool lua_output_ends_hex_number(char const* output, std::size_t len) noexcept {
   auto const is_hex_digit = [](char ch) noexcept { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F'); };
-  if (len < 3) {
-    return false;
-  }
+  auto const is_digit_part = [&](char ch) noexcept { return is_hex_digit(ch) || ch == '_'; };
   auto pos = len;
-  auto const digits_start = pos;
-  while (pos > 0 && is_hex_digit(output[pos - 1])) {
+  while (pos > 0 && (is_digit_part(output[pos - 1]) || output[pos - 1] == '.' || output[pos - 1] == 'p' || output[pos - 1] == 'P' || output[pos - 1] == '+' || output[pos - 1] == '-')) {
     --pos;
   }
-  if (pos == digits_start) {
+  if (pos < 2 || output[pos - 2] != '0' || (output[pos - 1] != 'x' && output[pos - 1] != 'X')) {
     return false;
   }
-  if (pos > 0 && (output[pos - 1] == 'p' || output[pos - 1] == 'P')) {
-    --pos;
-    if (pos > 0 && (output[pos - 1] == '+' || output[pos - 1] == '-')) {
-      --pos;
+  if (pos - 2 > 0 && isIdentChar(output[pos - 3])) {
+    return false;
+  }
+  auto i = pos;
+  bool has_digit = false;
+  while (i < len && is_digit_part(output[i])) {
+    if (output[i] != '_') {
+      has_digit = true;
     }
-    auto const mantissa_end = pos;
-    while (pos > 0 && (is_hex_digit(output[pos - 1]) || output[pos - 1] == '.')) {
-      --pos;
+    ++i;
+  }
+  if (i < len && output[i] == '.') {
+    ++i;
+    while (i < len && is_digit_part(output[i])) {
+      if (output[i] != '_') {
+        has_digit = true;
+      }
+      ++i;
     }
-    if (pos == mantissa_end) {
-      return false;
+  }
+  if (!has_digit) {
+    return false;
+  }
+  if (i < len && (output[i] == 'p' || output[i] == 'P')) {
+    ++i;
+    if (i < len && (output[i] == '+' || output[i] == '-')) {
+      ++i;
     }
-  } else if (pos > 0 && output[pos - 1] == '.') {
-    --pos;
-    auto const int_end = pos;
-    while (pos > 0 && is_hex_digit(output[pos - 1])) {
-      --pos;
+    bool exp_has_digit = false;
+    while (i < len && ((output[i] >= '0' && output[i] <= '9') || output[i] == '_')) {
+      if (output[i] != '_') {
+        exp_has_digit = true;
+      }
+      ++i;
     }
-    if (pos == int_end) {
+    if (!exp_has_digit) {
       return false;
     }
   }
-  return pos >= 2 && output[pos - 2] == '0' && (output[pos - 1] == 'x' || output[pos - 1] == 'X') && (pos == 2 || !isIdentChar(output[pos - 3]));
+  return i == len;
 }
 
 // ホットな字句解析ループへ展開するとコード生成が悪化するため、低温の補間文字列処理は別関数にする
@@ -9878,10 +9892,32 @@ FROZENCHARS_DETAIL_LUA_NOINLINE constexpr std::size_t lua_consume_backtick(char 
     }
   };
   put(input[pos++]);
+  constexpr std::size_t MAX_NESTED_BACKTICKS = 64;
+  std::array<std::size_t, MAX_NESTED_BACKTICKS> saved_brace_depths{};
+  std::size_t nested_depth = 0;
   std::size_t brace_depth = 0;
   char expr_quote = '\0';
   while (input[pos] != '\0') {
     char const c = input[pos];
+    if (c == '`' && expr_quote == '\0') {
+      if (brace_depth > 0 && nested_depth < MAX_NESTED_BACKTICKS) {
+        // 補間式内の入れ子バッククォート文字列を開始する
+        saved_brace_depths[nested_depth++] = brace_depth;
+        brace_depth = 0;
+        put(c);
+        ++pos;
+        continue;
+      }
+      if (brace_depth == 0) {
+        put(c);
+        ++pos;
+        if (nested_depth == 0) {
+          break;
+        }
+        brace_depth = saved_brace_depths[--nested_depth];
+        continue;
+      }
+    }
     put(c);
     if (c == '\\') {
       ++pos;
@@ -9903,9 +9939,6 @@ FROZENCHARS_DETAIL_LUA_NOINLINE constexpr std::size_t lua_consume_backtick(char 
     } else if (c == '}' && brace_depth > 0) {
       --brace_depth;
       ++pos;
-    } else if (c == '`' && brace_depth == 0) {
-      ++pos;
-      break;
     } else {
       ++pos;
     }

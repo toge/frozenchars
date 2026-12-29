@@ -58,6 +58,9 @@ static_assert(minify_lua("local x = t[ [[key]] ]").sv() == "local x=t[ [[key]]]"
 static_assert(minify_lua("return 1. .. \"a\"").sv() == "return 1. ..\"a\"");
 static_assert(minify_lua("return a .. ...").sv() == "return a.. ...");
 static_assert(minify_lua("return 0xA .. \"a\"").sv() == "return 0xA ..\"a\"");
+static_assert(minify_lua("return 0x.A .. \"a\"").sv() == "return 0x.A ..\"a\"");
+static_assert(minify_lua("return 0xFF_AA .. \"a\"").sv() == "return 0xFF_AA ..\"a\"");
+static_assert(minify_lua("return 0x1p+2 .. \"a\"").sv() == "return 0x1p+2 ..\"a\"");
 
 // 14. Luau バッククォート補間文字列（内容・エスケープ・補間を保持）
 static_assert(minify_lua("local s = `hello   world -- not comment`").sv() == "local s=`hello   world -- not comment`");
@@ -65,6 +68,8 @@ static_assert(minify_lua(R"(local s = `a \` b { 1 + 2 }`)").sv() == R"(local s=`
 static_assert(minify_lua("local s = `a {`b`} c`").sv() == "local s=`a {`b`} c`");
 static_assert(minify_lua("local s = `a {\"{\"} b` local x = 1").sv() == "local s=`a {\"{\"} b` local x=1");
 static_assert(minify_lua("local s = `a {`b {c}`} d`").sv() == "local s=`a {`b {c}`} d`");
+static_assert(minify_lua(R"(local s = `a { `it's` } b` local x = 1)").sv() == R"(local s=`a { `it's` } b` local x=1)");
+static_assert(minify_lua(R"(local s = `a { `}` } b` local x = 1)").sv() == R"(local s=`a { `}` } b` local x=1)");
 
 // 15. CRLF のディレクティブ行は裸の '\r' を残さない
 static_assert(minify_lua("--!strict\r\nlocal x = 1", minify_lua_opt::keep_directives).sv() == "--!strict\nlocal x=1");
@@ -230,6 +235,9 @@ TEST_CASE("minify_lua - issue #171 回帰テスト", "[minifier][regression]") {
     REQUIRE(minify_lua("return a .. ...").sv() == "return a.. ...");
     REQUIRE(minify_lua("return 0xA .. \"a\"").sv() == "return 0xA ..\"a\"");
     REQUIRE(minify_lua("return 0xff .. \"a\"").sv() == "return 0xff ..\"a\"");
+    REQUIRE(minify_lua("return 0x.A .. \"a\"").sv() == "return 0x.A ..\"a\"");
+    REQUIRE(minify_lua("return 0xFF_AA .. \"a\"").sv() == "return 0xFF_AA ..\"a\"");
+    REQUIRE(minify_lua("return 0x1p+2 .. \"a\"").sv() == "return 0x1p+2 ..\"a\"");
     REQUIRE(minify_lua("x = a .. b").sv() == "x=a..b");
   }
 
@@ -238,6 +246,8 @@ TEST_CASE("minify_lua - issue #171 回帰テスト", "[minifier][regression]") {
     REQUIRE(minify_lua(R"(local s = `a \` b { 1 + 2 }`)").sv() == R"(local s=`a \` b { 1 + 2 }`)");
     REQUIRE(minify_lua("local s = `a {`b`} c`").sv() == "local s=`a {`b`} c`");
     REQUIRE(minify_lua("local s = `a {\"{\"} b` local x = 1").sv() == "local s=`a {\"{\"} b` local x=1");
+    REQUIRE(minify_lua(R"(local s = `a { `it's` } b` local x = 1)").sv() == R"(local s=`a { `it's` } b` local x=1)");
+    REQUIRE(minify_lua(R"(local s = `a { `}` } b` local x = 1)").sv() == R"(local s=`a { `}` } b` local x=1)");
   }
 
   SECTION("CRLF ディレクティブ") {
