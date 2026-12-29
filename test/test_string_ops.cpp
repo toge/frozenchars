@@ -228,6 +228,10 @@ TEST_CASE("indent<Width>(str)", "[string_ops]") {
   STATIC_CHECK(("abc"_fs | ops::indent<2>).sv() == "\t\tabc"_fs);
   // カスタムインデント文字
   STATIC_CHECK(("a\nb"_fs | ops::indent<1, ' '>).sv() == " a\n b"_fs);
+  // 2048 バイト下限を設けず必要なサイズだけ確保する
+  auto constexpr indented = indent<2, ' '>("hi"_fs);
+  static_assert(indented.buffer.size() == 10);
+  STATIC_CHECK(indented.sv() == "  hi");
 }
 
 TEST_CASE("dedent(str)", "[string_ops]") {
@@ -239,6 +243,33 @@ TEST_CASE("dedent(str)", "[string_ops]") {
   STATIC_CHECK(dedent("    abc"_fs).sv() == "abc");
   // 混在インデント
   STATIC_CHECK(dedent("  abc\n  \t  def"_fs).sv() == "abc\n\t  def");
+  // スペースとタブの文字が異なる場合は共通プレフィクスが 0
+  STATIC_CHECK(dedent("  foo\n\tbar"_fs).sv() == "  foo\n\tbar");
+  STATIC_CHECK(dedent("  \tfoo\n  bar"_fs).sv() == "\tfoo\nbar");
+  // 空白のみの行は共通プレフィクス計算から除外し、行自体は共通分だけ削除
+  STATIC_CHECK(dedent("  foo\n \n  bar"_fs).sv() == "foo\n\nbar");
+}
+
+TEST_CASE("replace_all NTTP preserves embedded NUL", "[string_ops]") {
+  auto constexpr res = replace_all<"ab"_fs, "a"_fs, freeze('\0')>();
+  static_assert(res.buffer.size() == 3);
+  STATIC_CHECK(res.length == 2);
+  STATIC_CHECK(res.buffer[0] == '\0');
+  STATIC_CHECK(res.buffer[1] == 'b');
+  STATIC_CHECK(res.buffer[2] == '\0');
+}
+
+TEST_CASE("word_wrap uses input-sized buffer", "[string_ops]") {
+  auto constexpr res = word_wrap("hello    world"_fs, 20);
+  static_assert(res.buffer.size() == sizeof("hello    world"));
+  STATIC_CHECK(res.sv() == "hello    world");
+  auto constexpr wrapped = word_wrap("hello    world"_fs, 5);
+  static_assert(wrapped.buffer.size() == sizeof("hello    world"));
+  STATIC_CHECK(wrapped.sv() == "hello\nworld");
+  // 連続空白は幅に収まるなら個数を保持し、収まらなければまとめて改行に置き換える
+  STATIC_CHECK(word_wrap("a     b"_fs, 7).sv() == "a     b");
+  STATIC_CHECK(word_wrap("a     b"_fs, 6).sv() == "a\nb");
+  STATIC_CHECK(word_wrap("a\t\tb"_fs, 10).sv() == "a  b");
 }
 
 TEST_CASE("levenshtein_distance", "[string_ops]") {

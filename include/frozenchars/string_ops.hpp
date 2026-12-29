@@ -845,7 +845,15 @@ template <FrozenString From, FrozenString To, size_t N>
 template <auto Str, auto From, auto To>
   requires(detail::is_frozen_string_v<decltype(Str)> && detail::is_frozen_string_v<decltype(From)> && detail::is_frozen_string_v<decltype(To)>)
 [[nodiscard]] consteval auto replace_all() noexcept -> FrozenString<detail::replace_all_exact_size<Str, From, To>()> {
-  return shrink_to_fit<replace_all<From, To>(Str)>();
+  auto constexpr EXACT = detail::replace_all_exact_size<Str, From, To>();
+  auto const tmp = replace_all<From, To>(Str);
+  auto res = FrozenString<EXACT>{};
+  for (auto i = 0uz; i < tmp.length; ++i) {
+    res.buffer[i] = tmp.buffer[i];
+  }
+  res.buffer[tmp.length] = '\0';
+  res.length = tmp.length;
+  return res;
 }
 
 /**
@@ -2012,10 +2020,10 @@ template <size_t N>
   if (width == 0) {
     width = 1;
   }
-  constexpr auto OUT_CAP = (N > 0 ? N * 2 : 1);  // 最悪ケース: 全文字の間に改行が挿入され 2 倍になる
-  auto           res     = FrozenString<OUT_CAP>{};
-  auto           offset  = 0uz;
-  auto           col     = 0uz;
+  // 出力長は入力長以下（改行置換は空白1文字と同長、前後の空白は除去）なので N で足りる
+  auto res = FrozenString<N>{};
+  auto offset = 0uz;
+  auto col = 0uz;
 
   for (auto i = 0uz; i < str.length;) {
     auto const c = str.buffer[i];
@@ -2037,39 +2045,39 @@ template <size_t N>
         ++i;
         continue;
       }
-      // 次の単語を探す
-      auto next_word = i + 1;
+      // 連続空白とそれに続く単語を 1 回だけ走査する
+      auto next_word = i;
       while (next_word < str.length && detail::is_any_whitespace(str.buffer[next_word]) && str.buffer[next_word] != '\n') {
         ++next_word;
       }
       if (next_word >= str.length) {
         break;
       }
+      if (str.buffer[next_word] == '\n') {
+        // 既存の改行の直前にある空白は折り返し判定せず、改行処理へ任せる
+        i = next_word;
+        continue;
+      }
       auto word_end = next_word;
       while (word_end < str.length && !detail::is_any_whitespace(str.buffer[word_end]) && str.buffer[word_end] != '\n') {
         ++word_end;
       }
       auto const word_len = word_end - next_word;
-      if (next_word < str.length && str.buffer[next_word] == '\n') {
-        // 既存の改行の直前にある空白は折り返し判定せず、改行処理へ任せる
+      auto const space_len = next_word - i;
+
+      // 幅を超える場合は改行を挿入（連続空白はまとめて除去）
+      if (col + space_len + word_len > width) {
+        res.buffer[offset++] = '\n';
+        col = 0;
         i = next_word;
         continue;
       }
 
-      // 幅を超える場合は改行を挿入
-      if (col + 1 + word_len > width) {
-        while (offset > 0 && res.buffer[offset - 1] == ' ') {
-          res.buffer[--offset] = '\0';
-        }
-        res.buffer[offset++] = '\n';
-        col                  = 0;
-        ++i;
-        continue;
+      for (auto k = 0uz; k < space_len; ++k) {
+        res.buffer[offset++] = ' ';
       }
-
-      res.buffer[offset++] = ' ';
-      ++col;
-      ++i;
+      col += space_len;
+      i = next_word;
       continue;
     }
 
@@ -2301,7 +2309,7 @@ template <typename T>
  */
 template <size_t IndentWidth, char IndentChar = '\t', size_t N>
 [[nodiscard]] auto consteval indent(FrozenString<N> const& str) noexcept {
-  constexpr auto MAX_SIZE = std::max(N * (IndentWidth + 1) + 1, 2048uz);
+  constexpr auto MAX_SIZE = N * (IndentWidth + 1) + 1;
   auto           res      = FrozenString<MAX_SIZE>{};
   auto           offset   = 0uz;
   auto           i        = 0uz;
@@ -2354,30 +2362,38 @@ template <size_t IndentWidth, char IndentChar = '\t', typename T>
  */
 template <size_t N>
 [[nodiscard]] auto consteval dedent(FrozenString<N> const& str) noexcept -> FrozenString<N> {
-  // pass 1: 全行の先頭空白最小値を求める
-  auto common = str.length;
-  auto i      = 0uz;
+  // pass 1: 最初の非空行の先頭空白を基準に、全非空行で共通する文字一致プレフィクス長を求める
+  auto common = 0uz;
+  auto has_ref = false;
+  auto ref_pos = 0uz;
+  auto i = 0uz;
   while (i < str.length) {
-    auto ws = 0uz;
-    while (i < str.length && str.buffer[i] != '\n') {
-      auto const c = str.buffer[i];
-      if (c == ' ' || c == '\t') {
-        ++ws;
-        ++i;
-      } else
-        break;
+    auto const line_pos = i;
+    while (i < str.length && (str.buffer[i] == ' ' || str.buffer[i] == '\t')) {
+      ++i;
     }
     if (i < str.length && str.buffer[i] != '\n') {
-      if (ws < common)
+      auto const ws = i - line_pos;
+      if (!has_ref) {
+        has_ref = true;
+        ref_pos = line_pos;
         common = ws;
+      } else {
+        auto const limit = std::min(common, ws);
+        auto k = 0uz;
+        while (k < limit && str.buffer[ref_pos + k] == str.buffer[line_pos + k]) {
+          ++k;
+        }
+        common = k;
+      }
     }
-    while (i < str.length && str.buffer[i] != '\n')
+    while (i < str.length && str.buffer[i] != '\n') {
       ++i;
-    if (i < str.length && str.buffer[i] == '\n')
+    }
+    if (i < str.length) {
       ++i;
+    }
   }
-  if (common > str.length)
-    common = 0;
 
   // pass 2: common 個の先頭空白を削除して出力
   auto res    = FrozenString<N>{};
@@ -2445,20 +2461,22 @@ inline constexpr std::size_t k_levenshtein_stack_cap = 2048uz;
  */
 template <std::size_t Cap>
 [[nodiscard]] constexpr auto levenshtein_distance_impl(std::string_view const a, std::string_view const b) noexcept -> std::size_t {
-  auto prev = std::array<std::size_t, Cap>{};
-  auto curr = std::array<std::size_t, Cap>{};
+  auto buf1 = std::array<std::size_t, Cap>{};
+  auto buf2 = std::array<std::size_t, Cap>{};
+  auto* prev = &buf1;
+  auto* curr = &buf2;
   for (auto j = 0uz; j <= b.size(); ++j) {
-    prev[j] = j;
+    (*prev)[j] = j;
   }
   for (auto i = 1uz; i <= a.size(); ++i) {
-    curr[0] = i;
+    (*curr)[0] = i;
     for (auto j = 1uz; j <= b.size(); ++j) {
       auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
-      curr[j] = std::min(curr[j - 1] + 1, std::min(prev[j] + 1, prev[j - 1] + cost));
+      (*curr)[j] = std::min((*curr)[j - 1] + 1, std::min((*prev)[j] + 1, (*prev)[j - 1] + cost));
     }
     std::swap(prev, curr);
   }
-  return prev[b.size()];
+  return (*prev)[b.size()];
 }
 
 /**
@@ -2483,25 +2501,27 @@ template <std::size_t Cap>
   if (len_diff > cutoff) {
     return cutoff + 1;
   }
-  auto prev = std::array<std::size_t, Cap>{};
-  auto curr = std::array<std::size_t, Cap>{};
+  auto buf1 = std::array<std::size_t, Cap>{};
+  auto buf2 = std::array<std::size_t, Cap>{};
+  auto* prev = &buf1;
+  auto* curr = &buf2;
   for (auto j = 0uz; j <= b.size(); ++j) {
-    prev[j] = j;
+    (*prev)[j] = j;
   }
   for (auto i = 1uz; i <= a.size(); ++i) {
-    curr[0] = i;
-    auto row_min = curr[0];
+    (*curr)[0] = i;
+    auto row_min = (*curr)[0];
     for (auto j = 1uz; j <= b.size(); ++j) {
       auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
-      curr[j] = std::min(curr[j - 1] + 1, std::min(prev[j] + 1, prev[j - 1] + cost));
-      row_min = std::min(row_min, curr[j]);
+      (*curr)[j] = std::min((*curr)[j - 1] + 1, std::min((*prev)[j] + 1, (*prev)[j - 1] + cost));
+      row_min = std::min(row_min, (*curr)[j]);
     }
     if (row_min > cutoff) {
       return cutoff + 1;
     }
     std::swap(prev, curr);
   }
-  auto const result = prev[b.size()];
+  auto const result = (*prev)[b.size()];
   return result > cutoff ? cutoff + 1 : result;
 }
 
