@@ -916,7 +916,7 @@ static_assert(e2.sv() == "Zg==");
 
 ## `base64_decode`（Base64デコード）
 
-Base64 エンコードされた文字列をデコードします。末尾グループが 4 文字未満の入力（パディング無し・1文字パディングのどちらも）にも対応します。
+Base64 エンコードされた文字列をデコードします。末尾グループが 4 文字未満のパディング無し入力にも対応します。パディング付き入力は末尾データ文字数に応じて `==`（データ2文字、データ長 mod 4 = 2）または `=`（データ3文字、mod 4 = 3）がちょうど必要です。
 
 ```cpp
 #include "frozenchars.hpp"
@@ -932,7 +932,7 @@ static_assert(d2.sv() == "f");
 static_assert(d3.sv() == "ABCD");
 ```
 
-パディングがデータ文字より長い入力（`"="`・`"=="`）と、パディングの後にデータ文字が続く入力（`"AB=CD"`）はコンパイル時エラーになります。
+パディングがデータ文字より長い入力（`"="`・`"=="`）、パディングが過不足な入力（`"Zg="`・`"Zg==="`）、4文字グループ末尾に余分なパディングが付いた入力（`"QUJDQ="`・`"QUJD=="`）、パディングの後にデータ文字が続く入力（`"AB=CD"`）はコンパイル時エラーになります。
 
 ## `html_encode` / `html_decode`（HTMLエンティティ変換）
 
@@ -1452,7 +1452,8 @@ UTF-8 文字列と Unicode 符号点（`char32_t`）配列を相互変換しま�
 - `is_valid_utf8(str)` : 有効な UTF-8 かを判定します。オーバーロング・サロゲート・U+10FFFF 超え・不正継続バイト・途中で切れたシーケンスを不正とします。
 - `try_utf8_to_codepoints(str, count, ok)` : 変換と同時に `ok = is_valid_utf8(str)` を返します。不正でも配列はフェイルソフトで埋められますが `ok` は `false` になります。
 - `utf8_to_codepoints_strict<Str>()` : NTTP の厳密版。不正な UTF-8 が含まれるとコンパイルエラー（`static_assert`）になります。
-- `codepoints_to_utf8(arr, count)` : `std::array<char32_t, N>`（または `char32_t[N]`）の先頭 `count` 個を UTF-8 文字列 `FrozenString<N*4+1>` に変換します。
+- `codepoints_to_utf8(arr, count)` : `std::array<char32_t, N>`（または `char32_t[N]`）の先頭 `count` 個を UTF-8 文字列 `FrozenString<N*4+1>` に変換します。サロゲート（U+D800〜U+DFFF）や U+10FFFF 超の符号点は不正として拒否します（定数評価中はコンパイルエラー、実行時は precondition failed で abort）。
+- `codepoint_to_utf8<Codepoint>()` : 有効なスカラー値の整数を NTTP で受け取り UTF-8 文字列を返します。整数以外（浮動小数点など）や `bool` は制約違反、サロゲート・範囲外はコンパイルエラーになります。
 
 ```cpp
 #include "frozenchars.hpp"

@@ -1234,7 +1234,7 @@ auto constexpr base64_char_to_value(char c) noexcept -> std::uint8_t {
  * @return std::size_t エンコード後の文字数（パディング込み）
  */
 auto constexpr count_base64_encoded_size(size_t n) noexcept -> std::size_t {
-  return ((n + 2) / 3) * 4;
+  return n == 0 ? 0uz : ((n - 1) / 3 + 1) * 4;
 }
 
 /**
@@ -1242,9 +1242,11 @@ auto constexpr count_base64_encoded_size(size_t n) noexcept -> std::size_t {
  *
  * base64_decode 本体と同じ走査（'=' で打ち切り、Base64 以外の文字は無視）を
  * コンパイル時に再現し、正確な出力バイト数を求める。4文字未満の入力長
- * （"Zg"・"Zg="・"QUJDRA" 等）でもサイズ計算が破綻しない。
+ * （"Zg"・"QUJDRA" 等）でもサイズ計算が破綻しない。
  *
- * パディング付き入力でデータ文字が2文字未満の場合は不正として診断する。
+ * パディング付き入力でデータ文字が2文字未満の場合、またはパディング数が
+ * 末尾データ文字数に対して過不足ある場合（rest=2 には "=="、rest=3 には "="）は
+ * 不正として診断する。
  *
  * @tparam N FrozenStringの長さ (終端文字'\0'を含む)
  * @param str 処理対象の文字列
@@ -1254,11 +1256,13 @@ template <size_t N>
 [[nodiscard]] auto consteval count_base64_decoded_size(FrozenString<N> const& str) noexcept -> std::size_t {
   auto const s = str.sv();
   auto valid = 0uz; // '=' より前に現れた有効な Base64 文字数
+  auto pad_count = 0uz;
   auto padded = false;
 
   for (auto const c : s) {
     if (c == '=') {
       padded = true;
+      pad_count++;
       continue;
     }
     auto const val = base64_char_to_value(c);
@@ -1275,8 +1279,12 @@ template <size_t N>
     FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (padding exceeds data)");
   }
 
-  // 末尾1文字は1バイトにすらならないため捨てる
   auto const rest = valid % 4;
+  if (padded && !((rest == 2 && pad_count == 2) || (rest == 3 && pad_count == 1))) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (invalid padding)");
+  }
+
+  // 末尾1文字は1バイトにすらならないため捨てる
   return (valid / 4) * 3 + (rest >= 2 ? rest - 1 : 0);
 }
 
@@ -10658,6 +10666,7 @@ template <size_t N>
 // ---- begin frozenchars/encoding.hpp ----
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -10811,6 +10820,9 @@ constexpr auto utf8_codepoints(FrozenString<MaxN> const& str) noexcept -> std::a
 /**
  * @brief 符号点を UTF-8 バイト列にエンコードする
  *
+ * サロゲート（U+D800..U+DFFF）と U+10FFFF 超の符号点は不正として拒否する。
+ * 定数評価中はコンパイルエラー、実行時は precondition failed で abort する。
+ *
  * @param codepoint エンコードする符号点
  * @param out エンコード結果の格納先（最大 4 バイト）
  * @param length 書き込んだバイト数（出力）
@@ -10828,12 +10840,14 @@ constexpr auto utf8_encode_codepoint(std::uint32_t codepoint, std::array<char, 4
     return;
   }
   if (codepoint <= 0xFFFF) {
+    FROZENCHARS_PRECONDITION(codepoint < 0xD800 || codepoint > 0xDFFF, "utf8_encode_codepoint: invalid Unicode scalar value");
     out[0] = static_cast<char>(0xE0 | (codepoint >> 12));
     out[1] = static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F));
     out[2] = static_cast<char>(0x80 | (codepoint & 0x3F));
     length = 3;
     return;
   }
+  FROZENCHARS_PRECONDITION(codepoint <= 0x10FFFF, "utf8_encode_codepoint: invalid Unicode scalar value");
   out[0] = static_cast<char>(0xF0 | (codepoint >> 18));
   out[1] = static_cast<char>(0x80 | ((codepoint >> 12) & 0x3F));
   out[2] = static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F));
@@ -12012,8 +12026,8 @@ template <auto Str>
 /**
  * @brief Unicode 符号点配列を UTF-8 文字列に変換する
  *
- * 各符号点を UTF-8 バイト列にエンコードして連結する。入力は 0〜0x10FFFF の
- * 有効な符号点であることを想定する（サロゲートや範囲外はそのままエンコードされる）。
+ * 各符号点を UTF-8 バイト列にエンコードして連結する。サロゲートや U+10FFFF 超の
+ * 符号点は不正として拒否する（定数評価中はコンパイルエラー、実行時は abort）。
  *
  * @tparam N 配列の要素数（符号点数上限）
  * @param arr 変換元の符号点配列
@@ -12067,10 +12081,11 @@ template <size_t N>
 /**
  * @brief Unicode 符号点を UTF-8 文字列に変換する
  *
- * @tparam Codepoint 変換する符号点（0〜0x10FFFF）
+ * @tparam Codepoint 変換する符号点（0〜0x10FFFF の整数、bool は不可）
  * @return FrozenString<5> UTF-8 エンコードした文字列（最大 4 バイト + 終端）
  */
 template <auto Codepoint>
+  requires(std::integral<decltype(Codepoint)> && !std::same_as<std::remove_cvref_t<decltype(Codepoint)>, bool>)
 [[nodiscard]] auto consteval codepoint_to_utf8() noexcept -> FrozenString<4 + 1> {
   constexpr auto cp = static_cast<std::int64_t>(Codepoint);
   static_assert(cp >= 0 && cp <= 0x10FFFF && (cp < 0xD800 || cp > 0xDFFF), "codepoint_to_utf8: Codepoint must be a valid Unicode scalar value");

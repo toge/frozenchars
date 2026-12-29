@@ -211,7 +211,7 @@ auto constexpr base64_char_to_value(char c) noexcept -> std::uint8_t {
  * @return std::size_t エンコード後の文字数（パディング込み）
  */
 auto constexpr count_base64_encoded_size(size_t n) noexcept -> std::size_t {
-  return ((n + 2) / 3) * 4;
+  return n == 0 ? 0uz : ((n - 1) / 3 + 1) * 4;
 }
 
 /**
@@ -219,9 +219,11 @@ auto constexpr count_base64_encoded_size(size_t n) noexcept -> std::size_t {
  *
  * base64_decode 本体と同じ走査（'=' で打ち切り、Base64 以外の文字は無視）を
  * コンパイル時に再現し、正確な出力バイト数を求める。4文字未満の入力長
- * （"Zg"・"Zg="・"QUJDRA" 等）でもサイズ計算が破綻しない。
+ * （"Zg"・"QUJDRA" 等）でもサイズ計算が破綻しない。
  *
- * パディング付き入力でデータ文字が2文字未満の場合は不正として診断する。
+ * パディング付き入力でデータ文字が2文字未満の場合、またはパディング数が
+ * 末尾データ文字数に対して過不足ある場合（rest=2 には "=="、rest=3 には "="）は
+ * 不正として診断する。
  *
  * @tparam N FrozenStringの長さ (終端文字'\0'を含む)
  * @param str 処理対象の文字列
@@ -231,11 +233,13 @@ template <size_t N>
 [[nodiscard]] auto consteval count_base64_decoded_size(FrozenString<N> const& str) noexcept -> std::size_t {
   auto const s = str.sv();
   auto valid = 0uz; // '=' より前に現れた有効な Base64 文字数
+  auto pad_count = 0uz;
   auto padded = false;
 
   for (auto const c : s) {
     if (c == '=') {
       padded = true;
+      pad_count++;
       continue;
     }
     auto const val = base64_char_to_value(c);
@@ -252,8 +256,12 @@ template <size_t N>
     FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (padding exceeds data)");
   }
 
-  // 末尾1文字は1バイトにすらならないため捨てる
   auto const rest = valid % 4;
+  if (padded && !((rest == 2 && pad_count == 2) || (rest == 3 && pad_count == 1))) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (invalid padding)");
+  }
+
+  // 末尾1文字は1バイトにすらならないため捨てる
   return (valid / 4) * 3 + (rest >= 2 ? rest - 1 : 0);
 }
 
