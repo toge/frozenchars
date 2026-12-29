@@ -14911,6 +14911,7 @@ private:
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -15062,9 +15063,11 @@ struct parser {
         consume();
         if (eof() || peek() == ']') FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: dangling '-' in character class");
         auto const c2 = parse_class_char();
-        if (c1 > c2) FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: invalid character range");
-        // char は符号付きの可能性があり、c2 == CHAR_MAX で ++ch が符号オーバーフローするため int で回す
-        for (auto ch = static_cast<int>(c1); ch <= static_cast<int>(c2); ++ch)
+        auto const u1 = static_cast<unsigned char>(c1);
+        auto const u2 = static_cast<unsigned char>(c2);
+        if (u1 > u2)
+          FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: invalid character range");
+        for (auto ch = static_cast<unsigned int>(u1); ch <= static_cast<unsigned int>(u2); ++ch)
           chars.push_back(static_cast<char>(ch));
       } else {
         chars.push_back(c1);
@@ -15073,6 +15076,8 @@ struct parser {
     if (eof()) FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: unbalanced bracket");
     consume();  ///< ']' を消費
     if (chars.empty()) FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: empty character class");
+    std::ranges::sort(chars);
+    chars.erase(std::unique(chars.begin(), chars.end()), chars.end());
     node n{node_kind::char_class, '\0', std::move(chars), negate, {}};
     return add_node(std::move(n));
   }
@@ -15269,8 +15274,7 @@ template <std::size_t MaxStrings, std::size_t N, std::size_t Count>
 } // namespace detail::fregex
 
 /// @brief デフォルトのドット文字集合（`.` がマッチする文字）
-static constexpr char default_dot_chars[] =
-  "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+inline constexpr char default_dot_chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
 
 /// @brief 正規表現パターンからマッチしうる全文字列をコンパイル時に列挙する
 /// @tparam Pattern 正規表現パターン（FrozenString）
@@ -15385,8 +15389,8 @@ private:
   }
 
   template <auto MapFn, std::size_t... Is>
-  static consteval auto regex_map_impl(std::index_sequence<Is...>) -> frozen_map<decltype(MapFn(std::string_view{})), enumerated_keys_[Is]...> {
-    using V = decltype(MapFn(std::string_view{}));
+  static consteval auto regex_map_impl(std::index_sequence<Is...>) -> frozen_map<std::remove_cvref_t<decltype(MapFn(std::string_view{}))>, enumerated_keys_[Is]...> {
+    using V = std::remove_cvref_t<decltype(MapFn(std::string_view{}))>;
     return frozen_map<V, enumerated_keys_[Is]...>{
       std::array<V, count_v>{ MapFn(enumerated_keys_[Is].sv())... }
     };
@@ -15407,8 +15411,8 @@ private:
   }
 
   template <auto MapFn, std::size_t... Is>
-  static consteval auto regex_trie_map_impl(std::index_sequence<Is...>) -> frozen_trie_map<decltype(MapFn(std::string_view{})), enumerated_keys_[Is]...> {
-    using V = decltype(MapFn(std::string_view{}));
+  static consteval auto regex_trie_map_impl(std::index_sequence<Is...>) -> frozen_trie_map<std::remove_cvref_t<decltype(MapFn(std::string_view{}))>, enumerated_keys_[Is]...> {
+    using V = std::remove_cvref_t<decltype(MapFn(std::string_view{}))>;
     return frozen_trie_map<V, enumerated_keys_[Is]...>{
       std::array<V, count_v>{ MapFn(enumerated_keys_[Is].sv())... }
     };
