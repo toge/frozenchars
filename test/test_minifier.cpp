@@ -2011,6 +2011,20 @@ TEST_CASE("minify_js - 回帰: オブジェクトリテラル直後の除算を�
   static_assert(minify_js("const t = `${ cond ? a : {b:1} / 2 } x`; const s = `a /* keep */  b`; const z = 1;").sv() == "const t=`${ cond ? a : {b:1} / 2 } x`;const s=`a /* keep */  b`;const z=1");
   static_assert(minify_js("const x = cond ? (a ? b : c) : {b:1} / 2; const y = 1;").sv() == "const x=cond?(a?b:c):{b:1}/2;const y=1");
   static_assert(minify_js("const x = cond ? a?.b ?? c : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.b??c:{b:1}/2;const y=1");
+  // Issue #270: ?. の直後が数字なら三項演算子の ? と小数リテラル（optional chaining ではない）
+  static_assert(minify_js("const x = cond?.5:{b:1} / 2; const y = 1;").sv() == "const x=cond?.5:{b:1}/2;const y=1");
+  static_assert(minify_js("const t = `${ cond?.5:{b:1} / 2 } x`; const y = 1;").sv() == "const t=`${ cond?.5:{b:1} / 2 } x`;const y=1");
+  static_assert(minify_js("const t = `${ cond?.5:{b:1} / 2 } x`; const s = `a /* keep */  b`; const z = 1;").sv() == "const t=`${ cond?.5:{b:1} / 2 } x`;const s=`a /* keep */  b`;const z=1");
+  // 実際の optional chaining は引き続き三項演算子の ? として数えない
+  static_assert(minify_js("const x = cond ? a?.b : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.b:{b:1}/2;const y=1");
+  static_assert(minify_js("const x = cond ? a?.[0] : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.[0]:{b:1}/2;const y=1");
+  static_assert(minify_js("const x = cond ? a?.() : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.():{b:1}/2;const y=1");
+  static_assert(minify_js("const t = `${ cond ? a?.() : {b:1} / 2 } x`; const y = 1;").sv() == "const t=`${ cond ? a?.() : {b:1} / 2 } x`;const y=1");
+  REQUIRE(minify_js("const x = cond?.5:{b:1} / 2; const y = 1;").sv() == "const x=cond?.5:{b:1}/2;const y=1");
+  REQUIRE(minify_js("const t = `${ cond?.5:{b:1} / 2 } x`; const y = 1;").sv() == "const t=`${ cond?.5:{b:1} / 2 } x`;const y=1");
+  REQUIRE(minify_js("const x = cond ? a?.b : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.b:{b:1}/2;const y=1");
+  REQUIRE(minify_js("const x = cond ? a?.[0] : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.[0]:{b:1}/2;const y=1");
+  REQUIRE(minify_js("const x = cond ? a?.() : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.():{b:1}/2;const y=1");
   // case/default/ラベルと三項演算子の ':' が混在してもブロックはブロック
   static_assert(minify_js("switch (x) { case cond ? 1 : 2: { foo(); } /a  b/.test(s); break; }").sv() == "switch(x){case cond?1:2:{foo()}/a  b/.test(s);break}");
   static_assert(minify_js("const x = cond ? a : {b:1}; lbl: { foo(); } /a  b/.test(s);").sv() == "const x=cond?a:{b:1};lbl:{foo()}/a  b/.test(s)");
