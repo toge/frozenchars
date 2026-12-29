@@ -22,11 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # main push では全バージョン、PR / 手動実行では最新 GCC (Fedora 45) のみ
+        # main push / 手動実行では全バージョン、PR では最新 GCC (Fedora 45) のみ
         # gcc 16 : Fedora 45
         # gcc 15 : Fedora 43
         # gcc 14 : Fedora 41
-        fedora_version: ${{ github.event_name == 'push' && fromJSON('["45", "43", "41"]') || fromJSON('["45"]') }}
+        fedora_version: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && fromJSON('["45", "43", "41"]') || fromJSON('["45"]') }}
 
     # 定義したバージョンを動的にコンテナへ割り当て
     container: fedora:${{ matrix.fedora_version }}
@@ -131,13 +131,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # main push では全バージョン、PR / 手動実行では最新 Clang (Fedora 45) のみ
+        # main push / 手動実行では全バージョン、PR では最新 Clang (Fedora 45) のみ
         # clang 23 : Fedora 45
         # clang 22 : Fedora 44
         # clang 21 : Fedora 43
         # clang 20 : Fedora 42
         # clang 19 : Fedora 41
-        fedora_version: ${{ github.event_name == 'push' && fromJSON('["45", "44", "43", "42", "41"]') || fromJSON('["45"]') }}
+        fedora_version: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && fromJSON('["45", "44", "43", "42", "41"]') || fromJSON('["45"]') }}
 
     container: fedora:${{ matrix.fedora_version }}
 
