@@ -6,6 +6,7 @@
  * 全モジュール（数値変換・コンテナ・正規表現・フォーマット・json）が例外なしで
  * コンパイル・評価・実行できることを確認する。
  */
+#include "deprecated_warning_guard.hpp"
 #include "frozenchars.hpp"
 #include "frozenchars/json/compress.hpp"
 #include "frozenchars/json/crush.hpp"
@@ -39,7 +40,9 @@ static_assert(MAP.at("b")->get() == 2);
 static_assert(!MAP.at("z").has_value());
 static_assert(frozenchars::frozen_regex<"(a|b)c">::keys().size() == 2);
 static_assert(frozenchars::frozen_format<"{}-{}"_fs>(1, "x").sv() == "1-x");
+FROZENCHARS_TEST_DEPRECATED_PUSH
 static_assert(frozenchars::json::compress<R"({"a":[1,2]})"_fs>().size() > 0);
+FROZENCHARS_TEST_DEPRECATED_POP
 static_assert(frozenchars::json::validate_json(R"({"a":1})"));
 static_assert(!frozenchars::json::validate_json("{bad}"));
 

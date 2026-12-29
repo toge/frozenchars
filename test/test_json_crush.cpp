@@ -9,10 +9,13 @@
 #include <unistd.h>
 #endif
 
-#include "frozenchars/literals.hpp"
+#include "deprecated_warning_guard.hpp"
 #include "frozenchars/json/crush.hpp"
+#include "frozenchars/literals.hpp"
 
 using namespace frozenchars::literals;
+
+FROZENCHARS_TEST_DEPRECATED_PUSH
 
 /** @brief JSON 圧縮 (crush) 関数のテスト。
     @details トークン置換による JSON 構造の圧縮を検証する。*/
@@ -191,3 +194,5 @@ TEST_CASE("crush handles inputs beyond the default constexpr step budget", "[jso
   static_assert(crushed.length < input.length);
   CHECK(crushed.sv().back() == '_');
 }
+
+FROZENCHARS_TEST_DEPRECATED_POP

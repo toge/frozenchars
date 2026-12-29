@@ -4,10 +4,13 @@
 #include <string_view>
 #include <system_error>
 
-#include "frozenchars/literals.hpp"
+#include "deprecated_warning_guard.hpp"
 #include "frozenchars/json/compress.hpp"
+#include "frozenchars/literals.hpp"
 
 using namespace frozenchars::literals;
+
+FROZENCHARS_TEST_DEPRECATED_PUSH
 
 /** @brief JSON 圧縮 (compress) 関数のテスト。
     @details 繰り返し値の辞書化による JSON 構造の圧縮を検証する。*/
@@ -208,3 +211,5 @@ TEST_CASE("compress preserves malformed string bytes while validation rejects th
   CHECK_FALSE(frozenchars::json::validate_json(compressed.sv()));
   STATIC_CHECK(frozenchars::json::decompress<frozenchars::json::compress<input>()>().sv() == std::string_view{"[\"\xC0\x80\"]", 6});
 }
+
+FROZENCHARS_TEST_DEPRECATED_POP
