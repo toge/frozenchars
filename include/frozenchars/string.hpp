@@ -276,7 +276,16 @@ template <typename T>
 concept FrozenStringLike = detail::is_frozen_string_v<T>;
 
 /**
- * @brief 文字列リテラルから FrozenString を作成する
+ * @brief char 配列（文字列リテラル・mutable 配列）から FrozenString を作成する
+ *
+ * C 配列 `char[N]` を NUL 終端前提で `FrozenString<N>` に変換する。
+ * mutable 配列も const 参照で受け付ける。`length` は `N - 1` 固定で、
+ * 末尾要素 `str[N - 1]` の値は見ずに終端とみなす（終端の無い配列では末尾要素が落ちる）。
+ * 途中の埋め込み `'\0'` では切り詰めず、`length = N - 1` に含める。
+ *
+ * @tparam N 配列長（終端 `'\0'` を含む）
+ * @param str NUL 終端された char 配列
+ * @return FrozenString<N> 変換結果（`length = N - 1`）
  */
 template <size_t N>
 [[nodiscard]] constexpr auto freeze(char const (&str)[N]) noexcept -> FrozenString<N> {

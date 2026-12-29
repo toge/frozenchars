@@ -847,6 +847,21 @@ TEST_CASE("freeze preserves string literal / array sizes and handles char pointe
   REQUIRE(freeze(signed_array).sv() == "hello");
   REQUIRE(freeze(unsigned_array).sv() == "hello");
   REQUIRE(freeze(mutable_array).sv() == "hello");
+  // C 配列版は NUL 終端前提で length が N-1 固定（末尾要素が落ちる）
+  char no_term_char[3] = {'a', 'b', 'c'};
+  unsigned char no_term_unsigned[3] = {'a', 'b', 'c'};
+  signed char no_term_signed[3] = {'a', 'b', 'c'};
+  static_assert(std::is_same_v<decltype(freeze(no_term_char)), FrozenString<3>>);
+  REQUIRE(freeze(no_term_char).length == 2);
+  REQUIRE(freeze(no_term_unsigned).length == 2);
+  REQUIRE(freeze(no_term_signed).length == 2);
+  REQUIRE(freeze(no_term_char).sv() == "ab");
+  REQUIRE(freeze(no_term_unsigned).sv() == "ab");
+  REQUIRE(freeze(no_term_signed).sv() == "ab");
+  // 途中の埋め込み 0 も length=N-1 に含まれる（末尾要素は終端として扱う）
+  unsigned char embedded_nul[4] = {'a', 0, 'b', 0};
+  REQUIRE(freeze(embedded_nul).length == 3);
+  REQUIRE(freeze(embedded_nul).sv() == std::string_view("a\0b", 3));
   // ポインタは従来どおり最大 256 文字
   constexpr auto ptr = "hello";
   static_assert(std::is_same_v<decltype(freeze(ptr)), FrozenString<257>>);
