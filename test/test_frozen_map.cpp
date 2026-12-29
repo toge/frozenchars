@@ -41,8 +41,23 @@ using namespace frozenchars::literals;
  *   ソート済みキー取得、get_value_or、contains_all、operator== を網羅する。
  */
 
+TEST_CASE("frozen_map glaze detection matches available headers", "[frozen_map][glaze]") {
+#if defined(__has_include)
+#if __has_include(<glaze/json.hpp>) && __has_include(<glaze/version.hpp>)
+  STATIC_REQUIRE(FROZENCHARS_HAS_GLAZE == 1);
+#else
+  STATIC_REQUIRE(FROZENCHARS_HAS_GLAZE == 0);
+#endif
+#endif
+}
+
 #if FROZENCHARS_HAS_GLAZE
 #include <glaze/json.hpp>
+
+TEST_CASE("frozen_map glaze detects json header and supported version", "[frozen_map][glaze]") {
+  STATIC_REQUIRE(FROZENCHARS_HAS_GLAZE == 1);
+  STATIC_REQUIRE(glz::version >= glz::version_t{FROZENCHARS_GLAZE_MIN_VERSION_MAJOR, FROZENCHARS_GLAZE_MIN_VERSION_MINOR, FROZENCHARS_GLAZE_MIN_VERSION_PATCH});
+}
 
 TEST_CASE("frozen_map glaze read_json ignores unknown keys", "[frozen_map][glaze]") {
   auto map = make_frozen_map<int, "timeout"_fs, "retry"_fs>(
@@ -210,6 +225,83 @@ TEST_CASE("frozen_map glaze write_json prettifies", "[frozen_map][glaze]") {
   auto const ec = glz::write<glz::opts{.prettify = true}>(map, json);
   REQUIRE(!ec);
   REQUIRE(json == "{\n   \"a\": 1,\n   \"b\": 2\n}");
+}
+
+TEST_CASE("frozen_map glaze write_json prettifies into exact fixed buffer", "[frozen_map][glaze]") {
+  auto map = make_frozen_map<int, "a"_fs, "b"_fs>(std::pair{"a", 1}, std::pair{"b", 2});
+  constexpr auto EXPECTED = std::string_view{"{\n   \"a\": 1,\n   \"b\": 2\n}"};
+
+  // 値の書き出しは Glaze 側が数バイトの余裕を要求するため、その余裕だけを足したバッファで検証する
+  auto exact = std::array<char, EXPECTED.size() + 64>{};
+  auto const ec = glz::write<glz::opts{.prettify = true}>(map, exact);
+  REQUIRE(!ec);
+  REQUIRE(ec.count == EXPECTED.size());
+  REQUIRE(std::string_view{exact.data(), ec.count} == EXPECTED);
+
+  auto too_small = std::array<char, EXPECTED.size() - 1>{};
+  auto const overflow = glz::write<glz::opts{.prettify = true}>(map, too_small);
+  REQUIRE(overflow.ec == glz::error_code::buffer_overflow);
+
+  using inner_map = frozen_map<int, "x"_fs>;
+  auto outer = make_frozen_map<inner_map, "inner"_fs>(std::pair{"inner", make_frozen_map<int, "x"_fs>(std::pair{"x", 7})});
+  constexpr auto NESTED_EXPECTED = std::string_view{"{\n   \"inner\": {\n      \"x\": 7\n   }\n}"};
+  auto nested = std::array<char, NESTED_EXPECTED.size() + 64>{};
+  auto const nested_ec = glz::write<glz::opts{.prettify = true}>(outer, nested);
+  REQUIRE(!nested_ec);
+  REQUIRE(nested_ec.count == NESTED_EXPECTED.size());
+  REQUIRE(std::string_view{nested.data(), nested_ec.count} == NESTED_EXPECTED);
+}
+
+TEST_CASE("frozen_map glaze read_json honors handled options and resets child options", "[frozen_map][glaze]") {
+  using inner_map = std::map<std::string, int>;
+  constexpr auto OPENING_HANDLED = glz::opening_handled<glz::opts{}>();
+
+  auto map = make_frozen_map<inner_map, "outer"_fs>(std::pair{"outer", inner_map{}});
+  glz::context ctx{};
+  ctx.depth = 1;
+  auto const body = std::string_view{R"("outer":{"inner":1}})"};
+  auto it = body.data();
+  auto const end = it + body.size();
+  glz::parse<glz::JSON>::op<OPENING_HANDLED>(map, ctx, it, end);
+  REQUIRE(ctx.error == glz::error_code::none);
+  REQUIRE(it == end);
+  REQUIRE(ctx.depth == 0);
+  REQUIRE(map.at("outer")->get().at("inner") == 1);
+
+  constexpr auto BOTH_HANDLED = glz::opening_and_closing_handled<glz::opts{}>();
+
+  auto body_only = make_frozen_map<inner_map, "outer"_fs>(std::pair{"outer", inner_map{}});
+  glz::context body_ctx{};
+  body_ctx.depth = 1;
+  auto const handled_body = std::string_view{R"("outer":{"inner":2})"};
+  auto body_it = handled_body.data();
+  auto const body_end = body_it + handled_body.size();
+  glz::parse<glz::JSON>::op<BOTH_HANDLED>(body_only, body_ctx, body_it, body_end);
+  REQUIRE(body_ctx.error == glz::error_code::none);
+  REQUIRE(body_it == body_end);
+  REQUIRE(body_ctx.depth == 1);
+  REQUIRE(body_only.at("outer")->get().at("inner") == 2);
+
+  auto closing_left = make_frozen_map<inner_map, "outer"_fs>(std::pair{"outer", inner_map{}});
+  glz::context closing_ctx{};
+  closing_ctx.depth = 1;
+  auto const handled_closing = std::string_view{R"("outer":{"inner":3}})"};
+  auto closing_it = handled_closing.data();
+  auto const closing_end = closing_it + handled_closing.size();
+  glz::parse<glz::JSON>::op<BOTH_HANDLED>(closing_left, closing_ctx, closing_it, closing_end);
+  REQUIRE(closing_ctx.error == glz::error_code::none);
+  REQUIRE(closing_it == closing_end - 1);
+  REQUIRE(*closing_it == '}');
+  REQUIRE(closing_ctx.depth == 1);
+  REQUIRE(closing_left.at("outer")->get().at("inner") == 3);
+}
+
+TEST_CASE("frozen_map glaze read_json enforces recursion depth", "[frozen_map][glaze]") {
+  auto map = make_frozen_map<int, "a"_fs>(std::pair{"a", 1});
+  glz::context ctx{};
+  ctx.depth = glz::max_recursive_depth_limit;
+  auto const ec = glz::read<glz::opts{}>(map, std::string_view{R"({"a":1})"}, ctx);
+  REQUIRE(ec.ec == glz::error_code::exceeded_max_recursive_depth);
 }
 
 TEST_CASE("frozen_map glaze write_json reports fixed-buffer overflow", "[frozen_map][glaze]") {
