@@ -169,7 +169,7 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto crush() {
+[[nodiscard]] [[deprecated("frozenchars::json::crush is deprecated; migrated to yase-json and will be removed in 0.11.0")]] consteval auto crush() {
   constexpr auto raw = detail::crush_to_buffer<Input>();
   auto res = FrozenString<raw.length + 1>{};
   for (size_t i = 0; i < raw.length; ++i) {
@@ -189,7 +189,7 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto uncrush() {
+[[nodiscard]] [[deprecated("frozenchars::json::uncrush is deprecated; migrated to yase-json and will be removed in 0.11.0")]] consteval auto uncrush() {
   // 辞書の連鎖展開で出力長が入力長に対して指数関数的に膨張し得るため固定上限バッファを使わず、
   // サイズ算出と本体で 2 回評価する（crush は固定長バッファで 1 回評価）。
   constexpr auto N = detail::uncrushed_size<Input>();

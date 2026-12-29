@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Deprecated
+
+- `json::crush` / `json::uncrush` / `json::compress` / `json::decompress` / `json::crush_compress`: JSON 圧縮・クラッシュ実装を [yase-json](https://github.com/toge/yase-json) へ移管する方針のため deprecated にした。0.11.0 で削除予定。移管先の対応 API は `yase_json::try_crush` / `try_uncrush` / `try_compress` / `try_decompress`。
+
 ## [0.10.3] - 2026-12-28
 
 ### Added

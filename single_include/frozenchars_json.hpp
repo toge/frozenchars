@@ -20868,7 +20868,7 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto crush() {
+[[nodiscard]] [[deprecated("frozenchars::json::crush is deprecated; migrated to yase-json and will be removed in 0.11.0")]] consteval auto crush() {
   constexpr auto raw = detail::crush_to_buffer<Input>();
   auto res = FrozenString<raw.length + 1>{};
   for (size_t i = 0; i < raw.length; ++i) {
@@ -20888,7 +20888,7 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto uncrush() {
+[[nodiscard]] [[deprecated("frozenchars::json::uncrush is deprecated; migrated to yase-json and will be removed in 0.11.0")]] consteval auto uncrush() {
   // 辞書の連鎖展開で出力長が入力長に対して指数関数的に膨張し得るため固定上限バッファを使わず、
   // サイズ算出と本体で 2 回評価する（crush は固定長バッファで 1 回評価）。
   constexpr auto N = detail::uncrushed_size<Input>();
@@ -21643,6 +21643,32 @@ template <FrozenString Input>
   return crush_compress_to_string<Input>().size() + 1;
 }
 
+/**
+ * @brief json::crush_compress の非 deprecated 実装本体
+ *
+ * @tparam Input 圧縮対象の JSON 文字列（FrozenString、非空）
+ * @return FrozenString<N> compress → crush を連続適用した結果（N は自動決定）
+ */
+template <FrozenString Input>
+[[nodiscard]] consteval auto crush_compress_impl() -> FrozenString<crush_compressed_size<Input>()> {
+  // 戻り値型から N を取得し、サイズ算出の再評価を避ける
+  using result_t = decltype(crush_compress_impl<Input>());
+  constexpr auto N = std::tuple_size_v<decltype(result_t::buffer)>;
+  auto const output_u8 = crush_compress_to_string<Input>();
+  // N は出力長から算出する。境界超過は consteval 評価時点でコンパイルエラーになる
+  if (output_u8.size() >= N) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush_compress: output exceeds internal buffer");
+  }
+
+  auto res = result_t{};
+  for (size_t i = 0; i < output_u8.size(); ++i) {
+    res.buffer[i] = output_u8[i];
+  }
+  res.buffer[output_u8.size()] = '\0';
+  res.length = output_u8.size();
+  return res;
+}
+
 } // namespace detail
 
 /**
@@ -21654,7 +21680,8 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto compress() -> FrozenString<detail::compressed_size<Input>()> {
+[[nodiscard]] [[deprecated("frozenchars::json::compress is deprecated; migrated to yase-json and will be removed in 0.11.0")]] consteval auto compress()
+    -> FrozenString<detail::compressed_size<Input>()> {
   constexpr auto N = detail::compressed_size<Input>();
   auto const parsed = frozenchars::json::detail::parse_json(Input.sv());
   if (!parsed.has_value()) {
@@ -21680,7 +21707,8 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto decompress() -> FrozenString<detail::decompressed_size<Input>()> {
+[[nodiscard]] [[deprecated("frozenchars::json::decompress is deprecated; migrated to yase-json and will be removed in 0.11.0")]] consteval auto decompress()
+    -> FrozenString<detail::decompressed_size<Input>()> {
   constexpr auto N = detail::decompressed_size<Input>();
   auto const result = detail::decompress_to_string(Input.sv());
   auto res = FrozenString<N>{};
@@ -21702,23 +21730,9 @@ template <FrozenString Input>
  */
 template <FrozenString Input>
   requires(Input.length > 0)
-[[nodiscard]] consteval auto crush_compress() -> FrozenString<detail::crush_compressed_size<Input>()> {
-  // 戻り値型から N を取得し、サイズ算出の再評価を避ける
-  using result_t = decltype(crush_compress<Input>());
-  constexpr auto N = std::tuple_size_v<decltype(result_t::buffer)>;
-  auto const output_u8 = detail::crush_compress_to_string<Input>();
-  // N は出力長から算出する。境界超過は consteval 評価時点でコンパイルエラーになる
-  if (output_u8.size() >= N) {
-    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: json::crush_compress: output exceeds internal buffer");
-  }
-
-  auto res = result_t{};
-  for (size_t i = 0; i < output_u8.size(); ++i) {
-    res.buffer[i] = output_u8[i];
-  }
-  res.buffer[output_u8.size()] = '\0';
-  res.length = output_u8.size();
-  return res;
+[[nodiscard]] [[deprecated("frozenchars::json::crush_compress is deprecated; migrated to yase-json and will be removed in 0.11.0")]] consteval auto crush_compress()
+    -> FrozenString<detail::crush_compressed_size<Input>()> {
+  return detail::crush_compress_impl<Input>();
 }
 
 } // namespace frozenchars::json
