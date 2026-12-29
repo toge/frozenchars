@@ -8681,14 +8681,14 @@ constexpr auto minify_json(char const* input, size_t len, char* output, size_t o
 
 /// @brief JS で隣接する 2 文字の間に空白が必要か判定する
 ///
-/// 識別子/数値同士の結合、および `+ +` `- -` `/ /` が別トークンへ融合するのを防ぐ場合のみ true。
+/// 識別子/数値同士の結合、`+ +` `- -` `/ /` が別トークンへ融合するのを防ぐ場合と、
+/// 数値リテラル直後の `.`（`1 .toString()`）を保持する場合に true。
 constexpr auto js_needs_space(char prev, char c) noexcept -> bool {
   auto const word = [](char ch) noexcept {
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
         || ch == '_' || ch == '$' || static_cast<unsigned char>(ch) >= 0x80;
   };
-  // `1 .toString()` や `a / /re/` のような希少ケースは未対応
-  return (word(prev) && word(c)) || (prev == c && (c == '+' || c == '-' || c == '/'));
+  return (word(prev) && word(c)) || (prev == c && (c == '+' || c == '-' || c == '/')) || ((prev >= '0' && prev <= '9') && c == '.');
 }
 
 /// @brief 改行を挟む 2 トークンの間で改行を捨てても ASI（自動セミコロン挿入）の結果が変わらないか判定する
@@ -8715,9 +8715,17 @@ constexpr auto js_output_ends_with_word(char const* output, size_t offset, std::
 
 /// @brief '/' が正規表現リテラルの開始か（除算ではないか）を直前の出力から判定する
 ///
-/// shortcut: 閉じ括弧 ')' / ']' の直後の正規表現は除算とみなす（`if(x) /re/.test(s)` は非対応）。
-/// 万一誤判定しても本文はそのまま出力され、`//` を含む場合のみ取りこぼす。
-constexpr auto js_regex_can_start(char const* output, size_t offset) noexcept -> bool {
+/// @param output 出力バッファ
+/// @param offset 出力長
+/// @param after_control 直前が if/while/for/with の条件式 `)` 直後か
+constexpr auto js_regex_can_start(char const* output, size_t offset, bool after_control) noexcept -> bool {
+  if (after_control) {
+    return true;
+  }
+  // 後置 `++` / `--` の直後は除算（`a++ / b`）
+  if (offset >= 2 && output[offset - 1] == output[offset - 2] && (output[offset - 1] == '+' || output[offset - 1] == '-')) {
+    return false;
+  }
   auto const is_word = [](char ch) noexcept { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$'; };
   auto start = offset;
   while (start > 0 && is_word(output[start - 1]))
@@ -8744,7 +8752,8 @@ constexpr auto js_semicolon_redundant(char const* input, size_t len, size_t j) n
   while (true) {
     while (j < len && is_any_whitespace(input[j])) ++j;
     if (j + 1 < len && input[j] == '/' && input[j + 1] == '/') {
-      while (j < len && input[j] != '\n') ++j;
+      while (j < len && input[j] != '\n' && input[j] != '\r')
+        ++j;
       continue;
     }
     if (j + 1 < len && input[j] == '/' && input[j + 1] == '*') {
@@ -8770,7 +8779,14 @@ constexpr auto js_semicolon_redundant(char const* input, size_t len, size_t j) n
 constexpr auto minify_js(char const* input, size_t len, char* output, size_t output_capacity) noexcept -> size_t {
   auto offset        = 0uz;
   auto quote         = '\0';
-  auto brace_depth   = 0uz;  // テンプレートリテラル内 ${} のネスト深度
+  // テンプレートリテラル内の ${} 補間状態（ネスト対応）
+  struct template_frame {
+    size_t brace_depth = 0; ///< 0 はテンプレート本文、>0 は補間式 ${...} 内
+    char expr_quote = '\0'; ///< 補間式内の文字列クォート
+    bool escaped = false;   ///< 補間式内の文字列エスケープ状態
+  };
+  auto template_stack = std::array<template_frame, 16>{};
+  auto template_depth = 0uz;
   auto pending_space = false;
   auto pending_newline = false; // 遅延空白に改行が含まれるか（ASI に影響する）
   // 開き括弧が if / while / for / with の条件部か（64 段まで追跡）。
@@ -8785,24 +8801,78 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
 
     // 文字列/テンプレートリテラル内部: エスケープを含めそのまま出力し、閉じクォートを検出する
     if (quote != '\0') {
+      if (quote == '`') {
+        auto& frame = template_stack[template_depth - 1];
+        // テンプレート本文
+        if (frame.brace_depth == 0) {
+          put(c);
+          if (c == '\\') {
+            if (i + 1 < len)
+              put(input[i + 1]);
+            i += 2;
+            continue;
+          }
+          if (c == '`') {
+            --template_depth;
+            if (template_depth == 0)
+              quote = '\0';
+            ++i;
+            continue;
+          }
+          if (c == '$' && i + 1 < len && input[i + 1] == '{') {
+            put('{');
+            frame.brace_depth = 1;
+            i += 2;
+            continue;
+          }
+          ++i;
+          continue;
+        }
+        // 補間式 ${...} 内: クォートとネストしたテンプレートを追跡しつつそのまま保持する
+        if (frame.expr_quote != '\0') {
+          put(c);
+          if (frame.escaped) {
+            frame.escaped = false;
+          } else if (c == '\\') {
+            frame.escaped = true;
+          } else if (c == frame.expr_quote) {
+            frame.expr_quote = '\0';
+          }
+          ++i;
+          continue;
+        }
+        if (c == '\'' || c == '"') {
+          frame.expr_quote = c;
+          put(c);
+          ++i;
+          continue;
+        }
+        if (c == '`') {
+          put(c);
+          if (template_depth < template_stack.size()) {
+            template_stack[template_depth] = {};
+            ++template_depth;
+          }
+          ++i;
+          continue;
+        }
+        put(c);
+        if (c == '{') {
+          ++frame.brace_depth;
+        } else if (c == '}') {
+          --frame.brace_depth;
+        }
+        ++i;
+        continue;
+      }
       put(c);
       if (c == '\\') {
         if (i + 1 < len) put(input[i + 1]);
         i += 2;
         continue;
       }
-      if (quote == '`') {
-        if (c == '$' && i + 1 < len && input[i + 1] == '{') {
-          put('{');
-          ++brace_depth;
-          i += 2;
-          continue;
-        }
-        // ${} 内のネストされたテンプレートリテラル/文字列は未対応
-        if (brace_depth > 0 && c == '{') ++brace_depth;
-        else if (brace_depth > 0 && c == '}') --brace_depth;
-      }
-      if (c == quote && brace_depth == 0) quote = '\0';
+      if (c == quote)
+        quote = '\0';
       ++i;
       continue;
     }
@@ -8810,7 +8880,8 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
     // 行コメント // とブロックコメント /* */ は除去し、空白として扱う
     if (c == '/' && i + 1 < len && input[i + 1] == '/') {
       i += 2;
-      while (i < len && input[i] != '\n') ++i;
+      while (i < len && input[i] != '\n' && input[i] != '\r')
+        ++i;
       pending_space = true;
       continue;
     }
@@ -8818,7 +8889,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
       i += 2;
       while (i + 1 < len && !(input[i] == '*' && input[i + 1] == '/')) {
         // 改行を含むブロックコメントは ASI 上は改行として扱われる
-        if (input[i] == '\n')
+        if (input[i] == '\n' || input[i] == '\r')
           pending_newline = true;
         ++i;
       }
@@ -8829,7 +8900,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
 
     if (is_any_whitespace(c)) {
       pending_space = true;
-      if (c == '\n')
+      if (c == '\n' || c == '\r')
         pending_newline = true;
       ++i;
       continue;
@@ -8861,7 +8932,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
 
     // 正規表現リテラル: 式の先頭に現れる '/' はコメントではなくリテラル。
     // 文字列と同様に閉じ '/' までをエスケープと文字クラスを考慮してそのまま出力する。
-    if (c == '/' && js_regex_can_start(output, offset)) {
+    if (c == '/' && js_regex_can_start(output, offset, after_control)) {
       put('/');
       ++i;
       bool in_class = false;
@@ -8873,7 +8944,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           i += 2;
           continue;
         }
-        if (rc == '\n')
+        if (rc == '\n' || rc == '\r')
           break; // 未終端のリテラルは行末で打ち切る
         put(rc);
         ++i;
@@ -8901,7 +8972,15 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
     }
     after_control = closes_control;
 
-    if (c == '"' || c == '\'' || c == '`') quote = c;
+    if (c == '"' || c == '\'') {
+      quote = c;
+    } else if (c == '`') {
+      quote = '`';
+      if (template_depth < template_stack.size()) {
+        template_stack[template_depth] = {};
+        ++template_depth;
+      }
+    }
     put(c);
     ++i;
   }
@@ -9346,8 +9425,8 @@ template <size_t N>
 [[nodiscard]] auto consteval minify_yaml(FrozenString<N> const& str) noexcept {
   auto res = FrozenString<N>{};
   auto offset = 0uz;
-  auto in_block = false;          // ブロックスカラー本文の内側か
-  auto block_parent_indent = 0uz; // ブロックスカラーを開始した行のインデント
+  auto in_block = false;                         // ブロックスカラー本文の内側か
+  auto block_parent_indent = std::ptrdiff_t{-1}; // ブロックスカラーを開始した行のインデント（ルートは -1）
 
   auto const is_blank = [](char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r'; };
   auto in_single = false;
@@ -9403,8 +9482,12 @@ template <size_t N>
       }
     }
 
+    // 列 0 の `---` / `...` は文書マーカー。ルートブロックスカラー（親 -1）もここで終端する
+    auto const is_doc_marker = indent == 0 && content_end - ls >= 3 && (str.buffer[ls] == '-' || str.buffer[ls] == '.') && str.buffer[ls + 1] == str.buffer[ls] &&
+                               str.buffer[ls + 2] == str.buffer[ls] && (content_end - ls == 3 || is_blank(str.buffer[ls + 3]));
+
     // ブロックスカラー本文（空行または親より深いインデントの行）は内容なのでそのまま保持する
-    if (in_block && (blank_line || indent > block_parent_indent)) {
+    if (in_block && (blank_line || (!is_doc_marker && static_cast<std::ptrdiff_t>(indent) > block_parent_indent))) {
       for (auto j = ls; j < content_end; ++j) {
         res.buffer[offset++] = str.buffer[j];
       }
@@ -9442,7 +9525,7 @@ template <size_t N>
         auto const len = p - token_start;
         auto const first = str.buffer[token_start];
         auto const is_single = len == 1 && (first == '-' || first == '?' || first == ':');
-        auto const is_doc = len == 3 && (first == '-' || first == '.') && str.buffer[token_start + 1] == first && str.buffer[token_start + 2] == first;
+        auto const is_doc = token_start == ls && len == 3 && (first == '-' || first == '.') && str.buffer[token_start + 1] == first && str.buffer[token_start + 2] == first;
         if (!is_single && !is_doc) {
           return false;
         }
@@ -9720,9 +9803,53 @@ template <size_t N>
       --k;
     }
     auto const effective_indent = quote_closed_on_line ? quote_start_indent : indent;
-    if (flow_depth == 0 && k > line_start && (res.buffer[k - 1] == '|' || res.buffer[k - 1] == '>') && (k - 1 == line_start || is_blank(res.buffer[k - 2]))) {
+    auto const indicator_output = k > line_start ? k - 1 : line_start;
+    // at_node_start は入力バッファの位置を期待するため、出力位置を入力位置へ変換する
+    auto const indicator_input = content_start + (indicator_output - line_start);
+    if (flow_depth == 0 && k > line_start && (res.buffer[indicator_output] == '|' || res.buffer[indicator_output] == '>') &&
+        (indicator_output == line_start || is_blank(res.buffer[indicator_output - 1])) && at_node_start(indicator_input)) {
       in_block = true;
-      block_parent_indent = effective_indent;
+      // 列 0 の文書開始マーカー・任意のノードプロパティ（タグ/アンカー）のみが指示子に先行する場合はルート（親 -1）
+      auto const is_root_block = [&]() noexcept -> bool {
+        if (indent != 0 || quote_closed_on_line) {
+          return false;
+        }
+        auto p = line_start;
+        if (p + 3 <= indicator_output && res.buffer[p] == '-' && res.buffer[p + 1] == '-' && res.buffer[p + 2] == '-' && (p + 3 == indicator_output || is_blank(res.buffer[p + 3]))) {
+          p += 3;
+          while (p < indicator_output && is_blank(res.buffer[p])) {
+            ++p;
+          }
+        }
+        while (p < indicator_output) {
+          auto const ch = res.buffer[p];
+          if (ch != '!' && ch != '&') {
+            return false;
+          }
+          if (ch == '!' && p + 1 < indicator_output && res.buffer[p + 1] == '<') {
+            p += 2;
+            while (p < indicator_output && res.buffer[p] != '>') {
+              ++p;
+            }
+            if (p >= indicator_output) {
+              return false;
+            }
+            ++p;
+          } else {
+            while (p < indicator_output && !is_blank(res.buffer[p])) {
+              ++p;
+            }
+          }
+          if (p >= indicator_output || !is_blank(res.buffer[p])) {
+            return false;
+          }
+          while (p < indicator_output && is_blank(res.buffer[p])) {
+            ++p;
+          }
+        }
+        return p == indicator_output;
+      }();
+      block_parent_indent = is_root_block ? std::ptrdiff_t{-1} : static_cast<std::ptrdiff_t>(effective_indent);
       plain_scalar_open = false;
     } else {
       auto only_indicators = true;
@@ -9842,6 +9969,7 @@ template <size_t N>
  *
  * 文字列リテラル・識別子引用を保持しつつ、コメントと不要空白を削除します。
  * shorten_types フラグを指定した場合、型キーワードも短縮します（INTEGER→INT 等）。
+ * 列名と型名を字句だけでは区別できないため、短縮は既定では無効です。
  *
  * @tparam N 文字列長（終端文字を含む）
  * @param str 対象文字列
@@ -9883,7 +10011,7 @@ constexpr auto sql_try_shorten(char const* input, size_t len, size_t& i, size_t 
     while (peek < len && detail::is_any_whitespace(input[peek])) {
       ++peek;
     }
-    if (peek + 7 < len && !detail::is_sql_id_char(input[peek + 7])) {
+    if (peek + 7 <= len && (peek + 7 == len || !detail::is_sql_id_char(input[peek + 7]))) {
       auto varying_match = true;
       for (auto j = 0uz; j < 7; ++j) {
         auto const upper_ch = (input[peek + j] >= 'a' && input[peek + j] <= 'z') ? static_cast<char>(input[peek + j] - ('a' - 'A')) : input[peek + j];
@@ -9942,9 +10070,11 @@ constexpr auto sql_optimize_keyword(char const* input, size_t len, size_t& i, si
     while (next_end < len && detail::is_sql_id_char(input[next_end])) {
       ++next_end;
     }
-    // CREATE VIEW v AS SELECT ... のような文レベルの AS は残す
+    // CREATE VIEW v AS SELECT ... や CREATE TYPE ... AS ENUM / PROCEDURE ... AS BEGIN 等の文レベルの AS は残す
     auto const statement_follows = sql_word_equal_ci(input, peek, next_end - peek, "SELECT") || sql_word_equal_ci(input, peek, next_end - peek, "WITH") ||
-                                   sql_word_equal_ci(input, peek, next_end - peek, "VALUES") || sql_word_equal_ci(input, peek, next_end - peek, "TABLE");
+                                   sql_word_equal_ci(input, peek, next_end - peek, "VALUES") || sql_word_equal_ci(input, peek, next_end - peek, "TABLE") ||
+                                   sql_word_equal_ci(input, peek, next_end - peek, "ENUM") || sql_word_equal_ci(input, peek, next_end - peek, "BEGIN") ||
+                                   sql_word_equal_ci(input, peek, next_end - peek, "RETURN") || sql_word_equal_ci(input, peek, next_end - peek, "RETURNS");
     if (peek < len && detail::is_sql_id_start(input[peek]) && !statement_follows) {
       i = peek;
       return true;
@@ -9959,7 +10089,7 @@ constexpr auto sql_optimize_keyword(char const* input, size_t len, size_t& i, si
       while (peek < len && detail::is_any_whitespace(input[peek])) {
         ++peek;
       }
-      if (peek + 4 < len && !detail::is_sql_id_char(input[peek + 4])) {
+      if (peek + 4 <= len && (peek + 4 == len || !detail::is_sql_id_char(input[peek + 4]))) {
         auto join_match = true;
         for (auto j = 0uz; j < 4; ++j) {
           auto const upper_ch = (input[peek + j] >= 'a' && input[peek + j] <= 'z') ? static_cast<char>(input[peek + j] - ('a' - 'A')) : input[peek + j];
@@ -9995,13 +10125,14 @@ constexpr void sql_emit_identifier(char const* input, size_t len, size_t& i, siz
 ///
 /// 文字列リテラル・識別子引用を保持しつつ、コメントと不要空白を削除します。
 /// shorten_types フラグを指定した場合、型キーワードも短縮します（INTEGER→INT 等）。
+/// 列名と型名を字句だけでは区別できないため、短縮は既定では無効です。
 ///
 /// @param input 入力文字列
 /// @param output 出力バッファ
 /// @param output_capacity 出力バッファの容量
 /// @param options minify オプション（ビットフィールド）
 /// @return constexpr std::size_t 圧縮後の長さ
-constexpr auto minify_sql(char const* input, char* output, std::size_t output_capacity, minify_sql_opt options = minify_sql_opt::shorten_types) noexcept -> std::size_t {
+constexpr auto minify_sql(char const* input, char* output, std::size_t output_capacity, minify_sql_opt options = minify_sql_opt::none) noexcept -> std::size_t {
   // 出力位置・入力位置・各種引用符モード・空白遅延フラグの初期化
   auto offset        = 0uz;
   auto i             = 0uz;
@@ -10070,6 +10201,14 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
         output[offset++] = c;
       }
       if (c == ']') {
+        if (i + 1 < len && input[i + 1] == ']') {
+          // SQL Server のブラケット識別子は `]]` で `]` をエスケープする
+          if (offset < output_capacity) {
+            output[offset++] = ']';
+          }
+          i += 2;
+          continue;
+        }
         in_bracket = false;
       }
       ++i;
@@ -10090,9 +10229,7 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
       while (i + 1 < len && !(input[i] == '*' && input[i + 1] == '/')) {
         ++i;
       }
-      if (i + 1 < len) {
-        i += 2;
-      }
+      i = (i + 1 < len) ? i + 2 : len;
       pending_space = true;
       continue;
     }
@@ -10180,7 +10317,7 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
 /// @param options minify オプション（ビットフィールド）
 /// @return auto minify 後の文字列
 template <size_t N>
-[[nodiscard]] auto consteval minify_sql(FrozenString<N> const& str, minify_sql_opt options = minify_sql_opt::shorten_types) noexcept {
+[[nodiscard]] auto consteval minify_sql(FrozenString<N> const& str, minify_sql_opt options = minify_sql_opt::none) noexcept {
   auto res = FrozenString<N>{};
   res.length = detail::minify_sql(str.buffer.data(), res.buffer.data(), N, options);
   return res;
@@ -10195,7 +10332,7 @@ template <size_t N>
  * @return auto minify 後の文字列
  */
 template <size_t N>
-[[nodiscard]] auto consteval minify_sql(char const (&str)[N], minify_sql_opt options = minify_sql_opt::shorten_types) noexcept {
+[[nodiscard]] auto consteval minify_sql(char const (&str)[N], minify_sql_opt options = minify_sql_opt::none) noexcept {
   return minify_sql(FrozenString{str}, options);
 }
 
@@ -19991,10 +20128,8 @@ struct minify_yaml_adaptor : pipe_adaptor_base {
  * @brief SQL minify をパイプ演算子で適用するアダプタ
  */
 struct minify_sql_adaptor : pipe_adaptor_base {
-  minify_sql_opt options;  ///< ミニファイオプション（デフォルト: shorten_types）
-  constexpr minify_sql_adaptor(
-    minify_sql_opt opts = minify_sql_opt::shorten_types
-  ) noexcept : options(opts) {}
+  minify_sql_opt options; ///< ミニファイオプション（デフォルト: none）
+  constexpr minify_sql_adaptor(minify_sql_opt opts = minify_sql_opt::none) noexcept : options(opts) {}
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_sql(str, options);
