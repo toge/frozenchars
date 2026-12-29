@@ -94,11 +94,45 @@ TEST_CASE("frozen_trie_index handles more than 8 children (LUT path)", "[frozen_
     "foxtrot"_fs, "golf"_fs, "hotel"_fs, "india"_fs, "juliet"_fs>;
 
   STATIC_CHECK(Idx::k_use_child_lut);
+  // LUT は子数 > 8 のノード（この場合はルートのみ）分だけ確保され、ストレージも実サイズへ切り詰められる
+  STATIC_CHECK(Idx::k_child_lut_row_count == 1);
+  STATIC_CHECK(Idx::k_child_lut.size() == 256);
+  STATIC_CHECK(Idx::k_storage.k_node_count == 11);
+  STATIC_CHECK(Idx::k_storage.k_child_count == 10);
   CHECK(Idx::find("alpha") == 0);
   CHECK(Idx::find("charlie") == 2);
   CHECK(Idx::find("juliet") == 9);
   CHECK(Idx::find("alph") == Idx::NPOS);
   CHECK(Idx::find("zulu") == Idx::NPOS);
+}
+
+TEST_CASE("frozen_trie_index mixes LUT and linear child scan", "[frozen_trie]") {
+  // ルートは子数 10 で LUT、その配下の 'a' ノードは子数 2 で線形走査になる混在経路
+  using Idx = frozen_trie_index<"pre_a1"_fs, "pre_a2"_fs, "pre_b"_fs, "pre_c"_fs, "pre_d"_fs, "pre_e"_fs, "pre_f"_fs, "pre_g"_fs, "pre_h"_fs, "pre_i"_fs, "pre_j"_fs>;
+
+  STATIC_CHECK(Idx::k_use_child_lut);
+  STATIC_CHECK(Idx::k_child_lut_row_count == 1);
+  CHECK(Idx::find("pre_a1") == 0);
+  CHECK(Idx::find("pre_a2") == 1);
+  CHECK(Idx::find("pre_j") == 10);
+  CHECK(Idx::find("pre_a3") == Idx::NPOS); // LUT で 'a' に到達後、線形走査で不一致
+  CHECK(Idx::find("pre_z") == Idx::NPOS);  // LUT の不一致
+}
+
+TEST_CASE("frozen_trie_index uses multiple LUT rows", "[frozen_trie]") {
+  // ルートと 'a' 配下のノードの 2 箇所が子数 > 8 となり、row * 256 の行オフセットを検証する
+  using Idx = frozen_trie_index<"aa"_fs, "ab"_fs, "ac"_fs, "ad"_fs, "ae"_fs, "af"_fs, "ag"_fs, "ah"_fs, "ai"_fs, "aj"_fs, "b"_fs, "c"_fs, "d"_fs, "e"_fs, "f"_fs, "g"_fs, "h"_fs, "i"_fs>;
+
+  STATIC_CHECK(Idx::k_use_child_lut);
+  STATIC_CHECK(Idx::k_child_lut_row_count == 2);
+  STATIC_CHECK(Idx::k_child_lut.size() == 512);
+  CHECK(Idx::find("aa") == 0);
+  CHECK(Idx::find("aj") == 9);
+  CHECK(Idx::find("a") == Idx::NPOS);
+  CHECK(Idx::find("b") == 10);
+  CHECK(Idx::find("i") == 17);
+  CHECK(Idx::find("ak") == Idx::NPOS);
+  CHECK(Idx::find("z") == Idx::NPOS);
 }
 
 TEST_CASE("frozen_trie_index rejects short input in long label comparison", "[frozen_trie]") {
@@ -135,6 +169,26 @@ TEST_CASE("frozen_trie_set basic membership", "[frozen_trie]") {
   CHECK(k[0] == "apple");
   CHECK(k[1] == "banana");
   CHECK(k[2] == "cherry");
+}
+
+TEST_CASE("frozen_trie_set and frozen_trie_map keys are sorted with declaration order accessor", "[frozen_trie]") {
+  using Set = frozen_trie_set<"zebra"_fs, "apple"_fs, "mango"_fs>;
+  static_assert(Set::keys()[0] == "apple");
+  static_assert(Set::keys()[1] == "mango");
+  static_assert(Set::keys()[2] == "zebra");
+  static_assert(Set::keys_in_declaration_order()[0] == "zebra");
+  static_assert(Set::keys_in_declaration_order()[1] == "apple");
+  static_assert(Set::keys_in_declaration_order()[2] == "mango");
+
+  using Map = frozen_trie_map<int, "zebra"_fs, "apple"_fs, "mango"_fs>;
+  static_assert(Map::keys()[0] == "apple");
+  static_assert(Map::keys()[1] == "mango");
+  static_assert(Map::keys()[2] == "zebra");
+  static_assert(Map::keys_in_declaration_order()[0] == "zebra");
+  static_assert(Map::keys_in_declaration_order()[1] == "apple");
+  static_assert(Map::keys_in_declaration_order()[2] == "mango");
+  // イテレーションは宣言順のまま
+  CHECK(Map{std::array<int, 3>{1, 2, 3}}.begin()->key == "zebra");
 }
 
 TEST_CASE("frozen_trie_map basic operations", "[frozen_trie]") {

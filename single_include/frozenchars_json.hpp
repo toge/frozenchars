@@ -12808,8 +12808,13 @@ template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
 template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
 [[nodiscard]] constexpr auto chd_find(chd_result<BucketCount, TableSize, KeyCount> const& chd,
                                       std::string_view key) noexcept {
+  using index_t = typename chd_result<BucketCount, TableSize, KeyCount>::index_t;
   auto const bucket = static_cast<std::size_t>(hash_impl(key, 0) & (BucketCount - 1));
-  auto const slot = static_cast<std::size_t>(hash_impl(key, chd.bucket_seeds[bucket]) & (TableSize - 1));
+  auto const seed = chd.bucket_seeds[bucket];
+  // 空バケットはシード 0（構築時の実シードは 1 始まり）なので即座に未検出を返す
+  if (seed == 0)
+    return static_cast<index_t>(-1);
+  auto const slot = static_cast<std::size_t>(hash_impl(key, seed) & (TableSize - 1));
   return chd.table[slot];
 }
 
@@ -12838,31 +12843,36 @@ struct lookup_index {
     return std::ranges::adjacent_find(lens) == lens.end();
   }();
 
+  // 長さテーブルを配列で持つ上限。長大キーでは疎な配列を作らず通常のハッシュ・二分探索へフォールバックする
+  static constexpr auto k_length_table_limit = 64uz;
+  static constexpr auto use_length_mask_ = !all_lengths_unique_ && k_max_key_len_ < k_length_table_limit;
+  static constexpr auto use_length_to_index_ = all_lengths_unique_ && k_max_key_len_ < k_length_table_limit;
+
   static constexpr auto k_lookup_threshold = 64uz;                                                       // ルックアップテーブルを使う要素数の上限（これ超えは二分探索へ）
   static constexpr auto k_chd_threshold = 256uz;                                                         // 二分探索を使う要素数の上限（これ超えは CHD 方式）
   static constexpr auto use_lookup_table_ = (size() <= k_lookup_threshold);                              // ルックアップテーブル方式か
   static constexpr auto use_binary_search_ = (size() > k_lookup_threshold && size() <= k_chd_threshold); // 中規模: ソート済みキーへの二分探索
   static constexpr auto use_chd_ = (size() > k_chd_threshold);                                           // 大規模: CHD 2 段ハッシュ
-  static constexpr auto need_lookup_table_ = !all_lengths_unique_ && use_lookup_table_;                  // 実際にルックアップテーブルを構築するか
-  static constexpr auto need_chd_ = !all_lengths_unique_ && use_chd_;                                    // 実際に CHD テーブルを構築するか
+  static constexpr auto need_lookup_table_ = !use_length_to_index_ && use_lookup_table_;                 // 実際にルックアップテーブルを構築するか
+  static constexpr auto need_chd_ = !use_length_to_index_ && use_chd_;                                   // 実際に CHD テーブルを構築するか
   static constexpr auto table_size_ = need_lookup_table_ ? detail::next_pow2(size() * 16) : 1uz;         // 負荷率 1/16 を見込んだ 2 冪サイズ
   static constexpr auto mask_ = table_size_ - 1;                                                         // ビットマスク（table_size_ は 2 冪）
 
-  // 存在するキー長の集合（長さによる迅速な除外用、全キー長一意時は不要）
-  static constexpr auto valid_lengths_ = []() noexcept {
-    if constexpr (!all_lengths_unique_) {
-      std::array<bool, k_max_key_len_ + 1> table{};
+  // 存在するキー長の集合（長さによる迅速な除外用、64 未満なら 1 ワードのビットマスク）
+  static constexpr auto valid_lengths_mask_ = []() noexcept -> std::uint64_t {
+    if constexpr (use_length_mask_) {
+      std::uint64_t mask = 0;
       for (auto const key : key_views_)
-        table[key.length()] = true;
-      return table;
+        mask |= std::uint64_t{1} << key.length();
+      return mask;
     } else {
-      return std::array<bool, 1>{};
+      return 0;
     }
   }();
 
-  // キー長 → 要素インデックスのマップ（長さ一意の場合にのみ有効なスロットを保持）
+  // キー長 → 要素インデックスのマップ（長さ一意かつ短いキー長の場合にのみ有効なスロットを保持）
   static constexpr auto length_to_index_ = []() noexcept {
-    if constexpr (all_lengths_unique_) {
+    if constexpr (use_length_to_index_) {
       std::array<index_t, k_max_key_len_ + 1> table{};
       table.fill(static_cast<index_t>(-1));
       auto idx = 0uz;
@@ -12882,7 +12892,7 @@ struct lookup_index {
   }();
 
   static constexpr auto sorted_indices_ = [] {
-    if constexpr (!all_lengths_unique_ && use_binary_search_) {
+    if constexpr (!use_length_to_index_ && use_binary_search_) {
       // インデックス付きソート: O(N log N) で sorted_key_views_ と対応する元インデックスを求める
       std::array<index_t, size()> res{};
       std::array<std::size_t, size()> order{};
@@ -12900,9 +12910,19 @@ struct lookup_index {
   }();
 
   // 未使用のテーブルがダミーサイズに抑えられていることを保証する
-  static_assert(all_lengths_unique_ ? valid_lengths_.size() == 1 : valid_lengths_.size() == k_max_key_len_ + 1);
-  static_assert(all_lengths_unique_ ? length_to_index_.size() == k_max_key_len_ + 1 : length_to_index_.size() == 1);
-  static_assert((!all_lengths_unique_ && use_binary_search_) ? sorted_indices_.size() == size() : sorted_indices_.size() == 1);
+  static_assert(use_length_to_index_ ? length_to_index_.size() == k_max_key_len_ + 1 : length_to_index_.size() == 1);
+  static_assert((!use_length_to_index_ && use_binary_search_) ? sorted_indices_.size() == size() : sorted_indices_.size() == 1);
+
+  // キー長が存在し得るかを判定する（フォールバック時はフィルタなし）
+  [[nodiscard]] static constexpr auto length_is_valid(std::size_t len) noexcept -> bool {
+    if (len > k_max_key_len_)
+      return false;
+    if constexpr (use_length_mask_) {
+      return (valid_lengths_mask_ & (std::uint64_t{1} << len)) != 0;
+    } else {
+      return true;
+    }
+  }
 
   // ルックアップテーブル方式なら衝突ゼロのシードを探索、それ以外は空メタデータ
   static consteval auto make_lookup_metadata() noexcept {
@@ -12947,9 +12967,10 @@ struct lookup_index {
    */
   static constexpr auto find_index_raw(std::string_view key) noexcept -> size_type {
     auto const len = key.size();
-    // 長さが一意なら長さだけでインデックスを一意特定（ハッシュ不要）
-    if constexpr (all_lengths_unique_) {
-      if (len > k_max_key_len_) return size();
+    // 全キー長が一意かつ短ければ長さだけでインデックスを一意特定（ハッシュ不要）
+    if constexpr (use_length_to_index_) {
+      if (!length_is_valid(len))
+        return size();
       auto const index = length_to_index_[len];
       if (index == static_cast<decltype(index)>(-1)) return size();
       if (key_equals(key, static_cast<size_type>(index))) [[likely]]
@@ -12957,7 +12978,8 @@ struct lookup_index {
       return size();
     } else if constexpr (use_lookup_table_) {
       // 中規模（小）: シード付きハッシュでスロットを引き、衝突時は key_equals で確定
-      if (len > k_max_key_len_ || !valid_lengths_[len]) return size();
+      if (!length_is_valid(len))
+        return size();
       auto const h = detail::hash_impl(key, k_seed);
       auto const slot = static_cast<std::size_t>(h & mask_);
       auto const index = lookup_table_[slot];
@@ -12967,14 +12989,16 @@ struct lookup_index {
       return size();
     } else if constexpr (use_binary_search_) {
       // 中規模（中）: ソート済みキービューへ二分探索
-      if (len > k_max_key_len_ || !valid_lengths_[len]) return size();
+      if (!length_is_valid(len))
+        return size();
       auto const it = std::ranges::lower_bound(sorted_key_views_, key);
       if (it == sorted_key_views_.end() || *it != key) return size();
       auto const sorted_pos = static_cast<size_type>(it - sorted_key_views_.begin());
       return static_cast<size_type>(sorted_indices_[sorted_pos]);
     } else if constexpr (use_chd_) {
       // 大規模: CHD 2 段ハッシュでスロットを引き、key_equals で確定
-      if (len > k_max_key_len_ || !valid_lengths_[len]) return size();
+      if (!length_is_valid(len))
+        return size();
       auto const index = detail::chd_find(chd_, key);
       if (index == static_cast<decltype(index)>(-1)) return size();
       if (key_equals(key, static_cast<size_type>(index))) [[likely]]
@@ -13659,6 +13683,7 @@ namespace detail {
 template <FrozenString... Keys>
 struct multimap_index {
   static constexpr auto size() noexcept -> std::size_t { return sizeof...(Keys); }
+  using index_t = index_type_t<size()>; // 宣言順インデックスを要素数に応じた最小型で保持
 
   // 宣言順のキービュー（values_ のインデックス空間と一致）
   static constexpr std::array<std::string_view, size()> key_views_{
@@ -13674,13 +13699,15 @@ struct multimap_index {
 
   // ソート位置 → 宣言順インデックス（sorted_key_views_[i] は key_views_[sorted_indices_[i]]）
   // 同一キー内は宣言順を保証する全順序（安定ソートと同等）で並べる
-  static constexpr std::array<std::size_t, size()> sorted_indices_ = [] {
-    std::array<std::size_t, size()> order{};
+  static constexpr std::array<index_t, size()> sorted_indices_ = [] {
+    std::array<index_t, size()> order{};
     for (auto i = 0uz; i < size(); ++i) {
-      order[i] = i;
+      order[i] = static_cast<index_t>(i);
     }
     std::ranges::sort(order, [](auto const a, auto const b) {
-      return key_views_[a] == key_views_[b] ? a < b : key_views_[a] < key_views_[b];
+      auto const ka = key_views_[static_cast<std::size_t>(a)];
+      auto const kb = key_views_[static_cast<std::size_t>(b)];
+      return ka == kb ? a < b : ka < kb;
     });
     return order;
   }();
@@ -13692,6 +13719,13 @@ struct multimap_index {
   // key より大きい最初のソート位置
   [[nodiscard]] static constexpr auto last_pos(std::string_view key) noexcept -> std::size_t {
     return static_cast<std::size_t>(std::ranges::upper_bound(sorted_key_views_, key) - sorted_key_views_.begin());
+  }
+  // first から始まる key の範囲の終端（first が key でなければ first をそのまま返す）
+  [[nodiscard]] static constexpr auto last_pos_from(std::string_view key, std::size_t first) noexcept -> std::size_t {
+    if (first >= size() || sorted_key_views_[first] != key)
+      return first;
+    auto const begin = sorted_key_views_.begin() + static_cast<std::ptrdiff_t>(first + 1);
+    return static_cast<std::size_t>(std::ranges::upper_bound(begin, sorted_key_views_.end(), key) - sorted_key_views_.begin());
   }
 };
 
@@ -13729,9 +13763,7 @@ public:
   template <typename Owner, typename Ref>
   struct entry_access {
     Owner* owner{};
-    constexpr auto operator()(size_type i) const noexcept -> Ref {
-      return Ref{lookup_::sorted_key_views_[i], owner->values_[lookup_::sorted_indices_[i]]};
-    }
+    constexpr auto operator()(size_type i) const noexcept -> Ref { return Ref{lookup_::sorted_key_views_[i], owner->values_[static_cast<size_type>(lookup_::sorted_indices_[i])]}; }
   };
 
   using iterator = detail::indexed_iterator<value_type, entry_access<frozen_multimap, reference>>;
@@ -13763,7 +13795,8 @@ public:
    * @return size_type キーに対応する要素数
    */
   [[nodiscard]] constexpr auto count(std::string_view key) const noexcept -> size_type {
-    return lookup_::last_pos(key) - lookup_::first_pos(key);
+    auto const first = lookup_::first_pos(key);
+    return lookup_::last_pos_from(key, first) - first;
   }
   /**
    * @brief キーが存在するかを判定する
@@ -13803,33 +13836,57 @@ public:
     return pos < size() && lookup_::sorted_key_views_[pos] == key ? const_iterator{{this}, pos} : end();
   }
   /**
-   * @brief キーに対応する要素範囲 [first, last) を返す
+   * @brief キー以上の最初の要素を探索する
    *
    * @param key 探索するキー
-   * @return std::pair<iterator, iterator> 要素範囲、未検出は [end(), end())
+   * @return iterator 最初の要素、該当なしは end()
+   */
+  [[nodiscard]] constexpr auto lower_bound(std::string_view key) noexcept -> iterator { return iterator{{this}, lookup_::first_pos(key)}; }
+  /**
+   * @brief キー以上の最初の要素を探索する（const 版）
+   *
+   * @param key 探索するキー
+   * @return const_iterator 最初の要素、該当なしは end()
+   */
+  [[nodiscard]] constexpr auto lower_bound(std::string_view key) const noexcept -> const_iterator { return const_iterator{{this}, lookup_::first_pos(key)}; }
+  /**
+   * @brief キーより大きい最初の要素を探索する
+   *
+   * @param key 探索するキー
+   * @return iterator 最初の要素、該当なしは end()
+   */
+  [[nodiscard]] constexpr auto upper_bound(std::string_view key) noexcept -> iterator { return iterator{{this}, lookup_::last_pos(key)}; }
+  /**
+   * @brief キーより大きい最初の要素を探索する（const 版）
+   *
+   * @param key 探索するキー
+   * @return const_iterator 最初の要素、該当なしは end()
+   */
+  [[nodiscard]] constexpr auto upper_bound(std::string_view key) const noexcept -> const_iterator { return const_iterator{{this}, lookup_::last_pos(key)}; }
+  /**
+   * @brief キーに対応する要素範囲 [first, last) を返す
+   *
+   * 未検出時は lower_bound(key) と同じ位置を指す空範囲を返す（標準 multimap と同じ挙動）。
+   *
+   * @param key 探索するキー
+   * @return std::pair<iterator, iterator> 要素範囲
    */
   [[nodiscard]] constexpr auto equal_range(std::string_view key) noexcept -> std::pair<iterator, iterator> {
     auto const first = lookup_::first_pos(key);
-    auto const last = lookup_::last_pos(key);
-    if (first < size() && lookup_::sorted_key_views_[first] == key) {
-      return {iterator{{this}, first}, iterator{{this}, last}};
-    }
-    return {end(), end()};
+    auto const last = lookup_::last_pos_from(key, first);
+    return {iterator{{this}, first}, iterator{{this}, last}};
   }
   /**
    * @brief キーに対応する要素範囲 [first, last) を返す（const 版）
    *
    * @param key 探索するキー
-   * @return std::pair<const_iterator, const_iterator> 要素範囲、未検出は [end(), end())
+   * @return std::pair<const_iterator, const_iterator> 要素範囲
    */
   [[nodiscard]] constexpr auto equal_range(std::string_view key) const noexcept
       -> std::pair<const_iterator, const_iterator> {
     auto const first = lookup_::first_pos(key);
-    auto const last = lookup_::last_pos(key);
-    if (first < size() && lookup_::sorted_key_views_[first] == key) {
-      return {const_iterator{{this}, first}, const_iterator{{this}, last}};
-    }
-    return {end(), end()};
+    auto const last = lookup_::last_pos_from(key, first);
+    return {const_iterator{{this}, first}, const_iterator{{this}, last}};
   }
   /**
    * @brief キーに対応する最初の値への参照を取得する（未検出は expected で報告）
@@ -13843,7 +13900,7 @@ public:
     -> std::expected<std::reference_wrapper<T>, std::errc> {
     auto const pos = lookup_::first_pos(key);
     if (pos < size() && lookup_::sorted_key_views_[pos] == key) [[likely]] {
-      return std::ref(values_[lookup_::sorted_indices_[pos]]);
+      return std::ref(values_[static_cast<size_type>(lookup_::sorted_indices_[pos])]);
     }
     return std::unexpected(std::errc::invalid_argument);
   }
@@ -13857,7 +13914,7 @@ public:
     -> std::expected<std::reference_wrapper<T const>, std::errc> {
     auto const pos = lookup_::first_pos(key);
     if (pos < size() && lookup_::sorted_key_views_[pos] == key) [[likely]] {
-      return std::cref(values_[lookup_::sorted_indices_[pos]]);
+      return std::cref(values_[static_cast<size_type>(lookup_::sorted_indices_[pos])]);
     }
     return std::unexpected(std::errc::invalid_argument);
   }
@@ -13917,31 +13974,15 @@ public:
   static constexpr auto try_make(std::array<frozen_map_entry<T>, size()> entries) noexcept(
     std::is_nothrow_move_constructible_v<T>)
     -> std::expected<frozen_multimap, std::errc> {
-    auto values = std::array<std::optional<T>, size()>{};
-    for (auto& entry : entries) {
-      auto placed = false;
-      for (auto slot = 0uz; slot < size(); ++slot) {
-        if (values[slot].has_value()) {
-          continue;
-        }
-        if (lookup_::key_views_[slot] == entry.key) {
-          values[slot].emplace(std::move(entry.value));
-          placed = true;
-          break;
-        }
-      }
-      if (!placed) {
-        return std::unexpected(std::errc::invalid_argument);
-      }
-    }
-    for (auto const& slot : values) {
+    auto placed = place_entries<true>(std::move(entries));
+    if (!placed)
+      return std::unexpected(placed.error());
+    for (auto const& slot : *placed) {
       if (!slot.has_value()) {
         return std::unexpected(std::errc::invalid_argument);
       }
     }
-    return [&]<std::size_t... I>(std::index_sequence<I...>) {
-      return frozen_multimap{std::array<T, size()>{std::move(*values[I])...}};
-    }(std::make_index_sequence<size()>{});
+    return [&]<std::size_t... I>(std::index_sequence<I...>) { return frozen_multimap{std::array<T, size()>{std::move(*(*placed)[I])...}}; }(std::make_index_sequence<size()>{});
   }
 
 private:
@@ -13960,28 +14001,45 @@ private:
     if (values.size() != size()) FROZENCHARS_CONSTEVAL_FAIL("frozen_multimap size mismatch: expected one value per key");
     return [&]<std::size_t... I>(std::index_sequence<I...>) { return std::array<T, size()>{ *(values.begin() + I)... }; }(std::make_index_sequence<size()>{});
   }
+  // エントリ配列をキー一致の未使用宣言順スロットへ配置する（O(N log N)）。
+  // 重複キーは sorted_indices_ の同一キーグループ（宣言順）から順に割り当てる。
+  template <bool RejectInvalid>
+  static constexpr auto place_entries(std::array<frozen_map_entry<T>, size()> entries) noexcept(std::is_nothrow_move_constructible_v<T>)
+      -> std::expected<std::array<std::optional<T>, size()>, std::errc> {
+    auto values = std::array<std::optional<T>, size()>{};
+    auto next_in_group = std::array<size_type, size()>{};
+    for (auto& entry : entries) {
+      auto const group_begin = lookup_::first_pos(entry.key);
+      if (group_begin == size() || lookup_::sorted_key_views_[group_begin] != entry.key) {
+        if constexpr (RejectInvalid)
+          return std::unexpected(std::errc::invalid_argument);
+        else
+          continue;
+      }
+      auto const offset = next_in_group[group_begin];
+      auto const group_pos = group_begin + offset;
+      if (group_pos >= size() || lookup_::sorted_key_views_[group_pos] != entry.key) {
+        if constexpr (RejectInvalid)
+          return std::unexpected(std::errc::invalid_argument);
+        else
+          continue;
+      }
+      next_in_group[group_begin] = offset + 1;
+      auto const slot = static_cast<size_type>(lookup_::sorted_indices_[group_pos]);
+      values[slot].emplace(std::move(entry.value));
+    }
+    return values;
+  }
+
   // エントリ配列をキー一致の未使用宣言順スロットへ順次配置（重複キーは宣言順に割り当て、欠落キーは例外）
   static constexpr auto reorder_entries(std::array<frozen_map_entry<T>, size()> entries) -> std::array<T, size()> {
-    auto values = std::array<std::optional<T>, size()>{};
-    for (auto& entry : entries) {
-      for (auto slot = 0uz; slot < size(); ++slot) {
-        if (values[slot].has_value()) {
-          continue;
-        }
-        if (lookup_::key_views_[slot] == entry.key) {
-          values[slot].emplace(std::move(entry.value));
-          break;
-        }
-      }
-    }
-    for (auto const& slot : values) {
+    auto placed = *place_entries<false>(std::move(entries));
+    for (auto const& slot : placed) {
       if (!slot.has_value()) {
         FROZENCHARS_CONSTEVAL_FAIL("frozen_multimap missing key");
       }
     }
-    return [&]<std::size_t... I>(std::index_sequence<I...>) {
-      return std::array<T, size()>{ std::move(*values[I])... };
-    }(std::make_index_sequence<size()>{});
+    return [&]<std::size_t... I>(std::index_sequence<I...>) { return std::array<T, size()>{std::move(*placed[I])...}; }(std::make_index_sequence<size()>{});
   }
 
   std::array<T, size()> values_{};  // 宣言順の値の格納（インデックスは key_views_ と一致）
@@ -14158,6 +14216,7 @@ constexpr auto to_frozen_map(frozen_set<Keys...>, std::array<T, sizeof...(Keys)>
 // ---- end frozenchars/set.hpp ----
 // ---- begin frozenchars/trie_index.hpp ----
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14253,16 +14312,27 @@ struct frozen_trie_index {
     std::string_view{Keys.buffer.data(), Keys.length}...
   };
 
+  /// @brief 辞書順にソートしたキービュー
+  static constexpr std::array<std::string_view, k_key_count> k_sorted_key_views_ = [] {
+    auto res = k_key_views_;
+    std::sort(res.begin(), res.end());
+    return res;
+  }();
+
   /// @brief 見つからなかった場合の戻り値
   static constexpr auto NPOS = k_key_count;
 
   /**
-   * @brief キー群を宣言順に取得する
+   * @brief 辞書順にソートされたキー群を取得する
    * @return キーの span
    */
-  [[nodiscard]] static constexpr auto keys() noexcept -> std::span<const std::string_view, k_key_count> {
-    return {k_key_views_};
-  }
+  [[nodiscard]] static constexpr auto keys() noexcept -> std::span<const std::string_view, k_key_count> { return {k_sorted_key_views_}; }
+
+  /**
+   * @brief 宣言順のキー群を取得する
+   * @return キーの span
+   */
+  [[nodiscard]] static constexpr auto keys_in_declaration_order() noexcept -> std::span<const std::string_view, k_key_count> { return {k_key_views_}; }
 
 private:
   // --- ストレージサイズの見積もり ---
@@ -14393,8 +14463,16 @@ private:
     return node_idx;
   }
 
+  /// @brief 構築時の最大ストレージと実際に使用したサイズ
+  struct build_result {
+    storage_type storage;
+    std::size_t node_count;
+    std::size_t label_size;
+    std::size_t child_count;
+  };
+
   /// @brief トリストレージを構築するエントリポイント
-  static consteval auto build_trie() -> storage_type {
+  static consteval auto build_trie() -> build_result {
     storage_type storage{};
     int next_node = 0;
     int next_label_offset = 0;
@@ -14410,12 +14488,25 @@ private:
       storage, next_node, next_label_offset, next_child_offset
     );
 
+    return {storage, static_cast<std::size_t>(next_node), static_cast<std::size_t>(next_label_offset), static_cast<std::size_t>(next_child_offset)};
+  }
+
+  /// @brief 実際に使用したサイズへストレージを切り詰める
+  static consteval auto trim_storage() {
+    constexpr auto built = build_trie();
+    detail::trie_storage<built.node_count, built.label_size, built.child_count> storage{};
+    for (auto i = 0uz; i < built.node_count; ++i)
+      storage.nodes[i] = built.storage.nodes[i];
+    for (auto i = 0uz; i < built.label_size; ++i)
+      storage.labels[i] = built.storage.labels[i];
+    for (auto i = 0uz; i < built.child_count; ++i)
+      storage.children[i] = built.storage.children[i];
     return storage;
   }
 
 public:
-  /// @brief コンパイル時に構築されたトリストレージ
-  static constexpr auto k_storage = build_trie();
+  /// @brief コンパイル時に構築されたトリストレージ（実使用サイズへ切り詰め済み）
+  static constexpr auto k_storage = trim_storage();
   static constexpr auto const& k_nodes = k_storage.nodes;
   static constexpr auto const& k_labels = k_storage.labels;
   static constexpr auto const& k_children = k_storage.children;
@@ -14428,21 +14519,48 @@ public:
     return false;
   }();
 
-  /// @brief 子ノード LUT: (node_idx * 256 + unsigned char) -> child_idx (0xFF = none)
+  /// @brief 子ノード数 > 8 のノード数（LUT の行数）
+  static constexpr auto k_child_lut_row_count = [] {
+    std::size_t count = 0;
+    for (auto const& node : k_nodes) {
+      if (node.child_count > 8)
+        ++count;
+    }
+    return count;
+  }();
+
+  /// @brief ノード -> 専用 LUT 行のインデックス（0xFF = LUT なし）
+  static constexpr auto k_child_lut_index = [] {
+    if constexpr (k_use_child_lut) {
+      std::array<std::uint8_t, k_storage.k_node_count> index{};
+      index.fill(0xFF);
+      std::uint8_t next_row = 0;
+      for (auto ni = 0uz; ni < k_nodes.size(); ++ni) {
+        if (k_nodes[ni].child_count > 8)
+          index[ni] = next_row++;
+      }
+      return index;
+    } else {
+      return std::array<std::uint8_t, 1>{0xFF};
+    }
+  }();
+
+  /// @brief 子ノード数 > 8 のノード専用 LUT: (row * 256 + unsigned char) -> child_idx (0xFF = none)
   static constexpr auto k_child_lut = [] {
     if constexpr (k_use_child_lut) {
-      std::array<std::uint8_t, k_max_nodes * 256> lut{};
+      std::array<std::uint8_t, k_child_lut_row_count * 256> lut{};
       lut.fill(0xFF);
-      for (auto ni = 0uz; ni < k_max_nodes; ++ni) {
+      for (auto ni = 0uz; ni < k_nodes.size(); ++ni) {
         auto const& node = k_nodes[ni];
-        if (node.child_count == 0) continue;
+        if (node.child_count <= 8)
+          continue;
+        auto const row = static_cast<std::size_t>(k_child_lut_index[ni]);
         for (auto ci = 0; ci < static_cast<int>(node.child_count); ++ci) {
           auto const child_idx = k_children[static_cast<std::size_t>(
             static_cast<std::uint8_t>(node.first_child + static_cast<std::uint8_t>(ci)))];
           auto const first_char = k_labels[static_cast<std::size_t>(
             k_nodes[static_cast<std::size_t>(child_idx)].label_offset)];
-          lut[ni * 256 + static_cast<unsigned char>(first_char)] =
-            static_cast<std::uint8_t>(child_idx);
+          lut[row * 256 + static_cast<unsigned char>(first_char)] = static_cast<std::uint8_t>(child_idx);
         }
       }
       return lut;
@@ -14519,29 +14637,30 @@ public:
       // 子ノード探索: LUT（子数 > 8）or 線形走査
       auto const next_char = key[pos];
       if constexpr (k_use_child_lut) {
-        auto const child_idx = k_child_lut[
-          static_cast<std::size_t>(node_idx) * 256 +
-          static_cast<unsigned char>(next_char)];
-        if (child_idx != 0xFF) {
-          // pos は進めない: 子ノードのラベルは先頭文字を含むため、次周の compare_label で照合する
-          node_idx = static_cast<int>(child_idx);
-          continue;
-        }
-        return NPOS;
-      } else {
-        auto const child_begin = k_children.data() + node.first_child;
-        auto const child_end = child_begin + node.child_count;
-        bool found = false;
-        for (auto it = child_begin; it != child_end; ++it) {
-          auto const& child = k_nodes[*it];
-          if (k_labels[child.label_offset] == next_char) {
-            node_idx = static_cast<int>(*it);
-            found = true;
-            break;
+        if (node.child_count > 8) {
+          auto const row = static_cast<std::size_t>(k_child_lut_index[static_cast<std::size_t>(node_idx)]);
+          auto const child_idx = k_child_lut[row * 256 + static_cast<unsigned char>(next_char)];
+          if (child_idx != 0xFF) {
+            // pos は進めない: 子ノードのラベルは先頭文字を含むため、次周の compare_label で照合する
+            node_idx = static_cast<int>(child_idx);
+            continue;
           }
+          return NPOS;
         }
-        if (!found) return NPOS;
       }
+      auto const child_begin = k_children.data() + node.first_child;
+      auto const child_end = child_begin + node.child_count;
+      bool found = false;
+      for (auto it = child_begin; it != child_end; ++it) {
+        auto const& child = k_nodes[*it];
+        if (k_labels[child.label_offset] == next_char) {
+          node_idx = static_cast<int>(*it);
+          found = true;
+          break;
+        }
+      }
+      if (!found)
+        return NPOS;
     }
   }
 };
@@ -14737,11 +14856,14 @@ public:
   constexpr auto cend() const noexcept -> const_iterator { return end(); }
 
   /**
-   * @brief 全キーのビューを取得
+   * @brief 辞書順にソートされた全キーのビューを取得
    */
-  static constexpr auto keys() noexcept -> std::span<const std::string_view, size()> {
-    return lookup_::k_key_views_;
-  }
+  static constexpr auto keys() noexcept -> std::span<const std::string_view, size()> { return lookup_::k_sorted_key_views_; }
+
+  /**
+   * @brief 宣言順の全キーのビューを取得
+   */
+  static constexpr auto keys_in_declaration_order() noexcept -> std::span<const std::string_view, size()> { return lookup_::k_key_views_; }
 
 private:
   using lookup_ = frozen_trie_index<Keys...>;  ///< キー検索に使うトライ木インデックス
@@ -14876,11 +14998,14 @@ public:
   static constexpr auto cend()   noexcept -> iterator { return end(); }
 
   /**
-   * @brief 全キーのビューを取得
+   * @brief 辞書順にソートされた全キーのビューを取得
    */
-  static constexpr auto keys() noexcept -> std::span<const std::string_view, size()> {
-    return lookup_::k_key_views_;
-  }
+  static constexpr auto keys() noexcept -> std::span<const std::string_view, size()> { return lookup_::k_sorted_key_views_; }
+
+  /**
+   * @brief 宣言順の全キーのビューを取得
+   */
+  static constexpr auto keys_in_declaration_order() noexcept -> std::span<const std::string_view, size()> { return lookup_::k_key_views_; }
 
 private:
   using lookup_ = frozen_trie_index<Keys...>;  ///< キー検索に使うトライ木インデックス

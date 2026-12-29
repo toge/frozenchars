@@ -161,3 +161,67 @@ TEST_CASE("frozen_map unique lengths detection", "[frozen_map][opt]") {
   REQUIRE(map.at("bb")->get() == 2);
   REQUIRE(map.at("ccc")->get() == 3);
 }
+
+TEST_CASE("frozen_map long key length fallback (unique lengths)", "[frozen_map][opt]") {
+  // 最長キーが 64 文字以上なので長さ配列を作らず線形走査へフォールバックする経路
+  using Map = frozen_map<int, "a"_fs, "this_is_a_very_long_key_that_exceeds_the_sixty_four_character_table_limit_001"_fs, "bb"_fs>;
+  constexpr auto map = Map{std::array<int, 3>{1, 2, 3}};
+
+  STATIC_CHECK(map.at("a")->get() == 1);
+  STATIC_CHECK(map.at("bb")->get() == 3);
+  STATIC_CHECK(map.at("this_is_a_very_long_key_that_exceeds_the_sixty_four_character_table_limit_001")->get() == 2);
+  STATIC_CHECK(!map.contains("this_is_a_very_long_key_that_exceeds_the_sixty_four_character_table_limit_002"));
+  STATIC_CHECK(!map.contains("z")); // 長さは存在するが内容が不一致
+  STATIC_CHECK(!map.contains(""));
+}
+
+TEST_CASE("frozen_map long key length fallback (duplicate lengths)", "[frozen_map][opt]") {
+  // 最長キーが 64 文字以上かつ同長キーがあるため、長さフィルタなしでハッシュルックアップする経路
+  using Map =
+      frozen_map<int, "a"_fs, "this_is_a_very_long_key_that_exceeds_the_sixty_four_character_table_limit_001"_fs, "this_is_a_very_long_key_that_exceeds_the_sixty_four_character_table_limit_002"_fs>;
+  constexpr auto map = Map{std::array<int, 3>{1, 2, 3}};
+
+  STATIC_CHECK(map.at("a")->get() == 1);
+  STATIC_CHECK(map.at("this_is_a_very_long_key_that_exceeds_the_sixty_four_character_table_limit_001")->get() == 2);
+  STATIC_CHECK(map.at("this_is_a_very_long_key_that_exceeds_the_sixty_four_character_table_limit_002")->get() == 3);
+  STATIC_CHECK(!map.contains("this_is_a_very_long_key_that_exceeds_the_sixty_four_character_table_limit_003"));
+  STATIC_CHECK(!map.contains("z"));
+  STATIC_CHECK(!map.contains("a_very_long_non_existent_key_that_is_definitely_longer_than_all_registered_keys"));
+}
+
+TEST_CASE("frozen_map long key unique lengths with 65 keys falls back to binary search", "[frozen_map][opt]") {
+  using Map =
+      frozen_map<int, "x"_fs, "xx"_fs, "xxx"_fs, "xxxx"_fs, "xxxxx"_fs, "xxxxxx"_fs, "xxxxxxx"_fs, "xxxxxxxx"_fs, "xxxxxxxxx"_fs, "xxxxxxxxxx"_fs, "xxxxxxxxxxx"_fs, "xxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs,
+                 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"_fs>;
+  constexpr Map map{};
+  STATIC_CHECK(map.size() == 65);
+  STATIC_CHECK(map.contains("x"));
+  STATIC_CHECK(map.contains("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+  for (auto const key : Map::keys_in_declaration_order()) {
+    CHECK(map.contains(key));
+  }
+  STATIC_CHECK(!map.contains(""));
+  STATIC_CHECK(!map.contains("y"));
+  STATIC_CHECK(!map.contains("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+}
+
+TEST_CASE("frozen_map detail::chd_find skips empty bucket with seed 0", "[frozen_map][opt]") {
+  // 全バケットのシードが 0（空）でテーブルに 0 が入っていても、未検出を返すこと
+  constexpr detail::chd_result<4, 8, 2> chd{};
+  STATIC_CHECK(detail::chd_find(chd, "anything") == static_cast<detail::index_type_t<2>>(-1));
+}

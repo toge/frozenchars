@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -97,16 +98,27 @@ struct frozen_trie_index {
     std::string_view{Keys.buffer.data(), Keys.length}...
   };
 
+  /// @brief 辞書順にソートしたキービュー
+  static constexpr std::array<std::string_view, k_key_count> k_sorted_key_views_ = [] {
+    auto res = k_key_views_;
+    std::sort(res.begin(), res.end());
+    return res;
+  }();
+
   /// @brief 見つからなかった場合の戻り値
   static constexpr auto NPOS = k_key_count;
 
   /**
-   * @brief キー群を宣言順に取得する
+   * @brief 辞書順にソートされたキー群を取得する
    * @return キーの span
    */
-  [[nodiscard]] static constexpr auto keys() noexcept -> std::span<const std::string_view, k_key_count> {
-    return {k_key_views_};
-  }
+  [[nodiscard]] static constexpr auto keys() noexcept -> std::span<const std::string_view, k_key_count> { return {k_sorted_key_views_}; }
+
+  /**
+   * @brief 宣言順のキー群を取得する
+   * @return キーの span
+   */
+  [[nodiscard]] static constexpr auto keys_in_declaration_order() noexcept -> std::span<const std::string_view, k_key_count> { return {k_key_views_}; }
 
 private:
   // --- ストレージサイズの見積もり ---
@@ -237,8 +249,16 @@ private:
     return node_idx;
   }
 
+  /// @brief 構築時の最大ストレージと実際に使用したサイズ
+  struct build_result {
+    storage_type storage;
+    std::size_t node_count;
+    std::size_t label_size;
+    std::size_t child_count;
+  };
+
   /// @brief トリストレージを構築するエントリポイント
-  static consteval auto build_trie() -> storage_type {
+  static consteval auto build_trie() -> build_result {
     storage_type storage{};
     int next_node = 0;
     int next_label_offset = 0;
@@ -254,12 +274,25 @@ private:
       storage, next_node, next_label_offset, next_child_offset
     );
 
+    return {storage, static_cast<std::size_t>(next_node), static_cast<std::size_t>(next_label_offset), static_cast<std::size_t>(next_child_offset)};
+  }
+
+  /// @brief 実際に使用したサイズへストレージを切り詰める
+  static consteval auto trim_storage() {
+    constexpr auto built = build_trie();
+    detail::trie_storage<built.node_count, built.label_size, built.child_count> storage{};
+    for (auto i = 0uz; i < built.node_count; ++i)
+      storage.nodes[i] = built.storage.nodes[i];
+    for (auto i = 0uz; i < built.label_size; ++i)
+      storage.labels[i] = built.storage.labels[i];
+    for (auto i = 0uz; i < built.child_count; ++i)
+      storage.children[i] = built.storage.children[i];
     return storage;
   }
 
 public:
-  /// @brief コンパイル時に構築されたトリストレージ
-  static constexpr auto k_storage = build_trie();
+  /// @brief コンパイル時に構築されたトリストレージ（実使用サイズへ切り詰め済み）
+  static constexpr auto k_storage = trim_storage();
   static constexpr auto const& k_nodes = k_storage.nodes;
   static constexpr auto const& k_labels = k_storage.labels;
   static constexpr auto const& k_children = k_storage.children;
@@ -272,21 +305,48 @@ public:
     return false;
   }();
 
-  /// @brief 子ノード LUT: (node_idx * 256 + unsigned char) -> child_idx (0xFF = none)
+  /// @brief 子ノード数 > 8 のノード数（LUT の行数）
+  static constexpr auto k_child_lut_row_count = [] {
+    std::size_t count = 0;
+    for (auto const& node : k_nodes) {
+      if (node.child_count > 8)
+        ++count;
+    }
+    return count;
+  }();
+
+  /// @brief ノード -> 専用 LUT 行のインデックス（0xFF = LUT なし）
+  static constexpr auto k_child_lut_index = [] {
+    if constexpr (k_use_child_lut) {
+      std::array<std::uint8_t, k_storage.k_node_count> index{};
+      index.fill(0xFF);
+      std::uint8_t next_row = 0;
+      for (auto ni = 0uz; ni < k_nodes.size(); ++ni) {
+        if (k_nodes[ni].child_count > 8)
+          index[ni] = next_row++;
+      }
+      return index;
+    } else {
+      return std::array<std::uint8_t, 1>{0xFF};
+    }
+  }();
+
+  /// @brief 子ノード数 > 8 のノード専用 LUT: (row * 256 + unsigned char) -> child_idx (0xFF = none)
   static constexpr auto k_child_lut = [] {
     if constexpr (k_use_child_lut) {
-      std::array<std::uint8_t, k_max_nodes * 256> lut{};
+      std::array<std::uint8_t, k_child_lut_row_count * 256> lut{};
       lut.fill(0xFF);
-      for (auto ni = 0uz; ni < k_max_nodes; ++ni) {
+      for (auto ni = 0uz; ni < k_nodes.size(); ++ni) {
         auto const& node = k_nodes[ni];
-        if (node.child_count == 0) continue;
+        if (node.child_count <= 8)
+          continue;
+        auto const row = static_cast<std::size_t>(k_child_lut_index[ni]);
         for (auto ci = 0; ci < static_cast<int>(node.child_count); ++ci) {
           auto const child_idx = k_children[static_cast<std::size_t>(
             static_cast<std::uint8_t>(node.first_child + static_cast<std::uint8_t>(ci)))];
           auto const first_char = k_labels[static_cast<std::size_t>(
             k_nodes[static_cast<std::size_t>(child_idx)].label_offset)];
-          lut[ni * 256 + static_cast<unsigned char>(first_char)] =
-            static_cast<std::uint8_t>(child_idx);
+          lut[row * 256 + static_cast<unsigned char>(first_char)] = static_cast<std::uint8_t>(child_idx);
         }
       }
       return lut;
@@ -363,29 +423,30 @@ public:
       // 子ノード探索: LUT（子数 > 8）or 線形走査
       auto const next_char = key[pos];
       if constexpr (k_use_child_lut) {
-        auto const child_idx = k_child_lut[
-          static_cast<std::size_t>(node_idx) * 256 +
-          static_cast<unsigned char>(next_char)];
-        if (child_idx != 0xFF) {
-          // pos は進めない: 子ノードのラベルは先頭文字を含むため、次周の compare_label で照合する
-          node_idx = static_cast<int>(child_idx);
-          continue;
-        }
-        return NPOS;
-      } else {
-        auto const child_begin = k_children.data() + node.first_child;
-        auto const child_end = child_begin + node.child_count;
-        bool found = false;
-        for (auto it = child_begin; it != child_end; ++it) {
-          auto const& child = k_nodes[*it];
-          if (k_labels[child.label_offset] == next_char) {
-            node_idx = static_cast<int>(*it);
-            found = true;
-            break;
+        if (node.child_count > 8) {
+          auto const row = static_cast<std::size_t>(k_child_lut_index[static_cast<std::size_t>(node_idx)]);
+          auto const child_idx = k_child_lut[row * 256 + static_cast<unsigned char>(next_char)];
+          if (child_idx != 0xFF) {
+            // pos は進めない: 子ノードのラベルは先頭文字を含むため、次周の compare_label で照合する
+            node_idx = static_cast<int>(child_idx);
+            continue;
           }
+          return NPOS;
         }
-        if (!found) return NPOS;
       }
+      auto const child_begin = k_children.data() + node.first_child;
+      auto const child_end = child_begin + node.child_count;
+      bool found = false;
+      for (auto it = child_begin; it != child_end; ++it) {
+        auto const& child = k_nodes[*it];
+        if (k_labels[child.label_offset] == next_char) {
+          node_idx = static_cast<int>(*it);
+          found = true;
+          break;
+        }
+      }
+      if (!found)
+        return NPOS;
     }
   }
 };
