@@ -28,11 +28,20 @@ add_library(frozenchars INTERFACE)
 add_library(frozenchars::frozenchars ALIAS frozenchars)
 target_compile_features(frozenchars INTERFACE cxx_std_23)
 # $<CXX_COMPILER_FRONTEND_VARIANT> genex は CMake 3.30 以降でのみ使える。
-# 3.25-3.29 では同等の genex がないため、プラットフォームで近似する。
+# 3.25-3.29 では構成時の CMAKE_CXX_COMPILER_FRONTEND_VARIANT から定数を埋め込む。
+# そのため <3.30 で構成したパッケージを別フロントエンドのコンパイラで消費する場合は
+# 3.30+ で構成し直す必要がある（インストール後の target に定数が残るため）。
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.30)
     set(_frozenchars_frontend_gnu "$<CXX_COMPILER_FRONTEND_VARIANT:GNU>")
     set(_frozenchars_frontend_msvc "$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>")
+elseif(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+    set(_frozenchars_frontend_gnu "1")
+    set(_frozenchars_frontend_msvc "0")
+elseif(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    set(_frozenchars_frontend_gnu "0")
+    set(_frozenchars_frontend_msvc "1")
 else()
+    # variant 変数が未定義の環境向けの最終フォールバック
     set(_frozenchars_frontend_gnu "$<NOT:$<PLATFORM_ID:Windows>>")
     set(_frozenchars_frontend_msvc "$<PLATFORM_ID:Windows>")
 endif()

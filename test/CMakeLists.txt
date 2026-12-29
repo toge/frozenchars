@@ -38,6 +38,14 @@ else()
 endif()
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT EMSCRIPTEN)
+  set(_package_consumer_compiler_args
+    "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+  )
+  if(CMAKE_C_COMPILER)
+    list(APPEND _package_consumer_compiler_args
+      "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+    )
+  endif()
   add_test(
     NAME package_consumer
     COMMAND ${CMAKE_COMMAND}
@@ -48,8 +56,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT EMSCRIPTEN)
             "-DCMAKE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
             "-DCMAKE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
             "-DCMAKE_BUILD_TYPE=$<CONFIG>"
-            "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
-            "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            ${_package_consumer_compiler_args}
             "-DSUBPROJECT_CONSUMER_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/subproject_consumer"
             "-DGLAZE_AVAILABLE=${glaze_FOUND}"
             "-DGLAZE_DIR=${glaze_DIR}"
