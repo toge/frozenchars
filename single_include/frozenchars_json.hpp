@@ -6136,11 +6136,10 @@ template <size_t Count, auto IsDelimiter = detail::is_any_whitespace, size_t N>
   auto res = std::array<FrozenString<N>, Count>{};
   for (auto& token : res) token.length = 0;
 
-  auto const token_limit = std::min(Count, split_count<IsDelimiter>(str));
   auto src = 0uz;
   auto dst = 0uz;
 
-  while (src < str.length && dst < token_limit) {
+  while (src < str.length && dst < Count) {
     while (src < str.length && IsDelimiter(str.buffer[src])) ++src;
     if (src >= str.length) break;
 
@@ -6163,11 +6162,10 @@ template <size_t Count, size_t N, typename Pred>
   auto res = std::array<FrozenString<N>, Count>{};
   for (auto& token : res) token.length = 0;
 
-  auto const token_limit = std::min(Count, split_count(str, is_delimiter));
   auto src = 0uz;
   auto dst = 0uz;
 
-  while (src < str.length && dst < token_limit) {
+  while (src < str.length && dst < Count) {
     while (src < str.length && is_delimiter(str.buffer[src])) ++src;
     if (src >= str.length) break;
 
@@ -6188,6 +6186,14 @@ template <size_t Count, size_t N, typename Pred>
 template <size_t Count, auto IsDelimiter = detail::is_any_whitespace, size_t N>
 [[nodiscard]] auto consteval split(char const (&str)[N]) noexcept {
   return split<Count, IsDelimiter>(FrozenString{str});
+}
+
+/**
+ * @brief 文字列リテラルを区切り判定関数で分割する（実行時引数版）
+ */
+template <size_t Count, size_t N, typename Pred>
+[[nodiscard]] auto consteval split(char const (&str)[N], Pred is_delimiter) noexcept {
+  return split<Count>(FrozenString{str}, is_delimiter);
 }
 
 namespace detail {
@@ -6248,14 +6254,25 @@ template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = 
 [[nodiscard]] auto consteval split_numbers(FrozenString<N> const& str) {
   using Result = std::remove_cv_t<Int>;
   auto res = std::array<Result, N>{};
-  auto const token_count = split_count<IsDelimiter>(str);
-  auto const tokens = split<N, IsDelimiter>(str);
-  for (auto i = 0uz; i < token_count; ++i) {
-    auto const value = frozenchars::parse_number<Result>(tokens[i]);
+  auto token = FrozenString<N>{};
+  auto dst = 0uz;
+  auto src = 0uz;
+  while (src < str.length) {
+    while (src < str.length && IsDelimiter(str.buffer[src]))
+      ++src;
+    if (src >= str.length)
+      break;
+    auto token_len = 0uz;
+    while (src < str.length && !IsDelimiter(str.buffer[src])) {
+      token.buffer[token_len++] = str.buffer[src++];
+    }
+    token.buffer[token_len] = '\0';
+    token.length = token_len;
+    auto const value = frozenchars::parse_number<Result>(token);
     if (!value) {
       FROZENCHARS_CONSTEVAL_FAIL("split_numbers: token is not a valid number");
     }
-    res[i] = *value;
+    res[dst++] = *value;
   }
   return res;
 }
@@ -6263,18 +6280,29 @@ template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = 
 /**
  * @brief 文字列を区切り判定関数で分割し数値配列へ変換する（実行時引数版）
  */
-template <typename Pred, ParseNumberTarget Int = int, size_t N>
+template <ParseNumberTarget Int = int, size_t N, typename Pred>
 [[nodiscard]] auto consteval split_numbers(FrozenString<N> const& str, Pred is_delimiter) {
   using Result = std::remove_cv_t<Int>;
   auto res = std::array<Result, N>{};
-  auto const token_count = split_count(str, is_delimiter);
-  auto const tokens = split<N>(str, is_delimiter);
-  for (auto i = 0uz; i < token_count; ++i) {
-    auto const value = frozenchars::parse_number<Result>(tokens[i]);
+  auto token = FrozenString<N>{};
+  auto dst = 0uz;
+  auto src = 0uz;
+  while (src < str.length) {
+    while (src < str.length && is_delimiter(str.buffer[src]))
+      ++src;
+    if (src >= str.length)
+      break;
+    auto token_len = 0uz;
+    while (src < str.length && !is_delimiter(str.buffer[src])) {
+      token.buffer[token_len++] = str.buffer[src++];
+    }
+    token.buffer[token_len] = '\0';
+    token.length = token_len;
+    auto const value = frozenchars::parse_number<Result>(token);
     if (!value) {
       FROZENCHARS_CONSTEVAL_FAIL("split_numbers: token is not a valid number");
     }
-    res[i] = *value;
+    res[dst++] = *value;
   }
   return res;
 }
@@ -6377,6 +6405,17 @@ template <auto Str>
   return count;
 }
 
+/**
+ * @brief 行末が CRLF の場合に内容の終端位置（'\r' の位置）を返す
+ */
+template <size_t N>
+[[nodiscard]] consteval auto line_content_end(FrozenString<N> const& str, size_t const line_start, size_t const line_end) noexcept -> size_t {
+  if (line_end > line_start && line_end < str.length && str.buffer[line_end] == '\n' && str.buffer[line_end - 1] == '\r') {
+    return line_end - 1;
+  }
+  return line_end;
+}
+
 } // namespace frozenchars::detail
 
 namespace frozenchars {
@@ -6397,16 +6436,29 @@ template <auto Pred, size_t N>
   auto offset = 0uz;
   auto i = 0uz;
   while (i < str.length) {
+    auto const line_start = i;
+    auto line_end = i;
+    while (line_end < str.length && str.buffer[line_end] != '\n') {
+      ++line_end;
+    }
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
     auto spaces = 0uz;
-    while (i < str.length && Pred(str.buffer[i]) && (n == 0 || spaces < n)) {
-      ++i;
+    auto p = line_start;
+    while (p < content_end && Pred(str.buffer[p]) && (n == 0 || spaces < n)) {
+      ++p;
       ++spaces;
     }
-    while (i < str.length && str.buffer[i] != '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    while (p < content_end) {
+      res.buffer[offset++] = str.buffer[p++];
     }
-    if (i < str.length && str.buffer[i] == '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    if (line_end < str.length && str.buffer[line_end] == '\n') {
+      if (content_end < line_end) {
+        res.buffer[offset++] = '\r';
+      }
+      res.buffer[offset++] = '\n';
+      i = line_end + 1;
+    } else {
+      i = line_end;
     }
   }
   res.buffer[offset] = '\0';
@@ -6446,6 +6498,9 @@ template <size_t N>
  */
 template <size_t N>
 [[nodiscard]] auto consteval remove_comment_lines(FrozenString<N> const& str, std::string_view comment_seq = "#") noexcept {
+  if (comment_seq.empty()) {
+    return str;
+  }
   auto res = FrozenString<N>{};
   auto offset = 0uz;
   auto i = 0uz;
@@ -6455,19 +6510,24 @@ template <size_t N>
       ++i;
     }
     auto const line_end = i;
-    auto const line = str.sv().substr(line_start, line_end - line_start);
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    auto const line = str.sv().substr(line_start, content_end - line_start);
 
     if (!line.starts_with(comment_seq)) {
-      for (auto j = line_start; j < line_end; ++j) {
+      for (auto j = line_start; j < content_end; ++j) {
         res.buffer[offset++] = str.buffer[j];
       }
-      if (i < str.length && str.buffer[i] == '\n') {
-        res.buffer[offset++] = str.buffer[i++];
+      if (line_end < str.length && str.buffer[line_end] == '\n') {
+        if (content_end < line_end) {
+          res.buffer[offset++] = '\r';
+        }
+        res.buffer[offset++] = '\n';
       }
+    }
+    if (line_end < str.length && str.buffer[line_end] == '\n') {
+      i = line_end + 1;
     } else {
-      if (i < str.length && str.buffer[i] == '\n') {
-        ++i;
-      }
+      i = line_end;
     }
   }
   res.buffer[offset] = '\0';
@@ -6493,6 +6553,9 @@ template <size_t N>
  */
 template <size_t N>
 [[nodiscard]] auto consteval remove_comments(FrozenString<N> const& str, std::string_view comment_seq = "#") noexcept {
+  if (comment_seq.empty()) {
+    return str;
+  }
   auto res = FrozenString<N>{};
   auto offset = 0uz;
   auto i = 0uz;
@@ -6504,12 +6567,13 @@ template <size_t N>
       ++i;
     }
     auto const line_end = i;
-    auto const line = sv.substr(line_start, line_end - line_start);
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    auto const line = sv.substr(line_start, content_end - line_start);
 
     auto const comment_pos = line.find(comment_seq);
     if (comment_pos == std::string_view::npos) {
       // コメントなし
-      for (auto j = line_start; j < line_end; ++j) {
+      for (auto j = line_start; j < content_end; ++j) {
         res.buffer[offset++] = str.buffer[j];
       }
     } else {
@@ -6519,8 +6583,14 @@ template <size_t N>
       }
     }
 
-    if (i < str.length && str.buffer[i] == '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    if (line_end < str.length && str.buffer[line_end] == '\n') {
+      if (content_end < line_end) {
+        res.buffer[offset++] = '\r';
+      }
+      res.buffer[offset++] = '\n';
+      i = line_end + 1;
+    } else {
+      i = line_end;
     }
   }
   res.buffer[offset] = '\0';
@@ -6551,21 +6621,29 @@ template <auto Pred, size_t N>
   auto offset = 0uz;
   auto i = 0uz;
   while (i < str.length) {
-    auto line_start = i;
-    while (i < str.length && str.buffer[i] != '\n') {
-      ++i;
-    }
+    auto const line_start = i;
     auto line_end = i;
+    while (line_end < str.length && str.buffer[line_end] != '\n') {
+      ++line_end;
+    }
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    auto trimmed_end = content_end;
     auto spaces = 0uz;
-    while (line_end > line_start && Pred(str.buffer[line_end - 1]) && (n == 0 || spaces < n)) {
-      --line_end;
+    while (trimmed_end > line_start && Pred(str.buffer[trimmed_end - 1]) && (n == 0 || spaces < n)) {
+      --trimmed_end;
       ++spaces;
     }
-    for (auto j = line_start; j < line_end; ++j) {
+    for (auto j = line_start; j < trimmed_end; ++j) {
       res.buffer[offset++] = str.buffer[j];
     }
-    if (i < str.length && str.buffer[i] == '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    if (line_end < str.length && str.buffer[line_end] == '\n') {
+      if (content_end < line_end) {
+        res.buffer[offset++] = '\r';
+      }
+      res.buffer[offset++] = '\n';
+      i = line_end + 1;
+    } else {
+      i = line_end;
     }
   }
   res.buffer[offset] = '\0';
@@ -6607,20 +6685,27 @@ template <size_t N>
   auto offset = 0uz;
   auto i = 0uz;
   while (i < str.length) {
-    auto line_start = i;
-    while (i < str.length && str.buffer[i] != '\n') {
-      ++i;
-    }
+    auto const line_start = i;
     auto line_end = i;
-    auto last_non_space = line_end;
+    while (line_end < str.length && str.buffer[line_end] != '\n') {
+      ++line_end;
+    }
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    auto last_non_space = content_end;
     while (last_non_space > line_start && detail::is_any_whitespace(str.buffer[last_non_space - 1])) {
       --last_non_space;
     }
     for (auto j = line_start; j < last_non_space; ++j) {
       res.buffer[offset++] = str.buffer[j];
     }
-    if (i < str.length && str.buffer[i] == '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    if (line_end < str.length && str.buffer[line_end] == '\n') {
+      if (content_end < line_end) {
+        res.buffer[offset++] = '\r';
+      }
+      res.buffer[offset++] = '\n';
+      i = line_end + 1;
+    } else {
+      i = line_end;
     }
   }
   res.buffer[offset] = '\0';
@@ -6722,12 +6807,16 @@ template <size_t N>
       }
     }
 
-    while (i < str.length && str.buffer[i] != '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    auto const line_start = i;
+    auto line_end = i;
+    while (line_end < str.length && str.buffer[line_end] != '\n') {
+      ++line_end;
     }
-    if (i < str.length && str.buffer[i] == '\n') {
-      ++i;
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    for (auto j = line_start; j < content_end; ++j) {
+      res.buffer[offset++] = str.buffer[j];
     }
+    i = line_end < str.length && str.buffer[line_end] == '\n' ? line_end + 1 : line_end;
     first_line = false;
   }
   res.buffer[offset] = '\0';
@@ -6753,9 +6842,6 @@ template <size_t N>
  */
 template <FrozenString Sep, size_t N>
 [[nodiscard]] auto consteval join_lines(FrozenString<N> const& str) noexcept {
-#if defined(_MSC_VER)
-  return join_lines(str, Sep);
-#else
   constexpr auto OUT_CAP = N + (N * Sep.length) + 1;
   auto res = FrozenString<OUT_CAP>{};
   auto offset = 0uz;
@@ -6768,19 +6854,22 @@ template <FrozenString Sep, size_t N>
         res.buffer[offset++] = c;
       }
     }
-    while (i < str.length && str.buffer[i] != '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    auto const line_start = i;
+    auto line_end = i;
+    while (line_end < str.length && str.buffer[line_end] != '\n') {
+      ++line_end;
     }
-    if (i < str.length && str.buffer[i] == '\n') {
-      ++i;
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    for (auto j = line_start; j < content_end; ++j) {
+      res.buffer[offset++] = str.buffer[j];
     }
+    i = line_end < str.length && str.buffer[line_end] == '\n' ? line_end + 1 : line_end;
     first_line = false;
   }
 
   res.buffer[offset] = '\0';
   res.length = offset;
   return res;
-#endif
 }
 
 /**
@@ -7042,12 +7131,23 @@ template <size_t N, size_t M>
       res.buffer[offset++] = c;
     }
 
-    while (i < str.length && str.buffer[i] != '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    auto const line_start = i;
+    auto line_end = i;
+    while (line_end < str.length && str.buffer[line_end] != '\n') {
+      ++line_end;
     }
-
-    if (i < str.length && str.buffer[i] == '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    for (auto j = line_start; j < content_end; ++j) {
+      res.buffer[offset++] = str.buffer[j];
+    }
+    if (line_end < str.length && str.buffer[line_end] == '\n') {
+      if (content_end < line_end) {
+        res.buffer[offset++] = '\r';
+      }
+      res.buffer[offset++] = '\n';
+      i = line_end + 1;
+    } else {
+      i = line_end;
     }
   }
 
@@ -7084,8 +7184,14 @@ template <size_t N, size_t M>
   auto i = 0uz;
 
   while (i < str.length) {
-    while (i < str.length && str.buffer[i] != '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    auto const line_start = i;
+    auto line_end = i;
+    while (line_end < str.length && str.buffer[line_end] != '\n') {
+      ++line_end;
+    }
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    for (auto j = line_start; j < content_end; ++j) {
+      res.buffer[offset++] = str.buffer[j];
     }
 
     // 行末にpostfixを追加
@@ -7093,8 +7199,14 @@ template <size_t N, size_t M>
       res.buffer[offset++] = c;
     }
 
-    if (i < str.length && str.buffer[i] == '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    if (line_end < str.length && str.buffer[line_end] == '\n') {
+      if (content_end < line_end) {
+        res.buffer[offset++] = '\r';
+      }
+      res.buffer[offset++] = '\n';
+      i = line_end + 1;
+    } else {
+      i = line_end;
     }
   }
 
@@ -7134,16 +7246,28 @@ template <size_t N, size_t M1, size_t M2>
       res.buffer[offset++] = c;
     }
 
-    while (i < str.length && str.buffer[i] != '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    auto const line_start = i;
+    auto line_end = i;
+    while (line_end < str.length && str.buffer[line_end] != '\n') {
+      ++line_end;
+    }
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    for (auto j = line_start; j < content_end; ++j) {
+      res.buffer[offset++] = str.buffer[j];
     }
 
     for (auto const c : postfix.sv()) {
       res.buffer[offset++] = c;
     }
 
-    if (i < str.length && str.buffer[i] == '\n') {
-      res.buffer[offset++] = str.buffer[i++];
+    if (line_end < str.length && str.buffer[line_end] == '\n') {
+      if (content_end < line_end) {
+        res.buffer[offset++] = '\r';
+      }
+      res.buffer[offset++] = '\n';
+      i = line_end + 1;
+    } else {
+      i = line_end;
     }
   }
 
