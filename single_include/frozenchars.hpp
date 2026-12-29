@@ -4914,7 +4914,7 @@ inline constexpr char const* sql_reserved_words[] = {
  * @param len 文字列長
  * @return auto 予約語なら true
  */
-auto consteval sql_is_reserved(char const* word, size_t len) noexcept {
+auto constexpr sql_is_reserved(char const* word, size_t len) noexcept {
   auto constexpr count = sizeof(sql_reserved_words) / sizeof(sql_reserved_words[0]);
   auto lo              = 0uz;
   auto hi              = count;
@@ -4980,6 +4980,47 @@ auto constexpr sql_find_type_shortening(char const* word, size_t len) noexcept -
   return nullptr;
 }
 
+/**
+ * @brief `[` が式に続く入れ子ブラケット（配列添字など）として開くか判定する
+ *
+ * T-SQL のブラケット識別子 `[name]` は空白・区切り・予約語の直後に現れる。
+ * 識別子・閉じ括弧・引用符の直後に現れる `[` は入れ子の添字として扱う。
+ * `ARRAY[...]` は予約語だが式の一部なので入れ子として扱う。
+ *
+ * @param input 入力文字列
+ * @param pos `[` の位置
+ * @return 入れ子ブラケットとして扱うなら true
+ */
+auto constexpr sql_bracket_opens_nested(char const* input, size_t pos) noexcept -> bool {
+  if (pos == 0) {
+    return false;
+  }
+  auto const prev = input[pos - 1];
+  if (!is_sql_id_char(prev)) {
+    return prev == ')' || prev == ']' || prev == '"' || prev == '`' || prev == '\'';
+  }
+  auto start = pos - 1;
+  while (start > 0 && is_sql_id_char(input[start - 1])) {
+    --start;
+  }
+  if (start > 0 && input[start - 1] == '.') {
+    return true;
+  }
+  auto const len = pos - start;
+  if (len > 63) {
+    return true;
+  }
+  std::array<char, 64> upper{};
+  for (auto k = 0uz; k < len; ++k) {
+    auto const ch = input[start + k];
+    upper[k] = (ch >= 'a' && ch <= 'z') ? static_cast<char>(ch - ('a' - 'A')) : ch;
+  }
+  if (len == 5 && upper[0] == 'A' && upper[1] == 'R' && upper[2] == 'R' && upper[3] == 'A' && upper[4] == 'Y') {
+    return true;
+  }
+  return !sql_is_reserved(upper.data(), len);
+}
+
 }  // namespace detail
 
 /**
@@ -5002,6 +5043,9 @@ template <size_t N>
   auto in_double   = false;
   auto in_backtick = false;
   auto in_bracket  = false;
+  auto bracket_nested = false;
+  auto bracket_quote = '\0';
+  auto bracket_depth = 0uz;
 
   while (i < str.length) {
     auto const c = str.buffer[i];
@@ -5046,13 +5090,32 @@ template <size_t N>
 
     if (in_bracket) {
       res.buffer[offset++] = c;
-      if (c == ']') {
+      if (bracket_nested) {
+        if (bracket_quote != '\0') {
+          if (c == bracket_quote) {
+            if ((c == '\'' || c == '"') && i + 1 < str.length && str.buffer[i + 1] == c) {
+              res.buffer[offset++] = c;
+              i += 2;
+              continue;
+            }
+            bracket_quote = '\0';
+          }
+        } else if (c == '\'' || c == '"' || c == '`') {
+          bracket_quote = c;
+        } else if (c == '[') {
+          ++bracket_depth;
+        } else if (c == ']' && --bracket_depth == 0) {
+          in_bracket = false;
+          bracket_quote = '\0';
+        }
+      } else if (c == ']') {
         if (i + 1 < str.length && str.buffer[i + 1] == ']') {
           res.buffer[offset++] = ']';
           i += 2;
           continue;
         }
         in_bracket = false;
+        bracket_depth = 0;
       }
       ++i;
       continue;
@@ -5101,7 +5164,10 @@ template <size_t N>
       continue;
     }
     if (c == '[') {
-      in_bracket           = true;
+      in_bracket = true;
+      bracket_depth = 1;
+      bracket_quote = '\0';
+      bracket_nested = detail::sql_bracket_opens_nested(str.buffer.data(), i);
       res.buffer[offset++] = c;
       ++i;
       continue;
@@ -10275,6 +10341,9 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
   auto in_double     = false;
   auto in_backtick   = false;
   auto in_bracket    = false;
+  auto bracket_nested = false;
+  auto bracket_quote = '\0';
+  auto bracket_depth = 0uz;
   auto pending_space = false;
   auto const len     = std::char_traits<char>::length(input);
   // 括弧の深さと、各深さの開き括弧が CAST 系関数のものかのビット集合（64 段まで追跡）
@@ -10335,7 +10404,28 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
       if (offset < output_capacity) {
         output[offset++] = c;
       }
-      if (c == ']') {
+      if (bracket_nested) {
+        // 配列添字など式に続く `[` は入れ子を数える
+        if (bracket_quote != '\0') {
+          if (c == bracket_quote) {
+            if ((c == '\'' || c == '"') && i + 1 < len && input[i + 1] == c) {
+              if (offset < output_capacity) {
+                output[offset++] = c;
+              }
+              i += 2;
+              continue;
+            }
+            bracket_quote = '\0';
+          }
+        } else if (c == '\'' || c == '"' || c == '`') {
+          bracket_quote = c;
+        } else if (c == '[') {
+          ++bracket_depth;
+        } else if (c == ']' && --bracket_depth == 0) {
+          in_bracket = false;
+          bracket_quote = '\0';
+        }
+      } else if (c == ']') {
         if (i + 1 < len && input[i + 1] == ']') {
           // SQL Server のブラケット識別子は `]]` で `]` をエスケープする
           if (offset < output_capacity) {
@@ -10345,6 +10435,7 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
           continue;
         }
         in_bracket = false;
+        bracket_depth = 0;
       }
       ++i;
       continue;
@@ -10426,6 +10517,9 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
       in_backtick = true;
     } else if (c == '[') {
       in_bracket = true;
+      bracket_depth = 1;
+      bracket_quote = '\0';
+      bracket_nested = detail::sql_bracket_opens_nested(input, i);
     }
     if (offset < output_capacity) {
       output[offset++] = c;
