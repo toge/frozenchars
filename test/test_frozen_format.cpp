@@ -249,6 +249,16 @@ TEST_CASE("frozen_format general format with explicit precision", "[frozen_forma
   REQUIRE(frozen_format<"{:.25g}"_fs>(1.2345678901234567e20).sv() == "123456789012345667584");
 }
 
+TEST_CASE("frozen_format general default precision handles extreme exponents", "[frozen_format]") {
+  constexpr auto huge = frozen_format<"{}"_fs>(1e100);
+  static_assert(huge.sv() == "1e+100");
+  REQUIRE(huge.sv() == "1e+100");
+  REQUIRE(frozen_format<"{}"_fs>(-1e100).sv() == "-1e+100");
+  REQUIRE(frozen_format<"{:g}"_fs>(1e308).sv() == "1e+308");
+  REQUIRE(frozen_format<"{:g}"_fs>(1e-100).sv() == "1e-100");
+  REQUIRE(frozen_format<"{}"_fs>(std::numeric_limits<double>::max()).sv() == "1.797693e+308");
+}
+
 TEST_CASE("frozen_format preserves negative NaN sign", "[frozen_format]") {
   constexpr auto neg_nan = -std::numeric_limits<double>::quiet_NaN();
   constexpr auto pos_nan = std::numeric_limits<double>::quiet_NaN();

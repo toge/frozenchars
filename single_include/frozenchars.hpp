@@ -17567,6 +17567,17 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
     return sign_len + trimmed;
   }
 
+  // 未指定精度 (precision=6) では科学計数法が必ず選ばれる指数範囲は
+  // 固定小数点用バッファを作らず直接科学計数法で出力する
+  if (exp10 < -4 || exp10 >= 13) {
+    std::array<char, WorkSize> sci_buf{};
+    auto const sci_len = format_float_scientific_decimal(sci_buf, 0, dec, precision);
+    auto const trimmed = trim_float_repr(sci_buf, sci_len);
+    for (auto j = 0uz; j < trimmed; ++j)
+      buf[dest + j] = sci_buf[j];
+    return sign_len + trimmed;
+  }
+
   std::array<char, WorkSize> fixed_buf{}; // 固定小数点表現の作業バッファ
   std::array<char, WorkSize> sci_buf{};   // 科学計数法表現の作業バッファ
   auto const sci_len = format_float_scientific_decimal(sci_buf, 0, dec, precision);
@@ -17574,7 +17585,7 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
   auto const fixed_len = format_float_fixed_decimal(fixed_buf, 0, dec, precision);
   auto const fixed_trim = trim_float_repr(fixed_buf, fixed_len);
 
-  bool use_sci = (exp10 < -4) || (exp10 >= 6 && sci_trim <= fixed_trim);
+  bool use_sci = (exp10 >= 6 && sci_trim <= fixed_trim);
   if (magnitude != 0 && [&] {
         for (auto i = 0uz; i < fixed_trim; ++i) {
           if (fixed_buf[i] >= '1' && fixed_buf[i] <= '9')
