@@ -2015,16 +2015,27 @@ TEST_CASE("minify_js - 回帰: オブジェクトリテラル直後の除算を�
   static_assert(minify_js("const x = cond?.5:{b:1} / 2; const y = 1;").sv() == "const x=cond?.5:{b:1}/2;const y=1");
   static_assert(minify_js("const t = `${ cond?.5:{b:1} / 2 } x`; const y = 1;").sv() == "const t=`${ cond?.5:{b:1} / 2 } x`;const y=1");
   static_assert(minify_js("const t = `${ cond?.5:{b:1} / 2 } x`; const s = `a /* keep */  b`; const z = 1;").sv() == "const t=`${ cond?.5:{b:1} / 2 } x`;const s=`a /* keep */  b`;const z=1");
-  // 実際の optional chaining は引き続き三項演算子の ? として数えない
-  static_assert(minify_js("const x = cond ? a?.b : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.b:{b:1}/2;const y=1");
-  static_assert(minify_js("const x = cond ? a?.[0] : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.[0]:{b:1}/2;const y=1");
-  static_assert(minify_js("const x = cond ? a?.() : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.():{b:1}/2;const y=1");
-  static_assert(minify_js("const t = `${ cond ? a?.() : {b:1} / 2 } x`; const y = 1;").sv() == "const t=`${ cond ? a?.() : {b:1} / 2 } x`;const y=1");
+  // 実際の optional chaining は三項演算子の ? として数えない
+  // ラベルの ':' が余分な '?' に消費されると { foo(); } がブロックと判定されず正規表現 /a  b/ が壊れる
+  static_assert(minify_js("const x = a?.b; lbl: { foo(); } /a  b/.test(s);").sv() == "const x=a?.b;lbl:{foo()}/a  b/.test(s)");
+  static_assert(minify_js("const x = a?.[0]; lbl: { foo(); } /a  b/.test(s);").sv() == "const x=a?.[0];lbl:{foo()}/a  b/.test(s)");
+  static_assert(minify_js("const x = a?.(); lbl: { foo(); } /a  b/.test(s);").sv() == "const x=a?.();lbl:{foo()}/a  b/.test(s)");
+  // 括弧内の ?. を三項演算子として積むと、外側の三項演算子の ':' が深さ不一致で対応しない
+  static_assert(minify_js("const x = cond ? (a?.b) : {b:1} / 2; const y = 1;").sv() == "const x=cond?(a?.b):{b:1}/2;const y=1");
+  static_assert(minify_js("const x = cond ? (a?.[0]) : {b:1} / 2; const y = 1;").sv() == "const x=cond?(a?.[0]):{b:1}/2;const y=1");
+  static_assert(minify_js("const x = cond ? (a?.()) : {b:1} / 2; const y = 1;").sv() == "const x=cond?(a?.()):{b:1}/2;const y=1");
+  static_assert(minify_js("const t = `${ cond ? (a?.b) : {b:1} / 2 } x`; const y = 1;").sv() == "const t=`${ cond ? (a?.b) : {b:1} / 2 } x`;const y=1");
+  // テンプレート補間内でも同様に ':' が消費されない
+  static_assert(minify_js(R"(const t = `${ (() => { const x = a?.b; lbl: { foo(); } /`/.test(s); })() } x`; const s = `a /* keep */  b`; const z = 1;)").sv() ==
+                R"(const t=`${ (() => { const x = a?.b; lbl: { foo(); } /`/.test(s); })() } x`;const s=`a /* keep */  b`;const z=1)");
+  static_assert(minify_js(R"(const t = `${ (() => { const x = a?.[0]; lbl: { foo(); } /`/.test(s); })() } x`; const s = `a /* keep */  b`; const z = 1;)").sv() ==
+                R"(const t=`${ (() => { const x = a?.[0]; lbl: { foo(); } /`/.test(s); })() } x`;const s=`a /* keep */  b`;const z=1)");
+  static_assert(minify_js(R"(const t = `${ (() => { const x = a?.(); lbl: { foo(); } /`/.test(s); })() } x`; const s = `a /* keep */  b`; const z = 1;)").sv() ==
+                R"(const t=`${ (() => { const x = a?.(); lbl: { foo(); } /`/.test(s); })() } x`;const s=`a /* keep */  b`;const z=1)");
   REQUIRE(minify_js("const x = cond?.5:{b:1} / 2; const y = 1;").sv() == "const x=cond?.5:{b:1}/2;const y=1");
   REQUIRE(minify_js("const t = `${ cond?.5:{b:1} / 2 } x`; const y = 1;").sv() == "const t=`${ cond?.5:{b:1} / 2 } x`;const y=1");
-  REQUIRE(minify_js("const x = cond ? a?.b : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.b:{b:1}/2;const y=1");
-  REQUIRE(minify_js("const x = cond ? a?.[0] : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.[0]:{b:1}/2;const y=1");
-  REQUIRE(minify_js("const x = cond ? a?.() : {b:1} / 2; const y = 1;").sv() == "const x=cond?a?.():{b:1}/2;const y=1");
+  REQUIRE(minify_js("const x = a?.b; lbl: { foo(); } /a  b/.test(s);").sv() == "const x=a?.b;lbl:{foo()}/a  b/.test(s)");
+  REQUIRE(minify_js("const x = cond ? (a?.b) : {b:1} / 2; const y = 1;").sv() == "const x=cond?(a?.b):{b:1}/2;const y=1");
   // case/default/ラベルと三項演算子の ':' が混在してもブロックはブロック
   static_assert(minify_js("switch (x) { case cond ? 1 : 2: { foo(); } /a  b/.test(s); break; }").sv() == "switch(x){case cond?1:2:{foo()}/a  b/.test(s);break}");
   static_assert(minify_js("const x = cond ? a : {b:1}; lbl: { foo(); } /a  b/.test(s);").sv() == "const x=cond?a:{b:1};lbl:{foo()}/a  b/.test(s)");
