@@ -1386,6 +1386,13 @@ consteval auto make_hash_key() noexcept -> std::array<char, 64> {
   }
   return buf;
 }
+
+constexpr auto crc32c_seed0(std::string_view s) noexcept -> std::uint32_t {
+  std::uint32_t crc = 0;
+  for (auto const c : s)
+    crc = detail::crc32c::update_byte(crc, static_cast<std::uint8_t>(c));
+  return crc;
+}
 } // namespace
 
 TEST_CASE("frozen_map runtime hash_impl matches constexpr hash_impl for every chunk boundary", "[frozen_map]") {
@@ -1420,4 +1427,59 @@ TEST_CASE("frozen_map runtime hash_impl matches constexpr hash_impl for every ch
   }
   volatile_seed = k_hash_seeds[1];
   REQUIRE(detail::hash_impl(std::string_view{}, static_cast<std::uint32_t>(volatile_seed)) == expected[1][0][0]);
+}
+
+TEST_CASE("frozen_map same-length CRC32C collision keys are separated by seed", "[frozen_map]") {
+  // CRC32C(seed=0) が一致する同長キー。CRC32C の GF(2) 線形性により旧実装では全シードで衝突していた
+  constexpr std::string_view k1 = "EDCr6Mud";
+  constexpr std::string_view k2 = "m5oAAUp9";
+  static_assert(k1.size() == k2.size());
+  static_assert(crc32c_seed0(k1) == crc32c_seed0(k2));
+
+  // シードを変えてもキー同士が同じハッシュになる旧実装の性質が解消されていること
+  for (auto const seed : {0u, 1u, 0x12345678u, 0xFFFFFFFFu}) {
+    REQUIRE(detail::hash_impl(k1, seed) != detail::hash_impl(k2, seed));
+  }
+
+  using Map = frozen_map<int, "EDCr6Mud"_fs, "m5oAAUp9"_fs>;
+  constexpr auto map = Map{std::array<int, 2>{11, 22}};
+  static_assert(map.at("EDCr6Mud")->get() == 11);
+  static_assert(map.at("m5oAAUp9")->get() == 22);
+  static_assert(!map.contains("m5oAAUp0"));
+  REQUIRE(map.at("EDCr6Mud")->get() == 11);
+  REQUIRE(map.at("m5oAAUp9")->get() == 22);
+  REQUIRE_FALSE(map.contains("m5oAAUp0"));
+  auto const found = map.find("m5oAAUp9");
+  REQUIRE(found != map.end());
+  auto const [key, value] = *found;
+  REQUIRE(key == "m5oAAUp9");
+  REQUIRE(value == 22);
+}
+
+TEST_CASE("frozen_map multi-word CRC32C collision keys are separated by seed", "[frozen_map]") {
+  // CRC32C(seed=0) が一致する 16 バイト（2 ワード）の同長キー。
+  // 旧補助ハッシュは 2 ワード目が 1 ワード目の差分を打ち消し、全シードで衝突していた
+  constexpr std::string_view k1 = "\xaa\xe8\xdd\x7b\x42\x41\x41\x41\x41\x41\x94\x96\x65\x19\x01\x40";
+  constexpr std::string_view k2 = "\x54\x93\x88\x26\x43\x41\x41\x41\x41\x41\x40\x41\x10\xc4\xff\x3f";
+  constexpr std::string_view k1_miss = "\xaa\xe8\xdd\x7b\x42\x41\x41\x41\x41\x41\x94\x96\x65\x19\x01\x41";
+  static_assert(k1.size() == 16 && k2.size() == 16);
+  static_assert(crc32c_seed0(k1) == crc32c_seed0(k2));
+
+  for (auto const seed : {0u, 1u, 0x12345678u, 0xFFFFFFFFu}) {
+    REQUIRE(detail::hash_impl(k1, seed) != detail::hash_impl(k2, seed));
+  }
+
+  using Map = frozen_map<int, "\xaa\xe8\xdd\x7b\x42\x41\x41\x41\x41\x41\x94\x96\x65\x19\x01\x40"_fs, "\x54\x93\x88\x26\x43\x41\x41\x41\x41\x41\x40\x41\x10\xc4\xff\x3f"_fs>;
+  constexpr auto map = Map{std::array<int, 2>{11, 22}};
+  static_assert(map.at(k1)->get() == 11);
+  static_assert(map.at(k2)->get() == 22);
+  static_assert(!map.contains(k1_miss));
+  REQUIRE(map.at(k1)->get() == 11);
+  REQUIRE(map.at(k2)->get() == 22);
+  REQUIRE_FALSE(map.contains(k1_miss));
+  auto const found = map.find(k2);
+  REQUIRE(found != map.end());
+  auto const [key, value] = *found;
+  REQUIRE(key == k2);
+  REQUIRE(value == 22);
 }

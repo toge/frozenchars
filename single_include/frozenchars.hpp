@@ -13464,18 +13464,41 @@ constexpr auto update_byte(std::uint32_t crc, std::uint8_t byte) noexcept -> std
   return (crc >> 8) ^ k_table[(crc ^ byte) & 0xFF];  // 下位 8 ビットでテーブルを索引
 }
 
-/**
- * @brief ソフトウェア版 CRC32C ハッシュ（シード付き）
- *
- * @param key ハッシュ対象のキー
- * @param seed ハッシュシード
- * @return std::uint32_t ハッシュ値
- */
-constexpr auto hash_software(std::string_view key, std::uint32_t seed) noexcept -> std::uint32_t {
-  std::uint32_t crc = seed;
-  for (auto const c : key) crc = update_byte(crc, static_cast<std::uint8_t>(c));
-  return crc;
+#if defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))
+/// @brief SSE4.2 CRC32 命令 (64bit) を実行する
+[[nodiscard]] constexpr auto hw_crc64(std::uint32_t crc, std::uint64_t word) noexcept -> std::uint32_t {
+  return static_cast<std::uint32_t>(_mm_crc32_u64(crc, word));
 }
+/// @brief SSE4.2 CRC32 命令 (32bit) を実行する
+[[nodiscard]] constexpr auto hw_crc32(std::uint32_t crc, std::uint32_t word) noexcept -> std::uint32_t {
+  return _mm_crc32_u32(crc, word);
+}
+/// @brief SSE4.2 CRC32 命令 (16bit) を実行する
+[[nodiscard]] constexpr auto hw_crc16(std::uint32_t crc, std::uint16_t word) noexcept -> std::uint32_t {
+  return _mm_crc32_u16(crc, word);
+}
+/// @brief SSE4.2 CRC32 命令 (8bit) を実行する
+[[nodiscard]] constexpr auto hw_crc8(std::uint32_t crc, std::uint8_t byte) noexcept -> std::uint32_t {
+  return _mm_crc32_u8(crc, byte);
+}
+#elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
+/// @brief ARM CRC32 命令 (64bit) を実行する
+[[nodiscard]] constexpr auto hw_crc64(std::uint32_t crc, std::uint64_t word) noexcept -> std::uint32_t {
+  return __crc32cd(crc, word);
+}
+/// @brief ARM CRC32 命令 (32bit) を実行する
+[[nodiscard]] constexpr auto hw_crc32(std::uint32_t crc, std::uint32_t word) noexcept -> std::uint32_t {
+  return __crc32cw(crc, word);
+}
+/// @brief ARM CRC32 命令 (16bit) を実行する
+[[nodiscard]] constexpr auto hw_crc16(std::uint32_t crc, std::uint16_t word) noexcept -> std::uint32_t {
+  return __crc32ch(crc, word);
+}
+/// @brief ARM CRC32 命令 (8bit) を実行する
+[[nodiscard]] constexpr auto hw_crc8(std::uint32_t crc, std::uint8_t byte) noexcept -> std::uint32_t {
+  return __crc32cb(crc, byte);
+}
+#endif
 
 } // namespace crc32c
 
@@ -13507,61 +13530,85 @@ template <std::unsigned_integral T>
 
 /**
  * @brief ハッシュアルゴリズム: ハードウェア命令（SSE4.2 / ARM CRC32）を使用、そうでなければソフトウェア実装
+ * @details CRC32C は GF(2) 上のアフィン写像のため、同じ長さのキーではシードを変えてもキー間の差分が変化せず、
+ *          CRC32C が一致する同長キーは全シードで衝突する。これを避けるため、同じ入力を走査しながら
+ *          シードを 64bit 全体へ乗算で拡散し、キー断片を加算・奇数乗算・xor-shift で混ぜた補助ハッシュも合成する。
  */
 constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> std::uint64_t {
-  auto h = [key, seed] {
+  auto h = [key, seed]() -> std::uint64_t {
+    constexpr auto k_aux_offset = 0xcbf29ce484222325ull; // 補助ハッシュの初期値（FNV-1a 64bit の offset basis）
+    constexpr auto k_aux_prime = 0x100000001b3ull;       // FNV-1a 64bit の prime（奇数乗算で可逆）
+    constexpr auto k_seed_mix = 0x9e3779b97f4a7c15ull;   // シードを 64bit 全体へ拡散する乗算定数
+    auto aux = k_aux_offset ^ (static_cast<std::uint64_t>(seed) * k_seed_mix);
+    // 加算・奇数乗算と GF(2) の xor-shift を交互に適用し、複数ワード間の加算差分相殺を防ぐ
+    auto const mix_aux = [&aux](std::uint64_t word) noexcept {
+      aux = (aux + word) * k_aux_prime;
+      aux ^= aux >> 31;
+    };
+    auto const n = key.size();
+    auto const d = key.data();
     if (!std::is_constant_evaluated()) {
-#if defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))
-      std::uint64_t crc = seed;
-      auto const n = key.size();
-      auto const d = key.data();
-      std::size_t i = 0;
-      for (; i + 8 <= n; i += 8) {
-        crc = _mm_crc32_u64(crc, load_le<std::uint64_t>(d + i));
-      }
-      if (i + 4 <= n) {
-        crc = _mm_crc32_u32(static_cast<std::uint32_t>(crc), load_le<std::uint32_t>(d + i));
-        i += 4;
-      }
-      if (i + 2 <= n) {
-        crc = _mm_crc32_u16(static_cast<std::uint32_t>(crc), load_le<std::uint16_t>(d + i));
-        i += 2;
-      }
-      if (i < n) {
-        crc = _mm_crc32_u8(static_cast<std::uint32_t>(crc), static_cast<std::uint8_t>(d[i]));
-      }
-      return crc;
-#elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
+#if (defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))) || (defined(__aarch64__) && defined(__ARM_FEATURE_CRC32))
       std::uint32_t crc = seed;
-      auto const n = key.size();
-      auto const d = key.data();
       std::size_t i = 0;
       for (; i + 8 <= n; i += 8) {
-        crc = __crc32cd(crc, load_le<std::uint64_t>(d + i));
-      }
-      if (i + 4 <= n) {
-        crc = __crc32cw(crc, load_le<std::uint32_t>(d + i));
-        i += 4;
-      }
-      if (i + 2 <= n) {
-        crc = __crc32ch(crc, load_le<std::uint16_t>(d + i));
-        i += 2;
+        auto const word = load_le<std::uint64_t>(d + i);
+        crc = crc32c::hw_crc64(crc, word);
+        mix_aux(word);
       }
       if (i < n) {
-        crc = __crc32cb(crc, static_cast<std::uint8_t>(d[i]));
+        std::uint64_t tail = 0;
+        unsigned shift = 0;
+        if (i + 4 <= n) {
+          auto const word = load_le<std::uint32_t>(d + i);
+          crc = crc32c::hw_crc32(crc, word);
+          tail |= static_cast<std::uint64_t>(word) << shift;
+          shift += 32;
+          i += 4;
+        }
+        if (i + 2 <= n) {
+          auto const word = load_le<std::uint16_t>(d + i);
+          crc = crc32c::hw_crc16(crc, word);
+          tail |= static_cast<std::uint64_t>(word) << shift;
+          shift += 16;
+          i += 2;
+        }
+        if (i < n) {
+          auto const byte = static_cast<std::uint8_t>(d[i]);
+          crc = crc32c::hw_crc8(crc, byte);
+          tail |= static_cast<std::uint64_t>(byte) << shift;
+        }
+        mix_aux(tail);
       }
-      return static_cast<std::uint64_t>(crc);
+      return aux ^ static_cast<std::uint64_t>(crc);
 #endif
       // SSE4.2 / ARM CRC32 のどちらも使えない環境では if ブロックを抜けてソフトウェア実装へフォールバックする
     }
-    return static_cast<std::uint64_t>(crc32c::hash_software(key, seed));
+    std::uint32_t crc = seed;
+    std::size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+      std::uint64_t word = 0;
+      for (std::size_t j = 0; j < 8; ++j) {
+        auto const byte = static_cast<std::uint8_t>(d[i + j]);
+        word |= static_cast<std::uint64_t>(byte) << (j * 8);
+        crc = crc32c::update_byte(crc, byte);
+      }
+      mix_aux(word);
+    }
+    if (i < n) {
+      std::uint64_t word = 0;
+      for (std::size_t j = 0; i < n; ++i, ++j) {
+        auto const byte = static_cast<std::uint8_t>(d[i]);
+        word |= static_cast<std::uint64_t>(byte) << (j * 8);
+        crc = crc32c::update_byte(crc, byte);
+      }
+      mix_aux(word);
+    }
+    return aux ^ static_cast<std::uint64_t>(crc);
   }();
-  // ファイナライザ（SplitMix64 と同等の定数）: CRC32 の線形性を破り、同長文字列でもシードが効くようにする
+  // 仕上げの xor-shift: 補助ハッシュ側の奇数乗算を活かしつつ上位ビットを下位へ拡散する
   h ^= h >> 33;
-  h *= 0xff51afd7ed558ccdull;
-  h ^= h >> 33;
-  h *= 0xc4ceb9fe1a85ec53ull;
-  h ^= h >> 33;
+  h ^= h >> 17;
   return h;
 }
 
