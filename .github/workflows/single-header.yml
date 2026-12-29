@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
@@ -24,8 +24,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y g++-14
       - name: Verify single header is up to date
         run: python3 tools/amalgamate.py --check
+      - name: Verify single headers compile
+        run: |
+          g++-14 -std=c++23 -I single_include -c -x c++ - -o /tmp/single_basic.o <<'EOF'
+          #include "frozenchars.hpp"
+          int main() { return 0; }
+          EOF
+          g++-14 -std=c++23 -I single_include -c -x c++ - -o /tmp/single_json.o <<'EOF'
+          #include "frozenchars_json.hpp"
+          int main() { return 0; }
+          EOF
       - name: Upload single header artifact (PR preview)
         uses: actions/upload-artifact@v4
         with:
@@ -36,6 +48,11 @@ jobs:
   generate:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: single-header-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,10 +66,11 @@ jobs:
       - name: Check for changes
         id: diff
         run: |
-          if git diff --quiet -- single_include/; then
+          if [ -z "$(git status --porcelain -- single_include/)" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
+            git status --short -- single_include/
             git diff --stat -- single_include/
           fi
 
