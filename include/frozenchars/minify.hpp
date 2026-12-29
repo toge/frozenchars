@@ -2253,15 +2253,146 @@ constexpr bool cypher_needs_space(char last_out, char c, char const* last_id, st
   return id_to_paren && needs_space_before_paren(last_id, last_id_len);
 }
 
+/// @brief output[0, len) の末尾が Lua/Luau の 16 進数リテラル（0x...）で終わるか判定する
+constexpr bool lua_output_ends_hex_number(char const* output, std::size_t len) noexcept {
+  auto const is_hex_digit = [](char ch) noexcept { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F'); };
+  auto const is_digit_part = [&](char ch) noexcept { return is_hex_digit(ch) || ch == '_'; };
+  auto pos = len;
+  while (pos > 0 && (is_digit_part(output[pos - 1]) || output[pos - 1] == '.' || output[pos - 1] == 'p' || output[pos - 1] == 'P' || output[pos - 1] == '+' || output[pos - 1] == '-')) {
+    --pos;
+  }
+  if (pos < 2 || output[pos - 2] != '0' || (output[pos - 1] != 'x' && output[pos - 1] != 'X')) {
+    return false;
+  }
+  if (pos - 2 > 0 && isIdentChar(output[pos - 3])) {
+    return false;
+  }
+  auto i = pos;
+  bool has_digit = false;
+  while (i < len && is_digit_part(output[i])) {
+    if (output[i] != '_') {
+      has_digit = true;
+    }
+    ++i;
+  }
+  if (i < len && output[i] == '.') {
+    ++i;
+    while (i < len && is_digit_part(output[i])) {
+      if (output[i] != '_') {
+        has_digit = true;
+      }
+      ++i;
+    }
+  }
+  if (!has_digit) {
+    return false;
+  }
+  if (i < len && (output[i] == 'p' || output[i] == 'P')) {
+    ++i;
+    if (i < len && (output[i] == '+' || output[i] == '-')) {
+      ++i;
+    }
+    bool exp_has_digit = false;
+    while (i < len && ((output[i] >= '0' && output[i] <= '9') || output[i] == '_')) {
+      if (output[i] != '_') {
+        exp_has_digit = true;
+      }
+      ++i;
+    }
+    if (!exp_has_digit) {
+      return false;
+    }
+  }
+  return i == len;
+}
+
+// ホットな字句解析ループへ展開するとコード生成が悪化するため、低温の補間文字列処理は別関数にする
+#if defined(_MSC_VER)
+#define FROZENCHARS_DETAIL_LUA_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define FROZENCHARS_DETAIL_LUA_NOINLINE __attribute__((noinline))
+#else
+#define FROZENCHARS_DETAIL_LUA_NOINLINE
+#endif
+
+/// @brief Luau バッククォート補間文字列を 1 トークン分そのまま出力する
+FROZENCHARS_DETAIL_LUA_NOINLINE constexpr std::size_t lua_consume_backtick(char const* input, std::size_t pos, char* output, std::size_t output_capacity, std::size_t& out_len,
+                                                                           char& last_out) noexcept {
+  auto const put = [&](char ch) noexcept {
+    if (out_len < output_capacity - 1) {
+      output[out_len++] = ch;
+      last_out = ch;
+    }
+  };
+  put(input[pos++]);
+  constexpr std::size_t MAX_NESTED_BACKTICKS = 64;
+  std::array<std::size_t, MAX_NESTED_BACKTICKS> saved_brace_depths{};
+  std::size_t nested_depth = 0;
+  std::size_t brace_depth = 0;
+  char expr_quote = '\0';
+  while (input[pos] != '\0') {
+    char const c = input[pos];
+    if (c == '`' && expr_quote == '\0') {
+      if (brace_depth > 0 && nested_depth < MAX_NESTED_BACKTICKS) {
+        // 補間式内の入れ子バッククォート文字列を開始する
+        saved_brace_depths[nested_depth++] = brace_depth;
+        brace_depth = 0;
+        put(c);
+        ++pos;
+        continue;
+      }
+      if (brace_depth == 0) {
+        put(c);
+        ++pos;
+        if (nested_depth == 0) {
+          break;
+        }
+        brace_depth = saved_brace_depths[--nested_depth];
+        continue;
+      }
+    }
+    put(c);
+    if (c == '\\') {
+      ++pos;
+      if (input[pos] != '\0') {
+        put(input[pos]);
+        ++pos;
+      }
+    } else if (expr_quote != '\0') {
+      if (c == expr_quote) {
+        expr_quote = '\0';
+      }
+      ++pos;
+    } else if (brace_depth > 0 && (c == '\'' || c == '"')) {
+      expr_quote = c;
+      ++pos;
+    } else if (c == '{') {
+      ++brace_depth;
+      ++pos;
+    } else if (c == '}' && brace_depth > 0) {
+      --brace_depth;
+      ++pos;
+    } else {
+      ++pos;
+    }
+  }
+  return pos;
+}
+
+#undef FROZENCHARS_DETAIL_LUA_NOINLINE
+
 /// @brief Lua 用: 直前の空白を維持すべきか判定する（識別子-識別子間など）
-constexpr bool lua_needs_space(char last_out, char c) noexcept {
+constexpr bool lua_needs_space(char last_out, char c, bool last_was_hex_number = false) noexcept {
   auto const id_to_id    = isIdentChar(last_out) && isIdentChar(c);
-  auto const id_to_q     = isIdentChar(last_out) && (c == '\'' || c == '"');
+  auto const id_to_q = isIdentChar(last_out) && (c == '\'' || c == '"' || c == '`');
   auto const close_to_id = isCloseChar(last_out) && isIdentChar(c);
   // `- -` → `--` (コメント化)、`1 ..` → `1..` (不正な数値リテラル) の融合を防ぐ
   auto const minus_minus = last_out == '-' && c == '-';
   auto const num_to_dot  = (last_out >= '0' && last_out <= '9') && c == '.';
-  return id_to_id || id_to_q || close_to_id || minus_minus || num_to_dot;
+  // `1.` + `..` → `1...`、`..` + `...` → `.....`、`0xA` + `..` → 16 進浮動小数点の誤認を防ぐ
+  auto const dot_to_dot = last_out == '.' && c == '.';
+  auto const hex_to_dot = last_was_hex_number && c == '.';
+  return id_to_id || id_to_q || close_to_id || minus_minus || num_to_dot || dot_to_dot || hex_to_dot;
 }
 
 /// @brief Cypher ミニファイ用の字句解析状態
@@ -2559,7 +2690,9 @@ constexpr std::size_t minify_lua(char const* input, char* output,
   using detail::isCloseChar;
   using detail::isIdentChar;
   using detail::long_bracket_level;
+  using detail::lua_consume_backtick;
   using detail::lua_needs_space;
+  using detail::lua_output_ends_hex_number;
   using detail::minify_lua_state;
 
   auto state = minify_lua_state::normal;
@@ -2613,6 +2746,10 @@ constexpr std::size_t minify_lua(char const* input, char* output,
         if (level >= 0) {
           std::size_t const close = find_long_bracket_close(input, i, level);
           if (close != static_cast<std::size_t>(-1)) {
+            if (pending_space && last_out == '[') {
+              write_char(' ');
+            }
+            pending_space = false;
             for (std::size_t k = i; k <= close + static_cast<std::size_t>(level) + 1; ++k) {
               write_char(input[k]); // 開き～閉じまで verbatim 出力
             }
@@ -2671,22 +2808,26 @@ constexpr std::size_t minify_lua(char const* input, char* output,
         ++i;
       } else {
         // 遅延された空白を出力するか判定: 識別子-識別子間など必要な場合のみ空白を挿入する
-        if (pending_space && lua_needs_space(last_out, c)) {
+        if (pending_space && lua_needs_space(last_out, c, c == '.' && ((last_out >= 'a' && last_out <= 'f') || (last_out >= 'A' && last_out <= 'F')) && lua_output_ends_hex_number(output, out_len))) {
           write_char(' ');
         }
         pending_space = false;
 
         // 引用符開始を検出したら対応する状態へ遷移し、通常文字はそのまま出力する
-        if (c == '\'') {
-          write_char(c);
-          state = minify_lua_state::single_quote;
-        } else if (c == '"') {
-          write_char(c);
-          state = minify_lua_state::double_quote;
+        if (c == '`') {
+          i = lua_consume_backtick(input, i, output, output_capacity, out_len, last_out);
         } else {
-          write_char(c);
+          if (c == '\'') {
+            write_char(c);
+            state = minify_lua_state::single_quote;
+          } else if (c == '"') {
+            write_char(c);
+            state = minify_lua_state::double_quote;
+          } else {
+            write_char(c);
+          }
+          ++i;
         }
-        ++i;
       }
       break;
     }
@@ -2736,8 +2877,8 @@ constexpr std::size_t minify_lua(char const* input, char* output,
     }
 
     case minify_lua_state::directive_line: {
-      // Luau 型ディレクティブ: --! から行末までをそのまま出力する
-      write_char(c);
+      // Luau 型ディレクティブ: --! から行末までをそのまま出力し、改行は LF に統一する
+      write_char(c == '\r' ? '\n' : c);
       if (c == '\n' || c == '\r') {
         state = minify_lua_state::normal;
         pending_space = true;
