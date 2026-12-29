@@ -73,6 +73,38 @@ TEST_CASE("frozen_regex char class range ending at signed char max", "[frozen_re
   REQUIRE_FALSE(R::contains("`"));
 }
 
+TEST_CASE("frozen_regex char class range across signed char boundary", "[frozen_regex]") {
+  // 符号付き char でも 0x70..0x85 の範囲が通る（回帰）
+  using R = frozen_regex<"[\x70-\x85]"_fs>;
+  static_assert(R::count_v == 22);
+  REQUIRE(R::contains("\x70"));
+  REQUIRE(R::contains("\x7f"));
+  REQUIRE(R::contains("\x80"));
+  REQUIRE(R::contains("\x85"));
+  REQUIRE_FALSE(R::contains("o"));
+  REQUIRE_FALSE(R::contains("\x86"));
+}
+
+TEST_CASE("frozen_regex char class deduplicates entries", "[frozen_regex]") {
+  using R = frozen_regex<"[aab a-c]"_fs>;
+  static_assert(R::count_v == 4);
+  REQUIRE(R::contains("a"));
+  REQUIRE(R::contains("b"));
+  REQUIRE(R::contains("c"));
+  REQUIRE(R::contains(" "));
+  REQUIRE_FALSE(R::contains("d"));
+}
+
+TEST_CASE("frozen_regex repeated char classes stay within MaxStrings", "[frozen_regex]") {
+  // 重複文字を展開したままにすると 72*72=5184 > 4096 で誤って超過する（回帰）
+  using R = frozen_regex<"[a-z0-9a-z0-9][a-z0-9a-z0-9]"_fs>;
+  static_assert(R::count_v == 1296);
+  REQUIRE(R::contains("aa"));
+  REQUIRE(R::contains("z9"));
+  REQUIRE(R::contains("0z"));
+  REQUIRE_FALSE(R::contains("A0"));
+}
+
 TEST_CASE("frozen_regex char class negate", "[frozen_regex]") {
   using R = frozen_regex<"[^a]"_fs>;
   static_assert(R::count_v == 62);
@@ -297,4 +329,25 @@ TEST_CASE("frozen_regex regex_map asserts count_v", "[frozen_regex][frozen_map]"
   constexpr auto map = R::regex_map<[](std::string_view) { return 1; }>();
   static_assert(map.at("x")->get() == 1);
   static_assert(map.at("y")->get() == 1);
+}
+
+namespace {
+inline constexpr int ref_map_a = 10;
+inline constexpr int ref_map_b = 20;
+} // namespace
+
+TEST_CASE("frozen_regex regex_map accepts reference-returning MapFn", "[frozen_regex][frozen_map]") {
+  constexpr auto map = frozen_regex<"a|b"_fs>::regex_map<[](std::string_view s) -> int const& { return s == "a" ? ref_map_a : ref_map_b; }>();
+  static_assert(map.at("a")->get() == 10);
+  static_assert(map.at("b")->get() == 20);
+  REQUIRE(map.at("a")->get() == 10);
+  REQUIRE(map.at("b")->get() == 20);
+}
+
+TEST_CASE("frozen_regex regex_trie_map accepts reference-returning MapFn", "[frozen_regex][frozen_trie]") {
+  constexpr auto map = frozen_regex<"a|b"_fs>::regex_trie_map<[](std::string_view s) -> int const& { return s == "a" ? ref_map_a : ref_map_b; }>();
+  static_assert(map.at("a")->get() == 10);
+  static_assert(map.at("b")->get() == 20);
+  REQUIRE(map.at("a")->get() == 10);
+  REQUIRE(map.at("b")->get() == 20);
 }

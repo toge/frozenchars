@@ -944,6 +944,13 @@ add_compile_fail_test(
   EXPECTED_TEXT "regex_map requires at least one enumerated key"
 )
 
+add_compile_fail_test(
+  NAME frozen_regex_invalid_range
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_regex_invalid_range.cpp
+  EXPECTED_TEXT "invalid character range"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
 # ---- chrono compile-fail tests ----
 
 add_compile_fail_test(
