@@ -16569,18 +16569,6 @@ template <FrozenString PAT>
 }
 
 /**
- * @brief ワイルドカードパターンでテキストがマッチするか判定する（文字列リテラル版）
- *
- * @param pattern ワイルドカードパターン文字列リテラル
- * @param text マッチング対象のテキスト
- * @return auto マッチした場合 true
- */
-template <size_t N>
-[[nodiscard]] constexpr bool wildcard_match(char const (&pattern)[N], std::string_view text) noexcept {
-  return wildcard_match<FrozenString<N>{pattern}>(text);
-}
-
-/**
  * @brief ワイルドカードパターンでテキストがマッチするか判定する（文字列リテラルテキスト版）
  *
  * @tparam PAT ワイルドカードパターン（FrozenString NTTP）
