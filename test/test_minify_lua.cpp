@@ -250,6 +250,14 @@ TEST_CASE("minify_lua - issue #171 回帰テスト", "[minifier][regression]") {
     REQUIRE(minify_lua(R"(local s = `a { `}` } b` local x = 1)").sv() == R"(local s=`a { `}` } b` local x=1)");
   }
 
+  SECTION("補間式内の長括弧とコメント") {
+    REQUIRE(minify_lua("local s = `{ [=[`}]=] } x` local y = 1").sv() == "local s=`{ [=[`}]=] } x` local y=1");
+    REQUIRE(minify_lua("local s = `{ -- `}\n 1 } x` local y = 1").sv() == "local s=`{ -- `}\n 1 } x` local y=1");
+    REQUIRE(minify_lua("local s = `{ --[=[`}]=] 1 } x` local y = 1").sv() == "local s=`{ --[=[`}]=] 1 } x` local y=1");
+    REQUIRE(minify_lua("local s = `{ [==[`}]`]==] } x` local y = 1").sv() == "local s=`{ [==[`}]`]==] } x` local y=1");
+    REQUIRE(minify_lua("local s = `{ f([=[`}]=]) } x` local y = 1").sv() == "local s=`{ f([=[`}]=]) } x` local y=1");
+  }
+
   SECTION("CRLF ディレクティブ") {
     REQUIRE(minify_lua("--!strict\r\nlocal x = 1", minify_lua_opt::keep_directives).sv() == "--!strict\nlocal x=1");
     REQUIRE(minify_lua("--!strict\r\nlocal x = 1").sv() == "local x=1");
