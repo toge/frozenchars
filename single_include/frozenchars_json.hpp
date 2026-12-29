@@ -16908,7 +16908,7 @@ private:
  * @details
  *   サポート構文: リテラル / 選択(|) / 文字クラス([a-z][^a]) / グループ(()) / ドット(.) / エスケープ(\\ \. \[ \] \( \) \| \- \^ \+ \* \? \{ \})
  *   非対応: 量指定子(+ * ? {n,m}) / 先読み・後読み / キャプチャグループ
- *   列挙数上限 MaxStrings (デフォルト 4096) を超えると consteval throw でコンパイルエラー。
+ *   一意な列挙数上限 MaxStrings (デフォルト 4096、重複除去後の件数) を超えると consteval throw でコンパイルエラー。
  */
 
 #include <algorithm>
@@ -17139,7 +17139,7 @@ struct enumerate_result {
 };
 
 /// @brief AST を辿って全文字列を列挙
-/// @tparam MaxStrings 列挙上限（超過で consteval throw）
+/// @tparam MaxStrings 一意な列挙数上限（重複除去後の件数、超過で consteval throw）
 template <std::size_t MaxStrings>
 struct enumerator {
   ast const& tree;
@@ -17194,19 +17194,16 @@ struct enumerator {
     }
     case node_kind::alt: {
       std::vector<std::string> res;
-      auto total = 0uz;
       for (auto ci : n.child_indices) {
         auto child = enumerate_node(ci);
-        if (child.size() > max_generated_ - total) {
-          FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: enumeration exceeds MaxStrings");
-        }
-        total += child.size();
-        for (auto& s : child)
+        for (auto& s : child) {
           res.push_back(std::move(s));
+          if (res.size() > dedup_threshold_) {
+            res = dedup_and_check(std::move(res));
+          }
+        }
       }
-      res = dedup(std::move(res));
-      check_overflow(res.size());
-      return res;
+      return dedup_and_check(std::move(res));
     }
     }
     FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: unreachable");
@@ -17219,26 +17216,36 @@ struct enumerator {
     return strs;
   }
 
-  /// @brief 最大生成候補数（重複の多いパターンで構築量が膨らむのを防ぐ絶対上限）
-  static constexpr std::size_t max_generated_ = MaxStrings <= std::numeric_limits<std::size_t>::max() - 128 ? MaxStrings + 128 : std::numeric_limits<std::size_t>::max();
+  /// @brief 候補バッファを途中で重複除去するまでの余裕（MaxStrings が大きい場合も再ソート回数を抑える）
+  static constexpr std::size_t dedup_slack_ = std::max<std::size_t>(128, MaxStrings);
 
-  /// @brief CONCAT の 1 段: acc と child の直積を重複除去し、一意化後の件数で上限判定
-  consteval auto conjoin(std::vector<std::string> acc, std::vector<std::string> const& child) -> std::vector<std::string> {
+  /// @brief 候補バッファを途中で重複除去するしきい値（意味上の上限ではなく、重複の多いパターンでのバッファ肥大を防ぐ）
+  static constexpr std::size_t dedup_threshold_ = MaxStrings <= std::numeric_limits<std::size_t>::max() - dedup_slack_ ? MaxStrings + dedup_slack_ : std::numeric_limits<std::size_t>::max();
+
+  /// @brief 重複除去し、一意化後の件数が MaxStrings を超えたら失敗する
+  consteval auto dedup_and_check(std::vector<std::string> strs) const -> std::vector<std::string> {
+    strs = dedup(std::move(strs));
+    check_overflow(strs.size());
+    return strs;
+  }
+
+  /// @brief CONCAT の 1 段: acc と child の直積を生成し、一意化後の件数で上限判定
+  consteval auto conjoin(std::vector<std::string> acc, std::vector<std::string> const& child) const -> std::vector<std::string> {
     if (acc.empty() || child.empty())
       return {};
-    if (acc.size() > max_generated_ / child.size()) {
-      FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: enumeration exceeds MaxStrings");
-    }
     std::vector<std::string> next;
-    next.reserve(acc.size() * child.size());
+    if (acc.size() <= dedup_threshold_ / child.size()) {
+      next.reserve(acc.size() * child.size());
+    }
     for (auto const& prefix : acc) {
       for (auto const& suffix : child) {
         next.push_back(prefix + suffix);
+        if (next.size() > dedup_threshold_) {
+          next = dedup_and_check(std::move(next));
+        }
       }
     }
-    auto merged = dedup(std::move(next));
-    check_overflow(merged.size());
-    return merged;
+    return dedup_and_check(std::move(next));
   }
 
   /// @brief 列挙数が MaxStrings を超えたら失敗する
@@ -17304,7 +17311,7 @@ inline constexpr char default_dot_chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXY
 
 /// @brief 正規表現パターンからマッチしうる全文字列をコンパイル時に列挙する
 /// @tparam Pattern 正規表現パターン（FrozenString）
-/// @tparam MaxStrings 列挙上限（デフォルト 4096）
+/// @tparam MaxStrings 一意な列挙数上限（重複除去後の件数、デフォルト 4096）
 /// @tparam DotChars ドットがマッチする文字集合
 template <FrozenString Pattern, std::size_t MaxStrings = 4096,
           FrozenString DotChars = FrozenString<sizeof(default_dot_chars)>{default_dot_chars}>

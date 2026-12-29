@@ -33,6 +33,7 @@
 
 ### Fixed
 
+- `frozen_regex`: 重複の多いパターンが生成候補数 `MaxStrings + 128` の内部上限で誤って失敗していたのを修正した。候補を重複除去してから一意な列挙数で `MaxStrings` を判定するため、重複が多く一意件数が上限内なら成功し、一意件数が上限を超える場合は早期に失敗する（#268）。
 - `ops` / `pipe`: `compose` が `FrozenString` 以外の結果（`bool` / `std::tuple` / 整数）と整数・`std::array` 入力を扱えるようにし、`std::array` / 整数用 `operator|` を `frozenchars` 名前空間へ移動してユーザー定義アダプタの ADL 解決に対応した。
 - `ops::prefix_lines` / `postfix_lines` / `surround_lines`: 文字列リテラルを受け付けるオーバーロードを追加した。
 - `freeze`: `freeze(FrozenString<N>)` を `constexpr` に変更し、`freeze(bool)` が `"true"` / `"false"` を返すようにした。

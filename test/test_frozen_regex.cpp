@@ -59,6 +59,53 @@ TEST_CASE("frozen_regex repeated duplicate alternation stays within limits", "[f
   REQUIRE(R1::contains("aa"));
 }
 
+TEST_CASE("frozen_regex duplicate-heavy alternation ignores raw candidate count", "[frozen_regex]") {
+  // 重複選択肢 200 個は一意化後 1 件なので MaxStrings=64 で成功する（回帰: issue #268）
+  using R = frozen_regex<"a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|"
+                         "a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|"
+                         "a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|"
+                         "a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a"_fs,
+                         64>;
+  static_assert(R::count_v == 1);
+  static_assert(R::max_length_v == 1);
+  REQUIRE(R::contains("a"));
+  REQUIRE_FALSE(R::contains("aa"));
+}
+
+TEST_CASE("frozen_regex duplicate-heavy concatenation ignores raw candidate count", "[frozen_regex]") {
+  // 直積 14*14=196 は途中しきい値 155 を超えるが、一意化後は 27 件なので MaxStrings=27 で成功する（回帰: issue #268）
+  using R = frozen_regex<"(a|aa|aaa|aaaa|aaaaa|aaaaaa|aaaaaaa|aaaaaaaa|aaaaaaaaa|aaaaaaaaaa|aaaaaaaaaaa|aaaaaaaaaaaa|aaaaaaaaaaaaa|aaaaaaaaaaaaaa)"
+                         "(a|aa|aaa|aaaa|aaaaa|aaaaaa|aaaaaaa|aaaaaaaa|aaaaaaaaa|aaaaaaaaaa|aaaaaaaaaaa|aaaaaaaaaaaa|aaaaaaaaaaaaa|aaaaaaaaaaaaaa)"_fs,
+                         27>;
+  static_assert(R::count_v == 27);
+  static_assert(R::max_length_v == 28);
+  REQUIRE(R::contains("aa"));
+  REQUIRE(R::contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  REQUIRE_FALSE(R::contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+}
+
+TEST_CASE("frozen_regex duplicate-heavy concatenation with large MaxStrings", "[frozen_regex]") {
+  // MaxStrings=512 ではしきい値が 1024 になる。直積 36*36=1296 は途中で重複除去されるが、一意化後 71 件なので成功する（回帰: issue #268）
+  using R = frozen_regex<"(a|aa|aaa|aaaa|aaaaa|aaaaaa|aaaaaaa|aaaaaaaa|aaaaaaaaa|aaaaaaaaaa|aaaaaaaaaaa|aaaaaaaaaaaa|aaaaaaaaaaaaa|aaaaaaaaaaaaaa|"
+                         "aaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaa|aaaaaaaaa"
+                         "aaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaa"
+                         "aaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaa"
+                         "aaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaa"
+                         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)(a|aa|aaa|aaaa|aa"
+                         "aaa|aaaaaa|aaaaaaa|aaaaaaaa|aaaaaaaaa|aaaaaaaaaa|aaaaaaaaaaa|aaaaaaaaaaaa|aaaaaaaaaaaaa|aaaaaaaaaaaaaa|aaaaaaaaaaaaaaa|a"
+                         "aaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaa|aaaa"
+                         "aaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaa"
+                         "|aaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|a"
+                         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaa"
+                         "aaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"_fs,
+                         512>;
+  static_assert(R::count_v == 71);
+  static_assert(R::max_length_v == 72);
+  REQUIRE(R::contains("aa"));
+  REQUIRE(R::contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  REQUIRE_FALSE(R::contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+}
+
 TEST_CASE("frozen_regex concatenation dedup", "[frozen_regex]") {
   using R = frozen_regex<R"((ab|a)(c|bc))"_fs>;
   static_assert(R::count_v == 3);

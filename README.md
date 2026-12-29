@@ -2287,6 +2287,8 @@ static_assert(!wildcard_match<"a?c"_fs>("abcd"));
 
 ### `frozen_regex` / `CTRE` / `wildcard_match` / `wildcards` の選び方
 
+`frozen_regex<Pattern, MaxStrings>` の `MaxStrings`（デフォルト 4096）は、重複除去後の一意な列挙文字列数の上限です。重複の多いパターンでも一意件数が上限以内ならコンパイルでき、超える場合はコンパイルエラーになります。
+
 下記は **contains / match（マッチ判定）のみ** のベンチマーク結果です。環境: GCC 16, x86-64, `-O2`。
 
 | パターン | frozen_regex | CTRE | wildcard_match | wildcards (RT) |

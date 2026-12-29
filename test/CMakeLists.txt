@@ -977,6 +977,13 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME frozen_regex_alt_max_strings_exceeded
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_regex_alt_max_strings_exceeded.cpp
+  EXPECTED_TEXT "exceeds MaxStrings"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+)
+
+add_compile_fail_test(
   NAME frozen_regex_empty_map
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_regex_empty_map.cpp
   EXPECTED_TEXT "regex_map requires at least one enumerated key"
