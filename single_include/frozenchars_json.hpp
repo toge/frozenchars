@@ -13355,6 +13355,42 @@ constexpr auto update_byte(std::uint32_t crc, std::uint8_t byte) noexcept -> std
   return (crc >> 8) ^ k_table[(crc ^ byte) & 0xFF];  // 下位 8 ビットでテーブルを索引
 }
 
+#if defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))
+/// @brief SSE4.2 CRC32 命令 (64bit) を実行する
+[[nodiscard]] constexpr auto hw_crc64(std::uint32_t crc, std::uint64_t word) noexcept -> std::uint32_t {
+  return static_cast<std::uint32_t>(_mm_crc32_u64(crc, word));
+}
+/// @brief SSE4.2 CRC32 命令 (32bit) を実行する
+[[nodiscard]] constexpr auto hw_crc32(std::uint32_t crc, std::uint32_t word) noexcept -> std::uint32_t {
+  return _mm_crc32_u32(crc, word);
+}
+/// @brief SSE4.2 CRC32 命令 (16bit) を実行する
+[[nodiscard]] constexpr auto hw_crc16(std::uint32_t crc, std::uint16_t word) noexcept -> std::uint32_t {
+  return _mm_crc32_u16(crc, word);
+}
+/// @brief SSE4.2 CRC32 命令 (8bit) を実行する
+[[nodiscard]] constexpr auto hw_crc8(std::uint32_t crc, std::uint8_t byte) noexcept -> std::uint32_t {
+  return _mm_crc32_u8(crc, byte);
+}
+#elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
+/// @brief ARM CRC32 命令 (64bit) を実行する
+[[nodiscard]] constexpr auto hw_crc64(std::uint32_t crc, std::uint64_t word) noexcept -> std::uint32_t {
+  return __crc32cd(crc, word);
+}
+/// @brief ARM CRC32 命令 (32bit) を実行する
+[[nodiscard]] constexpr auto hw_crc32(std::uint32_t crc, std::uint32_t word) noexcept -> std::uint32_t {
+  return __crc32cw(crc, word);
+}
+/// @brief ARM CRC32 命令 (16bit) を実行する
+[[nodiscard]] constexpr auto hw_crc16(std::uint32_t crc, std::uint16_t word) noexcept -> std::uint32_t {
+  return __crc32ch(crc, word);
+}
+/// @brief ARM CRC32 命令 (8bit) を実行する
+[[nodiscard]] constexpr auto hw_crc8(std::uint32_t crc, std::uint8_t byte) noexcept -> std::uint32_t {
+  return __crc32cb(crc, byte);
+}
+#endif
+
 } // namespace crc32c
 
 /**
@@ -13403,12 +13439,12 @@ constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> s
     auto const n = key.size();
     auto const d = key.data();
     if (!std::is_constant_evaluated()) {
-#if defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))
+#if (defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))) || (defined(__aarch64__) && defined(__ARM_FEATURE_CRC32))
       std::uint32_t crc = seed;
       std::size_t i = 0;
       for (; i + 8 <= n; i += 8) {
         auto const word = load_le<std::uint64_t>(d + i);
-        crc = static_cast<std::uint32_t>(_mm_crc32_u64(crc, word));
+        crc = crc32c::hw_crc64(crc, word);
         mix_aux(word);
       }
       if (i < n) {
@@ -13416,54 +13452,21 @@ constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> s
         unsigned shift = 0;
         if (i + 4 <= n) {
           auto const word = load_le<std::uint32_t>(d + i);
-          crc = _mm_crc32_u32(crc, word);
+          crc = crc32c::hw_crc32(crc, word);
           tail |= static_cast<std::uint64_t>(word) << shift;
           shift += 32;
           i += 4;
         }
         if (i + 2 <= n) {
           auto const word = load_le<std::uint16_t>(d + i);
-          crc = _mm_crc32_u16(crc, word);
+          crc = crc32c::hw_crc16(crc, word);
           tail |= static_cast<std::uint64_t>(word) << shift;
           shift += 16;
           i += 2;
         }
         if (i < n) {
           auto const byte = static_cast<std::uint8_t>(d[i]);
-          crc = _mm_crc32_u8(crc, byte);
-          tail |= static_cast<std::uint64_t>(byte) << shift;
-        }
-        mix_aux(tail);
-      }
-      return aux ^ static_cast<std::uint64_t>(crc);
-#elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
-      std::uint32_t crc = seed;
-      std::size_t i = 0;
-      for (; i + 8 <= n; i += 8) {
-        auto const word = load_le<std::uint64_t>(d + i);
-        crc = __crc32cd(crc, word);
-        mix_aux(word);
-      }
-      if (i < n) {
-        std::uint64_t tail = 0;
-        unsigned shift = 0;
-        if (i + 4 <= n) {
-          auto const word = load_le<std::uint32_t>(d + i);
-          crc = __crc32cw(crc, word);
-          tail |= static_cast<std::uint64_t>(word) << shift;
-          shift += 32;
-          i += 4;
-        }
-        if (i + 2 <= n) {
-          auto const word = load_le<std::uint16_t>(d + i);
-          crc = __crc32ch(crc, word);
-          tail |= static_cast<std::uint64_t>(word) << shift;
-          shift += 16;
-          i += 2;
-        }
-        if (i < n) {
-          auto const byte = static_cast<std::uint8_t>(d[i]);
-          crc = __crc32cb(crc, byte);
+          crc = crc32c::hw_crc8(crc, byte);
           tail |= static_cast<std::uint64_t>(byte) << shift;
         }
         mix_aux(tail);
