@@ -241,6 +241,12 @@ TEST_CASE("frozen_format general format with explicit precision", "[frozen_forma
   // 丸め繰り上がりで 10 進指数が増える境界
   REQUIRE(frozen_format<"{:.1g}"_fs>(9.999).sv() == "1e+01");
   REQUIRE(frozen_format<"{:.2g}"_fs>(99.99).sv() == "1e+02");
+  // long long 範囲を超える値でも固定小数点表現を選択した場合は正確な 10 進展開を使う
+  REQUIRE(frozen_format<"{:.20g}"_fs>(1.5e19).sv() == "15000000000000000000");
+  REQUIRE(frozen_format<"{:.20g}"_fs>(9.223372036854776e18).sv() == "9223372036854775808");
+  REQUIRE(frozen_format<"{:.20g}"_fs>(-1.5e19).sv() == "-15000000000000000000");
+  REQUIRE(frozen_format<"{:.20g}"_fs>(1.2345678901234567e20).sv() == "1.2345678901234566758e+20");
+  REQUIRE(frozen_format<"{:.25g}"_fs>(1.2345678901234567e20).sv() == "123456789012345667584");
 }
 
 TEST_CASE("frozen_format preserves negative NaN sign", "[frozen_format]") {

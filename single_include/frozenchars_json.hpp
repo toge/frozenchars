@@ -17559,8 +17559,6 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
     size_t len;
     if (use_sci) {
       len = format_float_scientific_decimal(work, 0, dec, precision);
-    } else if (magnitude >= static_cast<double>(std::numeric_limits<long long>::max())) {
-      len = format_float_scientific_decimal(work, 0, dec, precision - exp10);
     } else {
       len = format_float_fixed_decimal(work, 0, dec, precision - exp10);
     }
@@ -17574,8 +17572,7 @@ constexpr auto format_float_general(Buf& buf, size_t pos, double value, int prec
   std::array<char, WorkSize> sci_buf{};   // 科学計数法表現の作業バッファ
   auto const sci_len = format_float_scientific_decimal(sci_buf, 0, dec, precision);
   auto const sci_trim = trim_float_repr(sci_buf, sci_len);
-  auto const fixed_len = magnitude >= static_cast<double>(std::numeric_limits<long long>::max()) ? format_float_scientific_decimal(fixed_buf, 0, dec, precision)
-                                                                                                 : format_float_fixed_decimal(fixed_buf, 0, dec, precision);
+  auto const fixed_len = format_float_fixed_decimal(fixed_buf, 0, dec, precision);
   auto const fixed_trim = trim_float_repr(fixed_buf, fixed_len);
 
   bool use_sci = (exp10 < -4) || (exp10 >= 6 && sci_trim <= fixed_trim);
