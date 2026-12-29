@@ -176,27 +176,37 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
                  is_context auto&& ctx,
                  auto&& it,
                  auto end) -> void {
+    if constexpr (!check_opening_handled(Opts)) {
+      if (skip_ws<Opts>(ctx, it, end)) {
+        return;
+      }
+      if (it == end) {
+        ctx.error = error_code::unexpected_end;
+        return;
+      }
+      if (*it != '{') {
+        ctx.error = error_code::syntax_error;
+        return;
+      }
+      ++it;
+      if (enter_depth(ctx)) {
+        return;
+      }
+    }
     if (skip_ws<Opts>(ctx, it, end)) {
       return;
     }
     if (it == end) {
-      ctx.error = error_code::unexpected_end;
-      return;
-    }
-    if (*it != '{') {
-      ctx.error = error_code::syntax_error;
-      return;
-    }
-    ++it;
-    if (skip_ws<Opts>(ctx, it, end)) {
-      return;
-    }
-    if (it == end) {
-      ctx.error = error_code::unexpected_end;
+      if constexpr (!check_closing_handled(Opts)) {
+        ctx.error = error_code::unexpected_end;
+      }
       return;
     }
     if (*it == '}') {
-      ++it;
+      if constexpr (!check_closing_handled(Opts)) {
+        ++it;
+        --ctx.depth;
+      }
       return;
     }
 
@@ -232,9 +242,9 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
       // エスケープを含むキーのみ解除したうえで凍結キーと突き合わせる
       auto handle_key = [&](std::string_view key) {
         if (auto const slot = value.get(key); slot) {
-          parse<JSON>::op<Opts>(slot->get(), ctx, it, end);
+          parse<JSON>::op<opening_and_closing_handled_off<Opts>()>(slot->get(), ctx, it, end);
         } else {
-          skip_value<JSON>::op<Opts>(ctx, it, end);
+          skip_value<JSON>::op<opening_and_closing_handled_off<Opts>()>(ctx, it, end);
         }
       };
       if (raw_key.find('\\') != std::string_view::npos) {
@@ -247,7 +257,7 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
         if (decoded.status == frozenchars::detail::unescape_json_key_status::ok) {
           handle_key(decoded.value);
         } else {
-          skip_value<JSON>::op<Opts>(ctx, it, end);
+          skip_value<JSON>::op<opening_and_closing_handled_off<Opts>()>(ctx, it, end);
         }
       } else {
         handle_key(raw_key);
@@ -259,11 +269,16 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
         return;
       }
       if (it == end) {
-        ctx.error = error_code::unexpected_end;
+        if constexpr (!check_closing_handled(Opts)) {
+          ctx.error = error_code::unexpected_end;
+        }
         return;
       }
       if (*it == '}') {
-        ++it;
+        if constexpr (!check_closing_handled(Opts)) {
+          ++it;
+          --ctx.depth;
+        }
         return;
       }
       if (*it != ',') {
@@ -305,7 +320,7 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
         continue;
       if (first) {
         if constexpr (Opts.prettify && !check_opening_handled(Opts)) {
-          if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
+          if (!ensure_space(ctx, b, ix + 1 + ctx.depth)) [[unlikely]] {
             return;
           }
           dump('\n', b, ix);
@@ -326,7 +341,7 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
         }
       }
       first = false;
-      serialize<JSON>::op<Opts>(key, ctx, b, ix);
+      serialize<JSON>::op<opening_and_closing_handled_off<Opts>()>(key, ctx, b, ix);
       // キー書き込みがバッファ不足などで失敗したら、以降の区切り文字を書かない
       if (bool(ctx.error)) [[unlikely]] {
         return;
@@ -350,7 +365,7 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
     if constexpr (Opts.prettify && !check_closing_handled(Opts)) {
       ctx.depth -= check_indentation_width(Opts);
       if (!first) {
-        if (!ensure_space(ctx, b, ix + ctx.depth + write_padding_bytes)) [[unlikely]] {
+        if (!ensure_space(ctx, b, ix + 1 + ctx.depth)) [[unlikely]] {
           return;
         }
         dump('\n', b, ix);
