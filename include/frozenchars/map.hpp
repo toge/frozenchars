@@ -373,8 +373,13 @@ template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
 template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
 [[nodiscard]] constexpr auto chd_find(chd_result<BucketCount, TableSize, KeyCount> const& chd,
                                       std::string_view key) noexcept {
+  using index_t = typename chd_result<BucketCount, TableSize, KeyCount>::index_t;
   auto const bucket = static_cast<std::size_t>(hash_impl(key, 0) & (BucketCount - 1));
-  auto const slot = static_cast<std::size_t>(hash_impl(key, chd.bucket_seeds[bucket]) & (TableSize - 1));
+  auto const seed = chd.bucket_seeds[bucket];
+  // 空バケットはシード 0（構築時の実シードは 1 始まり）なので即座に未検出を返す
+  if (seed == 0)
+    return static_cast<index_t>(-1);
+  auto const slot = static_cast<std::size_t>(hash_impl(key, seed) & (TableSize - 1));
   return chd.table[slot];
 }
 
@@ -403,31 +408,36 @@ struct lookup_index {
     return std::ranges::adjacent_find(lens) == lens.end();
   }();
 
+  // 長さテーブルを配列で持つ上限。長大キーでは疎な配列を作らず通常のハッシュ・二分探索へフォールバックする
+  static constexpr auto k_length_table_limit = 64uz;
+  static constexpr auto use_length_mask_ = !all_lengths_unique_ && k_max_key_len_ < k_length_table_limit;
+  static constexpr auto use_length_to_index_ = all_lengths_unique_ && k_max_key_len_ < k_length_table_limit;
+
   static constexpr auto k_lookup_threshold = 64uz;                                                       // ルックアップテーブルを使う要素数の上限（これ超えは二分探索へ）
   static constexpr auto k_chd_threshold = 256uz;                                                         // 二分探索を使う要素数の上限（これ超えは CHD 方式）
   static constexpr auto use_lookup_table_ = (size() <= k_lookup_threshold);                              // ルックアップテーブル方式か
   static constexpr auto use_binary_search_ = (size() > k_lookup_threshold && size() <= k_chd_threshold); // 中規模: ソート済みキーへの二分探索
   static constexpr auto use_chd_ = (size() > k_chd_threshold);                                           // 大規模: CHD 2 段ハッシュ
-  static constexpr auto need_lookup_table_ = !all_lengths_unique_ && use_lookup_table_;                  // 実際にルックアップテーブルを構築するか
-  static constexpr auto need_chd_ = !all_lengths_unique_ && use_chd_;                                    // 実際に CHD テーブルを構築するか
+  static constexpr auto need_lookup_table_ = !use_length_to_index_ && use_lookup_table_;                 // 実際にルックアップテーブルを構築するか
+  static constexpr auto need_chd_ = !use_length_to_index_ && use_chd_;                                   // 実際に CHD テーブルを構築するか
   static constexpr auto table_size_ = need_lookup_table_ ? detail::next_pow2(size() * 16) : 1uz;         // 負荷率 1/16 を見込んだ 2 冪サイズ
   static constexpr auto mask_ = table_size_ - 1;                                                         // ビットマスク（table_size_ は 2 冪）
 
-  // 存在するキー長の集合（長さによる迅速な除外用、全キー長一意時は不要）
-  static constexpr auto valid_lengths_ = []() noexcept {
-    if constexpr (!all_lengths_unique_) {
-      std::array<bool, k_max_key_len_ + 1> table{};
+  // 存在するキー長の集合（長さによる迅速な除外用、64 未満なら 1 ワードのビットマスク）
+  static constexpr auto valid_lengths_mask_ = []() noexcept -> std::uint64_t {
+    if constexpr (use_length_mask_) {
+      std::uint64_t mask = 0;
       for (auto const key : key_views_)
-        table[key.length()] = true;
-      return table;
+        mask |= std::uint64_t{1} << key.length();
+      return mask;
     } else {
-      return std::array<bool, 1>{};
+      return 0;
     }
   }();
 
-  // キー長 → 要素インデックスのマップ（長さ一意の場合にのみ有効なスロットを保持）
+  // キー長 → 要素インデックスのマップ（長さ一意かつ短いキー長の場合にのみ有効なスロットを保持）
   static constexpr auto length_to_index_ = []() noexcept {
-    if constexpr (all_lengths_unique_) {
+    if constexpr (use_length_to_index_) {
       std::array<index_t, k_max_key_len_ + 1> table{};
       table.fill(static_cast<index_t>(-1));
       auto idx = 0uz;
@@ -447,7 +457,7 @@ struct lookup_index {
   }();
 
   static constexpr auto sorted_indices_ = [] {
-    if constexpr (!all_lengths_unique_ && use_binary_search_) {
+    if constexpr (!use_length_to_index_ && use_binary_search_) {
       // インデックス付きソート: O(N log N) で sorted_key_views_ と対応する元インデックスを求める
       std::array<index_t, size()> res{};
       std::array<std::size_t, size()> order{};
@@ -465,9 +475,19 @@ struct lookup_index {
   }();
 
   // 未使用のテーブルがダミーサイズに抑えられていることを保証する
-  static_assert(all_lengths_unique_ ? valid_lengths_.size() == 1 : valid_lengths_.size() == k_max_key_len_ + 1);
-  static_assert(all_lengths_unique_ ? length_to_index_.size() == k_max_key_len_ + 1 : length_to_index_.size() == 1);
-  static_assert((!all_lengths_unique_ && use_binary_search_) ? sorted_indices_.size() == size() : sorted_indices_.size() == 1);
+  static_assert(use_length_to_index_ ? length_to_index_.size() == k_max_key_len_ + 1 : length_to_index_.size() == 1);
+  static_assert((!use_length_to_index_ && use_binary_search_) ? sorted_indices_.size() == size() : sorted_indices_.size() == 1);
+
+  // キー長が存在し得るかを判定する（フォールバック時はフィルタなし）
+  [[nodiscard]] static constexpr auto length_is_valid(std::size_t len) noexcept -> bool {
+    if (len > k_max_key_len_)
+      return false;
+    if constexpr (use_length_mask_) {
+      return (valid_lengths_mask_ & (std::uint64_t{1} << len)) != 0;
+    } else {
+      return true;
+    }
+  }
 
   // ルックアップテーブル方式なら衝突ゼロのシードを探索、それ以外は空メタデータ
   static consteval auto make_lookup_metadata() noexcept {
@@ -512,9 +532,10 @@ struct lookup_index {
    */
   static constexpr auto find_index_raw(std::string_view key) noexcept -> size_type {
     auto const len = key.size();
-    // 長さが一意なら長さだけでインデックスを一意特定（ハッシュ不要）
-    if constexpr (all_lengths_unique_) {
-      if (len > k_max_key_len_) return size();
+    // 全キー長が一意かつ短ければ長さだけでインデックスを一意特定（ハッシュ不要）
+    if constexpr (use_length_to_index_) {
+      if (!length_is_valid(len))
+        return size();
       auto const index = length_to_index_[len];
       if (index == static_cast<decltype(index)>(-1)) return size();
       if (key_equals(key, static_cast<size_type>(index))) [[likely]]
@@ -522,7 +543,8 @@ struct lookup_index {
       return size();
     } else if constexpr (use_lookup_table_) {
       // 中規模（小）: シード付きハッシュでスロットを引き、衝突時は key_equals で確定
-      if (len > k_max_key_len_ || !valid_lengths_[len]) return size();
+      if (!length_is_valid(len))
+        return size();
       auto const h = detail::hash_impl(key, k_seed);
       auto const slot = static_cast<std::size_t>(h & mask_);
       auto const index = lookup_table_[slot];
@@ -532,14 +554,16 @@ struct lookup_index {
       return size();
     } else if constexpr (use_binary_search_) {
       // 中規模（中）: ソート済みキービューへ二分探索
-      if (len > k_max_key_len_ || !valid_lengths_[len]) return size();
+      if (!length_is_valid(len))
+        return size();
       auto const it = std::ranges::lower_bound(sorted_key_views_, key);
       if (it == sorted_key_views_.end() || *it != key) return size();
       auto const sorted_pos = static_cast<size_type>(it - sorted_key_views_.begin());
       return static_cast<size_type>(sorted_indices_[sorted_pos]);
     } else if constexpr (use_chd_) {
       // 大規模: CHD 2 段ハッシュでスロットを引き、key_equals で確定
-      if (len > k_max_key_len_ || !valid_lengths_[len]) return size();
+      if (!length_is_valid(len))
+        return size();
       auto const index = detail::chd_find(chd_, key);
       if (index == static_cast<decltype(index)>(-1)) return size();
       if (key_equals(key, static_cast<size_type>(index))) [[likely]]

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <concepts>
+#include <cstdint>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -57,6 +58,75 @@ TEST_CASE("frozen_multimap equal_range over duplicate keys", "[frozen_multimap]"
 
   auto const [missing_first, missing_last] = map.equal_range("zstd");
   REQUIRE(missing_first == missing_last);
+  REQUIRE(missing_first == map.end());
+
+  // 未検出でも標準仕様どおり lower_bound == upper_bound の挿入位置を返す
+  auto const [mid_first, mid_last] = map.equal_range("c");
+  REQUIRE(mid_first == mid_last);
+  REQUIRE(mid_first == map.lower_bound("c"));
+  REQUIRE(mid_first->key == "deflate");
+}
+
+TEST_CASE("frozen_multimap lower_bound / upper_bound / count", "[frozen_multimap]") {
+  frozen_multimap<int, "gzip"_fs, "deflate"_fs, "gzip"_fs, "br"_fs> map{std::array<int, 4>{1, 2, 3, 4}};
+  // ソート順: br, deflate, gzip, gzip
+  REQUIRE(map.lower_bound("br") == map.begin());
+  REQUIRE(map.upper_bound("br") == map.lower_bound("deflate"));
+  REQUIRE(map.lower_bound("gzip") == map.begin() + 2);
+  REQUIRE(map.upper_bound("gzip") == map.end());
+  REQUIRE(map.lower_bound("c") == map.lower_bound("c"));
+  REQUIRE(map.lower_bound("c")->key == "deflate");
+  REQUIRE(map.upper_bound("c") == map.lower_bound("c"));
+
+  auto const cmap = map;
+  REQUIRE(cmap.lower_bound("gzip") == cmap.begin() + 2);
+  REQUIRE(cmap.upper_bound("gzip") == cmap.end());
+  REQUIRE(cmap.count("gzip") == 2);
+  REQUIRE(cmap.count("c") == 0);
+}
+
+TEST_CASE("frozen_multimap keyed construction assigns duplicates in declaration order", "[frozen_multimap]") {
+  using Map = frozen_multimap<int, "a"_fs, "b"_fs, "a"_fs, "b"_fs, "a"_fs>;
+  auto const map = Map::try_make(std::array{
+      frozen_map_entry<int>{"b", 10},
+      frozen_map_entry<int>{"a", 1},
+      frozen_map_entry<int>{"b", 20},
+      frozen_map_entry<int>{"a", 2},
+      frozen_map_entry<int>{"a", 3},
+  });
+  REQUIRE(map.has_value());
+
+  auto const [a_first, a_last] = map->equal_range("a");
+  REQUIRE(a_last - a_first == 3);
+  REQUIRE(a_first[0].second == 1);
+  REQUIRE(a_first[1].second == 2);
+  REQUIRE(a_first[2].second == 3);
+  auto const [b_first, b_last] = map->equal_range("b");
+  REQUIRE(b_last - b_first == 2);
+  REQUIRE(b_first[0].second == 10);
+  REQUIRE(b_first[1].second == 20);
+
+  auto const direct = Map{std::array{
+      frozen_map_entry<int>{"b", 10},
+      frozen_map_entry<int>{"a", 1},
+      frozen_map_entry<int>{"b", 20},
+      frozen_map_entry<int>{"a", 2},
+      frozen_map_entry<int>{"a", 3},
+  }};
+  auto const [direct_a_first, direct_a_last] = direct.equal_range("a");
+  REQUIRE(direct_a_last - direct_a_first == 3);
+  REQUIRE(direct_a_first[0].second == 1);
+  REQUIRE(direct_a_first[1].second == 2);
+  REQUIRE(direct_a_first[2].second == 3);
+  auto const [direct_b_first, direct_b_last] = direct.equal_range("b");
+  REQUIRE(direct_b_last - direct_b_first == 2);
+  REQUIRE(direct_b_first[0].second == 10);
+  REQUIRE(direct_b_first[1].second == 20);
+}
+
+TEST_CASE("frozen_multimap sorted index uses minimal element type", "[frozen_multimap]") {
+  using Idx = detail::multimap_index<"a"_fs, "b"_fs, "c"_fs>;
+  static_assert(std::same_as<typename decltype(Idx::sorted_indices_)::value_type, std::int8_t>);
 }
 
 TEST_CASE("frozen_multimap find / keys / keys_in_declaration_order", "[frozen_multimap]") {

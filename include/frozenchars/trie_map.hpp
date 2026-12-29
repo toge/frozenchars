@@ -192,11 +192,14 @@ public:
   constexpr auto cend() const noexcept -> const_iterator { return end(); }
 
   /**
-   * @brief 全キーのビューを取得
+   * @brief 辞書順にソートされた全キーのビューを取得
    */
-  static constexpr auto keys() noexcept -> std::span<const std::string_view, size()> {
-    return lookup_::k_key_views_;
-  }
+  static constexpr auto keys() noexcept -> std::span<const std::string_view, size()> { return lookup_::k_sorted_key_views_; }
+
+  /**
+   * @brief 宣言順の全キーのビューを取得
+   */
+  static constexpr auto keys_in_declaration_order() noexcept -> std::span<const std::string_view, size()> { return lookup_::k_key_views_; }
 
 private:
   using lookup_ = frozen_trie_index<Keys...>;  ///< キー検索に使うトライ木インデックス
