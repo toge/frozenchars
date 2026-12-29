@@ -53,9 +53,8 @@ template <size_t N>
  * 各種C文字列ポインタ（配列を decay させないよう P const& で受ける）
 \*/
 template <typename P>
-  requires(std::same_as<std::remove_cvref_t<P>, char const*> || std::same_as<std::remove_cvref_t<P>, char*>
-           || std::same_as<std::remove_cvref_t<P>, signed char const*> || std::same_as<std::remove_cvref_t<P>, signed char*>
-           || std::same_as<std::remove_cvref_t<P>, unsigned char const*> || std::same_as<std::remove_cvref_t<P>, unsigned char*>)
+  requires(std::same_as<std::remove_cvref_t<P>, char const*> || std::same_as<std::remove_cvref_t<P>, char*> || std::same_as<std::remove_cvref_t<P>, signed char const*> ||
+           std::same_as<std::remove_cvref_t<P>, signed char*> || std::same_as<std::remove_cvref_t<P>, unsigned char const*> || std::same_as<std::remove_cvref_t<P>, unsigned char*>)
 [[nodiscard]] auto constexpr freeze(P const& arg) noexcept {
   return detail::freeze_from_ptr(arg);
 }
@@ -261,14 +260,8 @@ template <FloatingPoint T>
  * 数値型・Hex・Precision 以外で std::string_view に変換できる型（std::string 等）を受け付ける。
  */
 template <typename T>
-  requires (std::is_convertible_v<T, std::string_view>
-            && !std::is_pointer_v<std::remove_cvref_t<T>>
-            && !std::is_array_v<std::remove_cvref_t<T>>
-            && !detail::is_frozen_string_v<T>
-            && !Integral<std::remove_cvref_t<T>>
-            && !FloatingPoint<std::remove_cvref_t<T>>
-            && !std::same_as<std::remove_cvref_t<T>, Hex>
-            && !std::same_as<std::remove_cvref_t<T>, Precision>)
+  requires(std::is_convertible_v<T, std::string_view> && !std::is_pointer_v<std::remove_cvref_t<T>> && !std::is_array_v<std::remove_cvref_t<T>> && !detail::is_frozen_string_v<T> &&
+           !Integral<std::remove_cvref_t<T>> && !FloatingPoint<std::remove_cvref_t<T>> && !std::same_as<std::remove_cvref_t<T>, Hex> && !std::same_as<std::remove_cvref_t<T>, Precision>)
 [[nodiscard]] auto constexpr freeze(T const& arg) noexcept {
   auto const s = std::string_view{arg};
   return detail::freeze_from_sv(s);
