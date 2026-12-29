@@ -629,6 +629,7 @@ add_compile_fail_test(
   EXPECTED_TEXTS "no matching function for call to"
                  "does not satisfy the constraint"
                  "cannot satisfy"
+                 "no matching overloaded function found"
 )
 
 add_compile_fail_test(
@@ -638,6 +639,7 @@ add_compile_fail_test(
   EXPECTED_TEXTS "no matching function for call to"
                  "does not satisfy the constraint"
                  "cannot satisfy"
+                 "no matching overloaded function found"
 )
 
 add_compile_fail_test(
