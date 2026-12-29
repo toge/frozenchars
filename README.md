@@ -819,7 +819,7 @@ static_assert(s2.sv() == "hello_world");
 
 ## `to_camel_case`（キャメルケース変換）
 
-snake_case をキャメルケース（camelCase）に変換します。`_` を除去し、その直後の文字を大文字にします。先頭は小文字のままです。`FrozenString` と文字列リテラルの両方を受け取ります。
+snake_case をキャメルケース（camelCase）に変換します。`_` を除去し、その直後の文字を大文字にします（先頭の `_` の直後は大文字にしません）。先頭は小文字のままです。`FrozenString` と文字列リテラルの両方を受け取ります。
 
 ```cpp
 #include "frozenchars.hpp"
