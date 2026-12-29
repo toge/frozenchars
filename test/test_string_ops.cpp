@@ -273,6 +273,27 @@ TEST_CASE("levenshtein_distance runtime string_view overload", "[string_ops]") {
   STATIC_CHECK(levenshtein_distance(std::string_view{""}, std::string_view{"abc"}) == 3);
   STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"abc"}) == 0);
   STATIC_CHECK(levenshtein_distance("kitten", "sitting") == 3);  // char[] は string_view へ変換
+  // 共通接頭辞・接尾辞の枝刈り後も距離が変わらない
+  STATIC_CHECK(levenshtein_distance(std::string_view{"/usr/local/bin/foo"}, std::string_view{"/usr/local/bin/bar"}) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"foo/common/suffix.txt"}, std::string_view{"bar/common/suffix.txt"}) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"prefix_foo_suffix"}, std::string_view{"prefix_bar_suffix"}) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"aaa"}, std::string_view{"aa"}) == 1);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abcdef"}, std::string_view{"ab"}) == 4);
+  // cutoff 版の枝刈りと早期打ち切り
+  STATIC_CHECK(levenshtein_distance(std::string_view{"/usr/local/bin/foo"}, std::string_view{"/usr/local/bin/bar"}, 3) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"/usr/local/bin/foo"}, std::string_view{"/usr/local/bin/bar"}, 2) == 3);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"ab"}, std::string_view{"abcdef"}, 3) == 4);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"ab"}, std::string_view{"abcdef"}, 10) == 4);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"xyz"}, 0) == 1);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"abc"}, 0) == 0);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"xyz"}, std::numeric_limits<std::size_t>::max()) == 3);
+  // 長い共通接頭辞があっても長さ差が cutoff を超えれば即座に打ち切る
+  STATIC_CHECK(levenshtein_distance(repeat_char<100, 'a'>().sv(), repeat_char<103, 'a'>().sv(), 2) == 3);
+  // スタック/ヒープ境界（b_trimmed.size() + 1 == 64 / 65）
+  STATIC_CHECK(levenshtein_distance(repeat_char<63, 'a'>().sv(), repeat_char<63, 'b'>().sv()) == 63);
+  STATIC_CHECK(levenshtein_distance(repeat_char<64, 'a'>().sv(), repeat_char<64, 'b'>().sv()) == 64);
+  CHECK(levenshtein_distance(repeat_char<70, 'a'>().sv(), repeat_char<70, 'b'>().sv(), 69) == 70);
+  CHECK(levenshtein_distance(repeat_char<70, 'a'>().sv(), repeat_char<70, 'b'>().sv(), 70) == 70);
 }
 
 TEST_CASE("levenshtein_distance mixed falls back to heap for huge NTTP", "[string_ops]") {

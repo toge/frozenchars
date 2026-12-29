@@ -5469,20 +5469,52 @@ template <std::size_t N, std::size_t M>
  * @return std::size_t 編集距離
  */
 [[nodiscard]] constexpr auto levenshtein_distance(std::string_view const a, std::string_view const b) -> std::size_t {
-  std::vector<std::size_t> prev(b.size() + 1);
-  std::vector<std::size_t> curr(b.size() + 1);
-  for (auto j = 0uz; j <= b.size(); ++j) {
-    prev[j] = j;
+  if (a == b) {
+    return 0;
   }
-  for (auto i = 1uz; i <= a.size(); ++i) {
-    curr[0] = i;
-    for (auto j = 1uz; j <= b.size(); ++j) {
-      auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
-      curr[j] = std::min(curr[j - 1] + 1, std::min(prev[j] + 1, prev[j - 1] + cost));
+  auto a_trimmed = a;
+  auto b_trimmed = b;
+  while (!a_trimmed.empty() && !b_trimmed.empty() && a_trimmed.front() == b_trimmed.front()) {
+    a_trimmed.remove_prefix(1);
+    b_trimmed.remove_prefix(1);
+  }
+  while (!a_trimmed.empty() && !b_trimmed.empty() && a_trimmed.back() == b_trimmed.back()) {
+    a_trimmed.remove_suffix(1);
+    b_trimmed.remove_suffix(1);
+  }
+  if (a_trimmed.empty()) {
+    return b_trimmed.size();
+  }
+  if (b_trimmed.empty()) {
+    return a_trimmed.size();
+  }
+  if (a_trimmed.size() < b_trimmed.size()) {
+    std::swap(a_trimmed, b_trimmed);
+  }
+  constexpr auto STACK_LIMIT = 64uz;
+  std::array<std::size_t, STACK_LIMIT> stack_buf;
+  auto heap_buf = std::vector<std::size_t>{};
+  std::size_t* row = nullptr;
+  if (b_trimmed.size() + 1 <= STACK_LIMIT) {
+    row = stack_buf.data();
+  } else {
+    heap_buf.resize(b_trimmed.size() + 1);
+    row = heap_buf.data();
+  }
+  for (auto j = 0uz; j <= b_trimmed.size(); ++j) {
+    row[j] = j;
+  }
+  for (auto i = 1uz; i <= a_trimmed.size(); ++i) {
+    auto prev_diag = row[0];
+    row[0] = i;
+    for (auto j = 1uz; j <= b_trimmed.size(); ++j) {
+      auto const temp = row[j];
+      auto const cost = (a_trimmed[i - 1] == b_trimmed[j - 1]) ? 0uz : 1uz;
+      row[j] = std::min({row[j] + 1, row[j - 1] + 1, prev_diag + cost});
+      prev_diag = temp;
     }
-    std::swap(prev, curr);
   }
-  return prev[b.size()];
+  return row[b_trimmed.size()];
 }
 
 /**
@@ -5504,26 +5536,61 @@ template <std::size_t N, std::size_t M>
   if (len_diff > cutoff) {
     return cutoff + 1;
   }
-  std::vector<std::size_t> prev(b.size() + 1);
-  std::vector<std::size_t> curr(b.size() + 1);
-  for (auto j = 0uz; j <= b.size(); ++j) {
-    prev[j] = j;
+  if (a == b) {
+    return 0;
   }
-  for (auto i = 1uz; i <= a.size(); ++i) {
-    curr[0] = i;
-    auto row_min = curr[0];
-    for (auto j = 1uz; j <= b.size(); ++j) {
-      auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
-      curr[j] = std::min(curr[j - 1] + 1, std::min(prev[j] + 1, prev[j - 1] + cost));
-      row_min = std::min(row_min, curr[j]);
+  if (cutoff == 0) {
+    return 1;
+  }
+  auto a_trimmed = a;
+  auto b_trimmed = b;
+  while (!a_trimmed.empty() && !b_trimmed.empty() && a_trimmed.front() == b_trimmed.front()) {
+    a_trimmed.remove_prefix(1);
+    b_trimmed.remove_prefix(1);
+  }
+  while (!a_trimmed.empty() && !b_trimmed.empty() && a_trimmed.back() == b_trimmed.back()) {
+    a_trimmed.remove_suffix(1);
+    b_trimmed.remove_suffix(1);
+  }
+  auto const clamp_cutoff = [cutoff](std::size_t const distance) { return distance > cutoff ? cutoff + 1 : distance; };
+  if (a_trimmed.empty()) {
+    return b_trimmed.size();
+  }
+  if (b_trimmed.empty()) {
+    return a_trimmed.size();
+  }
+  if (a_trimmed.size() < b_trimmed.size()) {
+    std::swap(a_trimmed, b_trimmed);
+  }
+  constexpr auto STACK_LIMIT = 64uz;
+  std::array<std::size_t, STACK_LIMIT> stack_buf;
+  auto heap_buf = std::vector<std::size_t>{};
+  std::size_t* row = nullptr;
+  if (b_trimmed.size() + 1 <= STACK_LIMIT) {
+    row = stack_buf.data();
+  } else {
+    heap_buf.resize(b_trimmed.size() + 1);
+    row = heap_buf.data();
+  }
+  for (auto j = 0uz; j <= b_trimmed.size(); ++j) {
+    row[j] = j;
+  }
+  for (auto i = 1uz; i <= a_trimmed.size(); ++i) {
+    auto prev_diag = row[0];
+    row[0] = i;
+    auto row_min = row[0];
+    for (auto j = 1uz; j <= b_trimmed.size(); ++j) {
+      auto const temp = row[j];
+      auto const cost = (a_trimmed[i - 1] == b_trimmed[j - 1]) ? 0uz : 1uz;
+      row[j] = std::min({row[j] + 1, row[j - 1] + 1, prev_diag + cost});
+      prev_diag = temp;
+      row_min = std::min(row_min, row[j]);
     }
     if (row_min > cutoff) {
       return cutoff + 1;
     }
-    std::swap(prev, curr);
   }
-  auto const result = prev[b.size()];
-  return result > cutoff ? cutoff + 1 : result;
+  return clamp_cutoff(row[b_trimmed.size()]);
 }
 
 /**
