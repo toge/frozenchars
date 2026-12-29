@@ -325,15 +325,15 @@ function(add_standalone_header_test HEADER)
   add_test(
     NAME standalone_${_case_name}
     COMMAND ${CMAKE_COMMAND}
-            -DHEADER=${HEADER}
+            "-DHEADER=${HEADER}"
             "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
             "-DFLAGS=${_flags}"
-            -DINCLUDE_DIR=${CMAKE_SOURCE_DIR}/include
-            -DOUT_FLAG=${_out_flag}
-            -DINC_FLAG=${_inc_flag}
-            -DCOMPILE_FLAG=${_compile_flag}
-            -DWORK_DIR=${_work_dir}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/compile_standalone_header.cmake
+            "-DINCLUDE_DIR=${CMAKE_SOURCE_DIR}/include"
+            "-DOUT_FLAG=${_out_flag}"
+            "-DINC_FLAG=${_inc_flag}"
+            "-DCOMPILE_FLAG=${_compile_flag}"
+            "-DWORK_DIR=${_work_dir}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/compile_standalone_header.cmake"
   )
   set_tests_properties(standalone_${_case_name} PROPERTIES TIMEOUT 300)
 endfunction()
@@ -381,24 +381,13 @@ function(add_compile_fail_test)
   set_tests_properties(compile_fail_${ARG_NAME} PROPERTIES TIMEOUT 300)
 endfunction()
 
-foreach(_header IN ITEMS
-    frozenchars/detail/freeze_impl.hpp
-    frozenchars/detail/number_conv.hpp
-    frozenchars/string.hpp
-    frozenchars/freeze.hpp
-    frozenchars/frozen_format.hpp
-    frozenchars/trie_index.hpp
-    frozenchars/detail/unique_keys.hpp
-    frozenchars/set.hpp
-    frozenchars/bimap.hpp
-    frozenchars/wildcard.hpp
-    frozenchars/url.hpp
-    frozenchars/log.hpp
-    frozenchars/ctre.hpp
-    frozenchars/hash.hpp
-    frozenchars/case_conv.hpp
-    frozenchars/char_pred.hpp
-    frozenchars/concepts.hpp)
+# include/ 配下の全ヘッダを単体インクルード検証の対象にする（登録漏れ防止）。
+file(GLOB_RECURSE _standalone_headers CONFIGURE_DEPENDS
+  RELATIVE "${CMAKE_SOURCE_DIR}/include"
+  "${CMAKE_SOURCE_DIR}/include/*.hpp"
+)
+list(SORT _standalone_headers)
+foreach(_header IN LISTS _standalone_headers)
   add_standalone_header_test(${_header})
 endforeach()
 
