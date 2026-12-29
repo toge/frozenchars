@@ -1165,13 +1165,71 @@ TEST_CASE("minify_html - <style> 内 CSS 文字列リテラルを保持する", 
   REQUIRE(escaped_trailing_space.sv() == "<style>.a\\ </style>");
 }
 
-TEST_CASE("minify_xml - <style> 内の CSS を minify する", "[minifier]")
-{
-  // <style> 内の CSS コメント除去 + 空白詰め
+TEST_CASE("minify_xml - <style>/<script> に HTML 専用処理を適用しない", "[minifier]") {
+  // XML では <style> 内の CSS を minify しない（通常の空白正規化のみ）
   auto constexpr result = "<svg><style>/* comment */.foo { color: red; }</style></svg>"_fs
     | frozenchars::ops::minify_xml;
-  static_assert(result.sv() == "<svg><style>.foo{color:red}</style></svg>");
-  REQUIRE(result.sv() == "<svg><style>.foo{color:red}</style></svg>");
+  static_assert(result.sv() == "<svg><style>/* comment */.foo { color: red; }</style></svg>");
+  REQUIRE(result.sv() == "<svg><style>/* comment */.foo { color: red; }</style></svg>");
+
+  // XML では <script> 内を JS として minify しない（通常の空白正規化のみ）
+  using frozenchars::minify_xml;
+  static_assert(minify_xml("<root><script>var x = 1; // c\nvar y = 2;</script></root>").sv() == "<root><script>var x=1;//c var y=2;</script></root>");
+}
+
+TEST_CASE("minify_xml - HTML5 固有最適化を適用しない", "[minifier][regression]") {
+  using frozenchars::minify_xml;
+  // 省略可能な終了タグを削除しない
+  static_assert(minify_xml("<doc><p>a</p><div>b</div></doc>").sv() == "<doc><p>a</p><div>b</div></doc>");
+  REQUIRE(minify_xml("<doc><p>a</p><div>b</div></doc>").sv() == "<doc><p>a</p><div>b</div></doc>");
+
+  // void 要素扱いで終了タグや要素を消さない
+  static_assert(minify_xml("<item><link>https://example.com</link></item>").sv() == "<item><link>https://example.com</link></item>");
+  REQUIRE(minify_xml("<item><link>https://example.com</link></item>").sv() == "<item><link>https://example.com</link></item>");
+
+  // 空属性値のクォートを削除しない
+  static_assert(minify_xml("<a k=\"\"/>").sv() == "<a k=\"\"/>");
+  REQUIRE(minify_xml("<a k=\"\"/>").sv() == "<a k=\"\"/>");
+
+  // 空属性値の省略・布爾属性圧縮・冗長属性削除を行わない
+  static_assert(minify_xml("<div class=\"\" id=\"x\"></div>").sv() == "<div class=\"\" id=\"x\"></div>");
+  static_assert(minify_xml("<video autoplay=\"autoplay\"></video>").sv() == "<video autoplay=\"autoplay\"></video>");
+  static_assert(minify_xml("<script type=\"text/javascript\">x</script>").sv() == "<script type=\"text/javascript\">x</script>");
+
+  // オプションを明示しても XML では HTML 固有最適化を無効化
+  static_assert(minify_xml("<p>a</p>", minify_markup_opt::remove_end_tags | minify_markup_opt::remove_quotes).sv() == "<p>a</p>");
+  static_assert(minify_xml("<a k=\"\"/>", minify_markup_opt::remove_quotes).sv() == "<a k=\"\"/>");
+  REQUIRE(minify_xml("<p>a</p>", minify_markup_opt::remove_end_tags | minify_markup_opt::remove_quotes).sv() == "<p>a</p>");
+}
+
+TEST_CASE("minify_xml - CDATA 保持・コメント除去・空白正規化", "[minifier][regression]") {
+  using frozenchars::minify_xml;
+  // CDATA 内はタグ風文字列・コメント・連続空白を含めてそのまま保持する
+  static_assert(minify_xml("<root>\n  <![CDATA[  a < b && <!-- x -->  ]]>\n</root>").sv() == "<root><![CDATA[  a < b && <!-- x -->  ]]></root>");
+  REQUIRE(minify_xml("<root>\n  <![CDATA[  a < b && <!-- x -->  ]]>\n</root>").sv() == "<root><![CDATA[  a < b && <!-- x -->  ]]></root>");
+  static_assert(minify_xml("<root><![CDATA[]]></root>").sv() == "<root><![CDATA[]]></root>");
+  static_assert(minify_xml("<root><![CDATA[unclosed").sv() == "<root><![CDATA[unclosed");
+
+  // XML コメントは除去する
+  static_assert(minify_xml("<root><!-- comment --> <a>x</a></root>").sv() == "<root><a>x</a></root>");
+  REQUIRE(minify_xml("<root><!-- comment --> <a>x</a></root>").sv() == "<root><a>x</a></root>");
+
+  // CDATA はテキスト扱いなので、直後の空白を保持する
+  static_assert(minify_xml("<root><![CDATA[hello]]> world</root>").sv() == "<root><![CDATA[hello]]> world</root>");
+  REQUIRE(minify_xml("<root><![CDATA[hello]]> world</root>").sv() == "<root><![CDATA[hello]]> world</root>");
+  static_assert(minify_xml("<root>a <![CDATA[b]]> c</root>").sv() == "<root>a <![CDATA[b]]> c</root>");
+  static_assert(minify_xml("<root><![CDATA[a]]> <![CDATA[b]]></root>").sv() == "<root><![CDATA[a]]> <![CDATA[b]]></root>");
+  static_assert(minify_xml("<root><![CDATA[a]]> <b>x</b></root>").sv() == "<root><![CDATA[a]]> <b>x</b></root>");
+
+  // 要素間の pretty-print 改行・空白は従来どおり除去する
+  static_assert(minify_xml("<root>\n  <![CDATA[hello]]>\n  <child>x</child>\n</root>").sv() == "<root><![CDATA[hello]]><child>x</child></root>");
+  static_assert(minify_xml("<root>\n  <child>x</child>\n  <![CDATA[hello]]>\n</root>").sv() == "<root><child>x</child><![CDATA[hello]]></root>");
+  REQUIRE(minify_xml("<root>\n  <![CDATA[hello]]>\n  <child>x</child>\n</root>").sv() == "<root><![CDATA[hello]]><child>x</child></root>");
+
+  // 正当な XML 空白・タグ内空白の圧縮は行う
+  static_assert(minify_xml("<root>  a   b  </root>").sv() == "<root>a b</root>");
+  static_assert(minify_xml("<root>  <item id = \"1\"   x = 'y' > value </item>  </root>").sv() == "<root><item id=\"1\" x='y'>value</item></root>");
+  REQUIRE(minify_xml("<root>  <item id = \"1\"   x = 'y' > value </item>  </root>").sv() == "<root><item id=\"1\" x='y'>value</item></root>");
 }
 
 TEST_CASE("minify_json - ops パイプ演算子", "[minifier]")
