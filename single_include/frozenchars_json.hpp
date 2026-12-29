@@ -80,18 +80,12 @@ concept Numeric = Integral<T> || FloatingPoint<T>;
 /**
  * @brief parse_number 系関数が受け入れる変換先の型
  *
- * @tparam T 変換先の数値型（int / long / long long / 各 unsigned / float / double）
+ * @tparam T 変換先の数値型（int / long / long long / 各 unsigned / float / double / long double）
  */
 template <typename T>
-concept ParseNumberTarget =
-  std::same_as<std::remove_cv_t<T>, int>
-  || std::same_as<std::remove_cv_t<T>, long>
-  || std::same_as<std::remove_cv_t<T>, long long>
-  || std::same_as<std::remove_cv_t<T>, unsigned int>
-  || std::same_as<std::remove_cv_t<T>, unsigned long>
-  || std::same_as<std::remove_cv_t<T>, unsigned long long>
-  || std::same_as<std::remove_cv_t<T>, float>
-  || std::same_as<std::remove_cv_t<T>, double>;
+concept ParseNumberTarget = std::same_as<std::remove_cv_t<T>, int> || std::same_as<std::remove_cv_t<T>, long> || std::same_as<std::remove_cv_t<T>, long long> ||
+                            std::same_as<std::remove_cv_t<T>, unsigned int> || std::same_as<std::remove_cv_t<T>, unsigned long> || std::same_as<std::remove_cv_t<T>, unsigned long long> ||
+                            std::same_as<std::remove_cv_t<T>, float> || std::same_as<std::remove_cv_t<T>, double> || std::same_as<std::remove_cv_t<T>, long double>;
 
 namespace detail {
 
@@ -1614,39 +1608,154 @@ template <typename T>
     return std::pair{buffer, i};
   }
 
-  auto integral = static_cast<long long>(value);
-
-  // 小数部は 10^p 倍して四捨五入した整数として扱う（1 桁ずつ切り捨てると
-  // 0.57 → "0.56" のように二進表現の誤差が出る）。long long に収まる 18 桁までを
-  // 丸め対象とし、それより下位の桁は 0 で埋める。
   auto const p = std::min(std::max(0, precision), static_cast<int>(buffer.size()) - 22);
-  auto const round_digits = std::min(p, 18);
-  auto scale = 1LL;
-  for (auto const _ : std::views::iota(0, round_digits)) {
-    scale *= 10;
-  }
-  auto const scaled = (value - static_cast<double>(integral)) * static_cast<double>(scale) + 0.5;
-  auto frac_digits = static_cast<long long>(scaled);
-  if (frac_digits >= scale) {
-    // 0.999.. が繰り上がって整数部に桁上がりする
-    frac_digits -= scale;
-    ++integral;
+
+  // double の正確な値 M * 2^exp2 を求め、value * 10^p = M * 5^p * 2^(exp2 + p) を
+  // 固定長の多倍長整数で計算する。2 進の指数部が負なら 2 のべき乗で割って
+  // 最近接切り上げ（四捨五入）し、10^p 倍した整数から小数を直接取り出す。
+  // これにより 2^-54 の差や高精度側で double の ULP に丸めを潰される問題を避ける。
+  auto const bits = std::bit_cast<std::uint64_t>(value);
+  auto const exp_bits = static_cast<int>((bits >> 52) & 0x7FFU);
+  auto mantissa = bits & 0xFFFFFFFFFFFFFULL;
+  auto exp2 = -1074;
+  if (exp_bits != 0) {
+    mantissa |= std::uint64_t{1} << 52;
+    exp2 = exp_bits - 1075;
   }
 
-  auto [int_data, int_len] = to_dec_chars(integral);
-  for (auto const j : std::views::iota(0uz, int_len)) {
-    buffer[i++] = int_data[j];
+  // M * 5^p < 2^114、シフト後も value * 10^p < 2^150 なので 160 bit で足りる
+  auto limbs = std::array<std::uint32_t, 5>{};
+  limbs[0] = static_cast<std::uint32_t>(mantissa);
+  limbs[1] = static_cast<std::uint32_t>(mantissa >> 32);
+  // 5^13 は 32bit に収まるので 2 回の乗算で 5^p (p <= 26) を掛ける
+  for (auto remaining = p; remaining > 0;) {
+    auto const chunk = remaining > 13 ? 13 : remaining;
+    auto factor = std::uint32_t{1};
+    for (auto const _ : std::views::iota(0, chunk)) {
+      (void)_;
+      factor *= 5U;
+    }
+    std::uint64_t carry = 0;
+    for (auto& limb : limbs) {
+      auto const cur = static_cast<std::uint64_t>(limb) * factor + carry;
+      limb = static_cast<std::uint32_t>(cur);
+      carry = cur >> 32;
+    }
+    remaining -= chunk;
+  }
+
+  auto const shift = exp2 + p;
+  if (shift >= 0) {
+    auto const word_shift = static_cast<unsigned>(shift / 32);
+    auto const bit_shift = static_cast<unsigned>(shift % 32);
+    for (auto j = limbs.size(); j-- > 0;) {
+      auto out = 0u;
+      if (j >= word_shift) {
+        out = limbs[j - word_shift] << bit_shift;
+        if (bit_shift != 0 && j > word_shift) {
+          out |= limbs[j - word_shift - 1] >> (32 - bit_shift);
+        }
+      }
+      limbs[j] = out;
+    }
+  } else {
+    auto const k = -shift;
+    auto const round_bit = k - 1;
+    bool round_up = false;
+    if (round_bit < static_cast<int>(limbs.size() * 32)) {
+      round_up = ((limbs[static_cast<size_t>(round_bit) / 32] >> (round_bit % 32)) & 1U) != 0;
+    }
+    auto const word_shift = static_cast<unsigned>(k / 32);
+    auto const bit_shift = static_cast<unsigned>(k % 32);
+    for (auto j = 0uz; j < limbs.size(); ++j) {
+      auto out = 0u;
+      if (j + word_shift < limbs.size()) {
+        out = limbs[j + word_shift] >> bit_shift;
+        if (bit_shift != 0 && j + word_shift + 1 < limbs.size()) {
+          out |= limbs[j + word_shift + 1] << (32 - bit_shift);
+        }
+      }
+      limbs[j] = out;
+    }
+    if (round_up) {
+      for (auto& limb : limbs) {
+        ++limb;
+        if (limb != 0) {
+          break;
+        }
+      }
+    }
+  }
+
+  // 10^p 倍された整数を下位から 10 進数字へ変換する。10^9 ずつ割って
+  // 9 桁チャンクを取り出し、5 桁以上の値でも少ない回数で変換する。
+  auto digits = std::array<char, 48>{};
+  auto ndigits = 0uz;
+  auto is_zero = true;
+  for (auto const limb : limbs) {
+    if (limb != 0) {
+      is_zero = false;
+      break;
+    }
+  }
+  if (is_zero) {
+    digits[ndigits++] = '0';
+  } else {
+    auto tmp = limbs;
+    auto emit_chunk = [&digits, &ndigits](std::uint32_t chunk) {
+      for (auto const _ : std::views::iota(0, 9)) {
+        (void)_;
+        digits[ndigits++] = static_cast<char>('0' + chunk % 10U);
+        chunk /= 10U;
+      }
+    };
+    while (true) {
+      auto any = false;
+      for (auto const limb : tmp) {
+        if (limb != 0) {
+          any = true;
+          break;
+        }
+      }
+      if (!any) {
+        break;
+      }
+      std::uint64_t rem = 0;
+      for (auto j = tmp.size(); j-- > 0;) {
+        auto const cur = (rem << 32) | tmp[j];
+        tmp[j] = static_cast<std::uint32_t>(cur / 1000000000ULL);
+        rem = cur % 1000000000ULL;
+      }
+      emit_chunk(static_cast<std::uint32_t>(rem));
+    }
+    while (ndigits > 1 && digits[ndigits - 1] == '0') {
+      --ndigits;
+    }
   }
 
   if (p > 0) {
-    buffer[i++] = '.';
-    for (auto d = round_digits - 1; d >= 0; --d) {
-      buffer[i + static_cast<size_t>(d)] = static_cast<char>('0' + frac_digits % 10);
-      frac_digits /= 10;
-    }
-    i += static_cast<size_t>(round_digits);
-    for (auto const _ : std::views::iota(round_digits, p)) {
+    if (static_cast<size_t>(p) >= ndigits) {
       buffer[i++] = '0';
+      buffer[i++] = '.';
+      for (auto const _ : std::views::iota(ndigits, static_cast<size_t>(p))) {
+        (void)_;
+        buffer[i++] = '0';
+      }
+      for (auto j = ndigits; j-- > 0;) {
+        buffer[i++] = digits[j];
+      }
+    } else {
+      for (auto j = ndigits; j-- > static_cast<size_t>(p);) {
+        buffer[i++] = digits[j];
+      }
+      buffer[i++] = '.';
+      for (auto j = static_cast<size_t>(p); j-- > 0;) {
+        buffer[i++] = digits[j];
+      }
+    }
+  } else {
+    for (auto j = ndigits; j-- > 0;) {
+      buffer[i++] = digits[j];
     }
   }
   return std::pair{buffer, i};
@@ -2207,8 +2316,8 @@ namespace frozenchars {
  *         桁あふれは std::errc::result_out_of_range を保持する expected
  */
 template <typename T, size_t N>
-[[nodiscard]] auto constexpr parse_number(FrozenString<N> const& str) noexcept
-  -> std::expected<T, std::errc> {
+  requires ParseNumberTarget<T>
+[[nodiscard]] auto constexpr parse_number(FrozenString<N> const& str) noexcept -> std::expected<T, std::errc> {
   auto const sv = str.sv();
   if (sv.empty()) {
     return std::unexpected(std::errc::invalid_argument);
@@ -2243,7 +2352,7 @@ template <typename T, size_t N>
       }
     }
 
-    if (start >= sv.size() && base != 10) {
+    if (start >= sv.size()) {
       return std::unexpected(std::errc::invalid_argument);
     }
 
@@ -2266,6 +2375,18 @@ template <typename T, size_t N>
 #if FROZENCHARS_HAS_CHARCONV == 0
     // charconv が無い環境では手動パース
     {
+      // 不正文字は桁あふれより前に invalid_argument として返す（浮動小数点版と統一）
+      auto const is_valid_digit = [base](char c) noexcept {
+        if (c >= '0' && c <= '9') {
+          return c - '0' < base;
+        }
+        return base == 16 && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'));
+      };
+      for (size_t j = start; j < sv.size(); ++j) {
+        if (!is_valid_digit(sv[j])) {
+          return std::unexpected(std::errc::invalid_argument);
+        }
+      }
       unsigned long long acc = 0;
       for (size_t i = start; i < sv.size(); ++i) {
         char c = sv[i];
@@ -2313,27 +2434,21 @@ template <typename T, size_t N>
     if constexpr (std::same_as<T, unsigned long long>) {
       T res = 0;
       auto const [ptr, ec] = std::from_chars(sv.data() + start, sv.data() + sv.size(), res, base);
-      if (ec == std::errc::invalid_argument) {
+      if (ec == std::errc::invalid_argument || ptr != sv.data() + sv.size()) {
         return std::unexpected(std::errc::invalid_argument);
       }
       if (ec == std::errc::result_out_of_range) {
         return std::unexpected(std::errc::result_out_of_range);
-      }
-      if (ptr != sv.data() + sv.size()) {
-        return std::unexpected(std::errc::invalid_argument);
       }
       return res;
     } else if constexpr (std::unsigned_integral<T>) {
       unsigned long long res = 0;
       auto const [ptr, ec] = std::from_chars(sv.data() + start, sv.data() + sv.size(), res, base);
-      if (ec == std::errc::invalid_argument) {
+      if (ec == std::errc::invalid_argument || ptr != sv.data() + sv.size()) {
         return std::unexpected(std::errc::invalid_argument);
       }
       if (ec == std::errc::result_out_of_range) {
         return std::unexpected(std::errc::result_out_of_range);
-      }
-      if (ptr != sv.data() + sv.size()) {
-        return std::unexpected(std::errc::invalid_argument);
       }
       if (res > static_cast<unsigned long long>(std::numeric_limits<T>::max())) {
         return std::unexpected(std::errc::result_out_of_range);
@@ -2342,14 +2457,11 @@ template <typename T, size_t N>
     } else {
       unsigned long long res = 0;
       auto const [ptr, ec] = std::from_chars(sv.data() + start, sv.data() + sv.size(), res, base);
-      if (ec == std::errc::invalid_argument) {
+      if (ec == std::errc::invalid_argument || ptr != sv.data() + sv.size()) {
         return std::unexpected(std::errc::invalid_argument);
       }
       if (ec == std::errc::result_out_of_range) {
         return std::unexpected(std::errc::result_out_of_range);
-      }
-      if (ptr != sv.data() + sv.size()) {
-        return std::unexpected(std::errc::invalid_argument);
       }
       if (neg) {
         auto const max_abs = static_cast<unsigned long long>(std::numeric_limits<T>::max()) + 1ULL;
@@ -2664,8 +2776,8 @@ template <typename T, size_t N>
  *         桁あふれは std::errc::result_out_of_range を保持する expected
  */
 template <typename T, size_t N>
-[[nodiscard]] auto constexpr parse_number(char const (&str)[N]) noexcept
-  -> std::expected<T, std::errc> {
+  requires ParseNumberTarget<T>
+[[nodiscard]] auto constexpr parse_number(char const (&str)[N]) noexcept -> std::expected<T, std::errc> {
   return parse_number<T>(FrozenString{str});
 }
 

@@ -17,6 +17,7 @@
 #endif
 #include <limits>
 
+#include "concepts.hpp"
 #include "string.hpp"
 
 namespace frozenchars::detail {
@@ -256,8 +257,8 @@ namespace frozenchars {
  *         桁あふれは std::errc::result_out_of_range を保持する expected
  */
 template <typename T, size_t N>
-[[nodiscard]] auto constexpr parse_number(FrozenString<N> const& str) noexcept
-  -> std::expected<T, std::errc> {
+  requires ParseNumberTarget<T>
+[[nodiscard]] auto constexpr parse_number(FrozenString<N> const& str) noexcept -> std::expected<T, std::errc> {
   auto const sv = str.sv();
   if (sv.empty()) {
     return std::unexpected(std::errc::invalid_argument);
@@ -292,7 +293,7 @@ template <typename T, size_t N>
       }
     }
 
-    if (start >= sv.size() && base != 10) {
+    if (start >= sv.size()) {
       return std::unexpected(std::errc::invalid_argument);
     }
 
@@ -315,6 +316,18 @@ template <typename T, size_t N>
 #if FROZENCHARS_HAS_CHARCONV == 0
     // charconv が無い環境では手動パース
     {
+      // 不正文字は桁あふれより前に invalid_argument として返す（浮動小数点版と統一）
+      auto const is_valid_digit = [base](char c) noexcept {
+        if (c >= '0' && c <= '9') {
+          return c - '0' < base;
+        }
+        return base == 16 && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'));
+      };
+      for (size_t j = start; j < sv.size(); ++j) {
+        if (!is_valid_digit(sv[j])) {
+          return std::unexpected(std::errc::invalid_argument);
+        }
+      }
       unsigned long long acc = 0;
       for (size_t i = start; i < sv.size(); ++i) {
         char c = sv[i];
@@ -362,27 +375,21 @@ template <typename T, size_t N>
     if constexpr (std::same_as<T, unsigned long long>) {
       T res = 0;
       auto const [ptr, ec] = std::from_chars(sv.data() + start, sv.data() + sv.size(), res, base);
-      if (ec == std::errc::invalid_argument) {
+      if (ec == std::errc::invalid_argument || ptr != sv.data() + sv.size()) {
         return std::unexpected(std::errc::invalid_argument);
       }
       if (ec == std::errc::result_out_of_range) {
         return std::unexpected(std::errc::result_out_of_range);
-      }
-      if (ptr != sv.data() + sv.size()) {
-        return std::unexpected(std::errc::invalid_argument);
       }
       return res;
     } else if constexpr (std::unsigned_integral<T>) {
       unsigned long long res = 0;
       auto const [ptr, ec] = std::from_chars(sv.data() + start, sv.data() + sv.size(), res, base);
-      if (ec == std::errc::invalid_argument) {
+      if (ec == std::errc::invalid_argument || ptr != sv.data() + sv.size()) {
         return std::unexpected(std::errc::invalid_argument);
       }
       if (ec == std::errc::result_out_of_range) {
         return std::unexpected(std::errc::result_out_of_range);
-      }
-      if (ptr != sv.data() + sv.size()) {
-        return std::unexpected(std::errc::invalid_argument);
       }
       if (res > static_cast<unsigned long long>(std::numeric_limits<T>::max())) {
         return std::unexpected(std::errc::result_out_of_range);
@@ -391,14 +398,11 @@ template <typename T, size_t N>
     } else {
       unsigned long long res = 0;
       auto const [ptr, ec] = std::from_chars(sv.data() + start, sv.data() + sv.size(), res, base);
-      if (ec == std::errc::invalid_argument) {
+      if (ec == std::errc::invalid_argument || ptr != sv.data() + sv.size()) {
         return std::unexpected(std::errc::invalid_argument);
       }
       if (ec == std::errc::result_out_of_range) {
         return std::unexpected(std::errc::result_out_of_range);
-      }
-      if (ptr != sv.data() + sv.size()) {
-        return std::unexpected(std::errc::invalid_argument);
       }
       if (neg) {
         auto const max_abs = static_cast<unsigned long long>(std::numeric_limits<T>::max()) + 1ULL;
@@ -713,8 +717,8 @@ template <typename T, size_t N>
  *         桁あふれは std::errc::result_out_of_range を保持する expected
  */
 template <typename T, size_t N>
-[[nodiscard]] auto constexpr parse_number(char const (&str)[N]) noexcept
-  -> std::expected<T, std::errc> {
+  requires ParseNumberTarget<T>
+[[nodiscard]] auto constexpr parse_number(char const (&str)[N]) noexcept -> std::expected<T, std::errc> {
   return parse_number<T>(FrozenString{str});
 }
 

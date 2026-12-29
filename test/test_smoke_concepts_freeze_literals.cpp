@@ -3,7 +3,9 @@
 
 #include "catch2/catch_all.hpp"
 
+#include <bit>
 #include <concepts>
+#include <cstdint>
 #include <limits>
 #include <type_traits>
 
@@ -53,6 +55,15 @@ TEST_CASE("Hex/Bin/Oct/Precision freeze yields expected string", "[freeze][conce
   STATIC_CHECK(freeze(Precision{-0.0, 2}).sv() == "-0.00");
   STATIC_CHECK(freeze(Precision{2.5, 0}).sv() == "3");
   STATIC_CHECK(freeze(Precision{1.5, 20}).sv() == "1.50000000000000000000");
+  STATIC_CHECK(freeze(Precision{1.5, 26}).sv() == "1.50000000000000000000000000");
+  // 0.5 の直前（0.5 - 2^-54）は正確な値が 0.5 未満なので 0 に丸める
+  STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x3FDFFFFFFFFFFFFF}), 0}).sv() == "0");
+  // 高精度でも double の ULP に丸めを潰されず正確に丸める
+  STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x3FEFFFFFFFFFFFFF}), 16}).sv() == "0.9999999999999999");
+  STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x3FEFFFFFFFFFFFFF}), 26}).sv() == "0.99999999999999988897769754");
+  // 15 桁以下でも double 演算の +0.5 丸めによる誤切り上げ・二重丸めを起こさない
+  STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x3FA9999999999999}), 1}).sv() == "0.0");
+  STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x3FEFFFFFFFFFFFFB}), 15}).sv() == "0.999999999999999");
   STATIC_CHECK(freeze(42).sv() == "42");
   STATIC_CHECK(freeze(-42).sv() == "-42");
   STATIC_CHECK(freeze(true).sv() == "true");

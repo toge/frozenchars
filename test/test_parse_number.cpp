@@ -90,6 +90,11 @@ static_assert([] {
   return v.has_value() && *v == 2e-307;
 }());
 static_assert(parse_number<double>("1."_fs + repeat_char<1139, '9'>() + "e-324"_fs).error() == std::errc::result_out_of_range);
+// 不正文字は桁あふれより優先して invalid_argument を返す
+static_assert(parse_number<long long>("999999999999999999999999999xyz"_fs).error() == std::errc::invalid_argument);
+static_assert(parse_number<unsigned long long>("999999999999999999999999999xyz"_fs).error() == std::errc::invalid_argument);
+static_assert(parse_number<long long>("999999999999999999999999999"_fs).error() == std::errc::result_out_of_range);
+static_assert(parse_number<unsigned long long>("999999999999999999999999999"_fs).error() == std::errc::result_out_of_range);
 // big_uint の容量境界ちょうどまで使えること
 static_assert([] {
   detail::big_uint<2> value{};
@@ -204,6 +209,35 @@ TEST_CASE("parse_number reports runtime errors via expected", "[parse_number]") 
   check_invalid(parse_number<double>(invalid_exponent));
   check_range(parse_number<double>(float_overflow));
   check_range(parse_number<int>(int_overflow));
+}
+
+TEST_CASE("parse_number integer error priority prefers invalid_argument over out_of_range", "[parse_number]") {
+  auto constexpr overflow_with_suffix = "999999999999999999999999999xyz"_fs;
+  auto constexpr overflow_only = "999999999999999999999999999"_fs;
+  auto constexpr invalid_hex = "0xFFFFFFFFFFFFFFFFFFFFFFFFG"_fs;
+  auto constexpr overflow_hex = "0xFFFFFFFFFFFFFFFFFFFFFFFF"_fs;
+
+  auto const check_invalid = [](auto const& v) {
+    REQUIRE_FALSE(v.has_value());
+    REQUIRE(v.error() == std::errc::invalid_argument);
+  };
+  auto const check_range = [](auto const& v) {
+    REQUIRE_FALSE(v.has_value());
+    REQUIRE(v.error() == std::errc::result_out_of_range);
+  };
+
+  check_invalid(parse_number<int>(overflow_with_suffix));
+  check_invalid(parse_number<long long>(overflow_with_suffix));
+  check_invalid(parse_number<unsigned>(overflow_with_suffix));
+  check_invalid(parse_number<unsigned long long>(overflow_with_suffix));
+  check_invalid(parse_number<long long>(invalid_hex));
+  check_invalid(parse_number<unsigned long long>(invalid_hex));
+  check_range(parse_number<int>(overflow_only));
+  check_range(parse_number<long long>(overflow_only));
+  check_range(parse_number<unsigned>(overflow_only));
+  check_range(parse_number<unsigned long long>(overflow_only));
+  check_range(parse_number<long long>(overflow_hex));
+  check_range(parse_number<unsigned long long>(overflow_hex));
 }
 
 TEST_CASE("parse_number float exponent range", "[parse_number]") {

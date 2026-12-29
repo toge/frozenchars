@@ -1094,6 +1094,18 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME parse_number_bool
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/parse_number_bool.cpp
+  EXPECTED_TEXT "ParseNumberTarget"
+)
+
+add_compile_fail_test(
+  NAME parse_number_int128
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/parse_number_int128.cpp
+  EXPECTED_TEXT "ParseNumberTarget"
+)
+
+add_compile_fail_test(
   NAME chrono_format_iso_datetime_year_out_of_range
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/chrono_format_iso_datetime_year_out_of_range.cpp
   EXPECTED_TEXT "format_iso_datetime: year must be in 0..9999"
