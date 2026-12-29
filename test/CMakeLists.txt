@@ -1183,3 +1183,40 @@ add_compile_fail_test(
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/make_querystring_unpaired_scalar.cpp
   EXPECTED_TEXT "make_querystring requires scalar key-value pairs to be adjacent"
 )
+
+add_compile_fail_test(
+  NAME string_ops_repeat_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_repeat_overflow.cpp
+  EXPECTED_TEXT "repeat: result size overflows size_t"
+)
+
+add_compile_fail_test(
+  NAME string_ops_repeat_char_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_repeat_char_overflow.cpp
+  EXPECTED_TEXT "repeat_char: Count must be less than SIZE_MAX"
+)
+
+add_compile_fail_test(
+  NAME string_ops_abbreviate_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_abbreviate_overflow.cpp
+  EXPECTED_TEXT "abbreviate: MaxLen must be less than SIZE_MAX"
+)
+
+add_compile_fail_test(
+  NAME string_ops_indent_width_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_indent_width_overflow.cpp
+  EXPECTED_TEXT "indent: IndentWidth must be less than SIZE_MAX"
+)
+
+add_compile_fail_test(
+  NAME string_ops_indent_size_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_indent_size_overflow.cpp
+  EXPECTED_TEXT "indent: result size overflows size_t"
+)
+
+add_compile_fail_test(
+  NAME string_ops_convert_linebreak_invalid
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_convert_linebreak_invalid.cpp
+  EXPECTED_TEXT "convert_linebreak: invalid LineBreak value"
+)
+

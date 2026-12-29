@@ -976,6 +976,20 @@ TEST_CASE("sql_uppercase_keywords", "[minifier]")
     "CREATE TABLE IF NOT EXISTS users (id INT PRIMARY KEY, name VARCHAR(100) NOT NULL)");
   REQUIRE(q7.sv() ==
     "CREATE TABLE IF NOT EXISTS users (id INT PRIMARY KEY, name VARCHAR(100) NOT NULL)");
+
+  // "/*/" をブロックコメント終端と誤認しない
+  auto constexpr q8 = sql_uppercase_keywords("/*/ select 1 */"_fs);
+  static_assert(q8.sv() == "/*/ select 1 */");
+  REQUIRE(q8.sv() == "/*/ select 1 */");
+
+  auto constexpr q9 = sql_uppercase_keywords("select /*/ select 1 */ from t"_fs);
+  static_assert(q9.sv() == "SELECT /*/ select 1 */ FROM t");
+  REQUIRE(q9.sv() == "SELECT /*/ select 1 */ FROM t");
+
+  // T-SQL ブラケット識別子内の "]]" エスケープ
+  auto constexpr q10 = sql_uppercase_keywords("select [a]]select] from t"_fs);
+  static_assert(q10.sv() == "SELECT [a]]select] FROM t");
+  REQUIRE(q10.sv() == "SELECT [a]]select] FROM t");
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

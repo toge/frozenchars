@@ -3177,6 +3177,8 @@ template <FrozenString To, size_t N>
  */
 template <LineBreak From, LineBreak To, size_t N>
 [[nodiscard]] consteval auto convert_linebreak(FrozenString<N> const& str) noexcept {
+  static_assert(From == LineBreak::Br || From == LineBreak::EscN || From == LineBreak::Nl, "convert_linebreak: invalid LineBreak value");
+  static_assert(To == LineBreak::Br || To == LineBreak::EscN || To == LineBreak::Nl, "convert_linebreak: invalid LineBreak value");
   if constexpr (From == To)
     return str;
 
@@ -3328,6 +3330,7 @@ template <size_t Width, char Fill, size_t N>
 template <size_t Count, size_t N>
 [[nodiscard]] auto consteval repeat(FrozenString<N> const& str) noexcept {
   auto constexpr UNIT_LEN = N > 0 ? N - 1 : 0;
+  static_assert(UNIT_LEN == 0 || Count <= (std::numeric_limits<size_t>::max() - 1) / UNIT_LEN, "repeat: result size overflows size_t");
   auto constexpr NEW_SIZE = UNIT_LEN * Count + 1;
 
   auto       res    = FrozenString<NEW_SIZE>{};
@@ -3541,6 +3544,7 @@ template <size_t N>
  */
 template <size_t Count, char Ch>
 [[nodiscard]] auto consteval repeat_char() noexcept -> FrozenString<Count + 1> {
+  static_assert(Count < std::numeric_limits<size_t>::max(), "repeat_char: Count must be less than SIZE_MAX");
   auto res = FrozenString<Count + 1>{};
   for (auto i = 0uz; i < Count; ++i) {
     res.buffer[i] = Ch;
@@ -3555,6 +3559,7 @@ template <size_t Count, char Ch>
  */
 template <size_t MaxLen, size_t N>
 [[nodiscard]] auto consteval abbreviate(FrozenString<N> const& str) noexcept -> FrozenString<std::max(N, MaxLen + 1)> {
+  static_assert(MaxLen < std::numeric_limits<size_t>::max(), "abbreviate: MaxLen must be less than SIZE_MAX");
   return abbreviate<MaxLen, FrozenString<4>{"..."}>(str);
 }
 
@@ -3567,6 +3572,7 @@ template <size_t MaxLen, size_t N>
 template <size_t MaxLen, auto Suffix, size_t N>
   requires detail::is_frozen_string_v<decltype(Suffix)>
 [[nodiscard]] auto consteval abbreviate(FrozenString<N> const& str) noexcept -> FrozenString<std::max(N, MaxLen + 1)> {
+  static_assert(MaxLen < std::numeric_limits<size_t>::max(), "abbreviate: MaxLen must be less than SIZE_MAX");
   if (str.length <= MaxLen) {
     return str;
   }
@@ -4208,8 +4214,26 @@ template <FrozenString Delim, size_t ElemN, size_t Count>
 template <FrozenString Delim, typename... Args>
   requires(sizeof...(Args) > 0)
 [[nodiscard]] auto consteval join(Args const&... args) noexcept {
-  auto const arr = std::array<FrozenString<2048>, sizeof...(Args)>{freeze(args)...};
-  return join<Delim>(arr);
+  constexpr auto NEW_SIZE = (sizeof(freeze(args).buffer) + ... + 0uz) + Delim.size() * (sizeof...(Args) - 1) + 1;
+  auto res = FrozenString<NEW_SIZE>{};
+  auto offset = 0uz;
+  auto first = true;
+  auto const append = [&](auto const& arg) {
+    if (!first) {
+      for (auto const c : Delim.sv()) {
+        res.buffer[offset++] = c;
+      }
+    }
+    first = false;
+    auto const fs = freeze(arg);
+    for (auto const c : fs.sv()) {
+      res.buffer[offset++] = c;
+    }
+  };
+  (append(args), ...);
+  res.buffer[offset] = '\0';
+  res.length = offset;
+  return res;
 }
 
 /**
@@ -4986,6 +5010,11 @@ template <size_t N>
     if (in_bracket) {
       res.buffer[offset++] = c;
       if (c == ']') {
+        if (i + 1 < str.length && str.buffer[i + 1] == ']') {
+          res.buffer[offset++] = ']';
+          i += 2;
+          continue;
+        }
         in_bracket = false;
       }
       ++i;
@@ -5001,14 +5030,16 @@ template <size_t N>
     }
 
     if (c == '/' && i + 1 < str.length && str.buffer[i + 1] == '*') {
+      // 開き "/*" を先に消費してから終端 "*/" を探す（"/*/" を即終端と誤認しない）
+      res.buffer[offset++] = str.buffer[i++];
+      res.buffer[offset++] = str.buffer[i++];
       while (i < str.length) {
-        res.buffer[offset++] = str.buffer[i];
         if (str.buffer[i] == '*' && i + 1 < str.length && str.buffer[i + 1] == '/') {
-          res.buffer[offset++] = str.buffer[i + 1];
-          i += 2;
+          res.buffer[offset++] = str.buffer[i++];
+          res.buffer[offset++] = str.buffer[i++];
           break;
         }
-        ++i;
+        res.buffer[offset++] = str.buffer[i++];
       }
       continue;
     }
@@ -5399,6 +5430,8 @@ template <typename T>
  */
 template <size_t IndentWidth, char IndentChar = '\t', size_t N>
 [[nodiscard]] auto consteval indent(FrozenString<N> const& str) noexcept {
+  static_assert(IndentWidth < std::numeric_limits<size_t>::max(), "indent: IndentWidth must be less than SIZE_MAX");
+  static_assert(IndentWidth == std::numeric_limits<size_t>::max() || N <= (std::numeric_limits<size_t>::max() - 1) / (IndentWidth + 1), "indent: result size overflows size_t");
   constexpr auto MAX_SIZE = N * (IndentWidth + 1) + 1;
   auto           res      = FrozenString<MAX_SIZE>{};
   auto           offset   = 0uz;

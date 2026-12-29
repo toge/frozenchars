@@ -395,6 +395,18 @@ TEST_CASE("variadic join") {
   auto constexpr res2 = join<" - ">("one"_fs, "two"_fs);
   static_assert(res2.sv() == "one - two");
   REQUIRE(res2.sv() == "one - two");
+
+  // 結果バッファは各引数のバッファ長 + 区切り + 終端のみ（2048 固定を廃止）
+  auto constexpr small = join<",">("a"_fs, "b"_fs, "c"_fs);
+  static_assert(sizeof(small.buffer) == 9);
+
+  // 2048 バイト超の引数も受け付ける
+  auto constexpr big = join<",">("x"_fs, repeat_char<2100, 'a'>(), "y"_fs);
+  static_assert(big.sv().size() == 2104);
+  static_assert(big.sv().front() == 'x');
+  static_assert(big.sv()[1] == ',');
+  static_assert(big.sv().back() == 'y');
+  REQUIRE(big.sv().size() == 2104);
 }
 
 TEST_CASE("pad_left") {
