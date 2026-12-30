@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-30
+
 ### Changed
 
 - `frozen_trie_index` / `frozen_trie_set` / `frozen_trie_map`: **挙動変更**。`keys()` が返すキー配列を宣言順から辞書順に変更し、宣言順のキー配列を返す `keys_in_declaration_order()` を追加した。イテレーション順は宣言順のまま。
@@ -29,7 +31,7 @@
 
 ### Deprecated
 
-- `json::crush` / `json::uncrush` / `json::compress` / `json::decompress` / `json::crush_compress`: JSON 圧縮・クラッシュ実装を [yase-json](https://github.com/toge/yase-json) へ移管する方針のため deprecated にした。0.11.0 で削除予定。移管先の対応 API は `yase_json::try_crush` / `try_uncrush` / `try_compress` / `try_decompress`。
+- `json::crush` / `json::uncrush` / `json::compress` / `json::decompress` / `json::crush_compress`: JSON 圧縮・クラッシュ実装を [yase-json](https://github.com/toge/yase-json)（[v0.0.1](https://github.com/toge/yase-json/releases/tag/v0.0.1)）へ移管したため deprecated にした。0.11.0 で削除予定。移管先の対応 API は `yase_json::try_crush` / `try_uncrush` / `try_compress` / `try_decompress`。
 
 ### Fixed
 
@@ -310,7 +312,8 @@
 
 - 一部機能に既知の不具合が残存しています（詳細は Issue を参照）。
 
-[Unreleased]: https://github.com/toge/frozenchars/compare/v0.10.3...HEAD
+[Unreleased]: https://github.com/toge/frozenchars/compare/v0.10.4...HEAD
+[0.10.4]: https://github.com/toge/frozenchars/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/toge/frozenchars/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/toge/frozenchars/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/toge/frozenchars/compare/v0.10.0...v0.10.1
