@@ -9477,7 +9477,8 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
             --frame.bracket_depth;
           break;
         case '?': {
-          auto const non_ternary_q = (i + 1 < len && (input[i + 1] == '.' || input[i + 1] == '?')) || (i > 0 && input[i - 1] == '?');
+          auto const optional_chain = i + 1 < len && input[i + 1] == '.' && !(i + 2 < len && input[i + 2] >= '0' && input[i + 2] <= '9');
+          auto const non_ternary_q = (optional_chain || (i + 1 < len && input[i + 1] == '?')) || (i > 0 && input[i - 1] == '?');
           if (non_ternary_q) {
           } else {
             frame.ternary.on_question(frame.brace_depth + frame.paren_depth + frame.bracket_depth);
@@ -9639,7 +9640,8 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
         --bracket_depth;
       break;
     case '?': {
-      auto const non_ternary_q = (i + 1 < len && (input[i + 1] == '.' || input[i + 1] == '?')) || (i > 0 && input[i - 1] == '?');
+      auto const optional_chain = i + 1 < len && input[i + 1] == '.' && !(i + 2 < len && input[i + 2] >= '0' && input[i + 2] <= '9');
+      auto const non_ternary_q = (optional_chain || (i + 1 < len && input[i + 1] == '?')) || (i > 0 && input[i - 1] == '?');
       if (non_ternary_q) {
       } else {
         ternary.on_question(brace_depth + paren_depth + bracket_depth);
