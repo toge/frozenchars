@@ -406,6 +406,42 @@ template <std::size_t MaxStrings, std::size_t N, std::size_t Count>
   return arr;
 }
 
+/// @brief 文字列ビュー配列から完全衝突ゼロの 1 段ハッシュテーブルを構築する
+template <std::size_t TableSize, std::size_t Count>
+[[nodiscard]] consteval auto find_lookup_seed_from_views(std::array<std::string_view, Count> const& key_views) noexcept
+    -> detail::lookup_seed_result<TableSize, Count> {
+  using result_t = detail::lookup_seed_result<TableSize, Count>;
+  using index_t = typename result_t::index_t;
+  constexpr auto mask = TableSize - 1;
+  constexpr auto kSeedLimit = 1'000'000u;
+  constexpr auto kWordCount = (TableSize + 63uz) / 64uz;
+  for (auto seed = 0u; seed < kSeedLimit; ++seed) {
+    std::array<std::uint64_t, kWordCount> used{};
+    std::array<std::uint32_t, Count> slots{};
+    auto collision = false;
+    for (auto i = 0uz; i < Count; ++i) {
+      auto const slot = static_cast<std::size_t>(detail::hash_impl(key_views[i], seed) & mask);
+      auto const word_bit = 1ull << (slot & 63uz);
+      auto& word = used[slot / 64uz];
+      if ((word & word_bit) != 0) {
+        collision = true;
+        break;
+      }
+      word |= word_bit;
+      slots[i] = static_cast<std::uint32_t>(slot);
+    }
+    if (!collision) {
+      std::array<index_t, TableSize> table{};
+      table.fill(static_cast<index_t>(-1));
+      for (auto i = 0uz; i < Count; ++i) {
+        table[slots[i]] = static_cast<index_t>(i);
+      }
+      return result_t{seed, table};
+    }
+  }
+  FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: failed to find collision-free hash seed");
+}
+
 } // namespace detail::fregex
 
 /// @brief デフォルトのドット文字集合（`.` がマッチする文字）
@@ -434,24 +470,156 @@ struct frozen_regex {
     return arr;
   }();
 
-  /// @brief 存在するキー長の集合（長さによる O(1) 早期棄却用）
-  static constexpr auto valid_lengths_ = [] {
-    std::array<bool, max_length_v + 1> table{};
-    for (auto const& k : key_views_) table[k.size()] = true;
-    return table;
+  using index_t = detail::index_type_t<count_v>;
+
+  /// @brief 列挙されたキーの最小長
+  static constexpr std::size_t min_length_v = [] {
+    auto min_len = max_length_v;
+    for (auto const& k : key_views_) {
+      if (k.size() < min_len) {
+        min_len = k.size();
+      }
+    }
+    return min_len;
   }();
 
-  /// @brief CHD 2 段ハッシュテーブル（contains 用）
-  static constexpr auto chd_bucket_count_ = detail::next_pow2(count_v);
-  static constexpr auto chd_table_size_ = detail::next_pow2(count_v * 2);
-  static constexpr auto chd_ =
-    detail::build_chd<chd_bucket_count_, chd_table_size_>(key_views_);
+  /// @brief 全キーが同一長か
+  static constexpr bool all_same_length_v = (min_length_v == max_length_v);
 
-  /// @brief 指定文字列がパターンにマッチするかを判定（長さ棄却 + CHD 2 段ハッシュで O(1)）
+  /// @brief 全キー長が一意か
+  static constexpr bool all_lengths_unique_v = [] {
+    std::array<std::size_t, count_v> lens{};
+    for (auto i = 0uz; i < count_v; ++i) {
+      lens[i] = key_views_[i].size();
+    }
+    std::ranges::sort(lens);
+    return std::ranges::adjacent_find(lens) == lens.end();
+  }();
+
+  static constexpr std::size_t k_length_table_limit_ = 64uz;
+  static constexpr std::size_t k_lookup_threshold_ = 64uz;
+
+  static constexpr bool use_single_literal_ = (count_v == 1);
+  static constexpr bool use_single_char_lut_ = !use_single_literal_ && (min_length_v == 1 && max_length_v == 1);
+  static constexpr bool use_length_to_index_ = !use_single_literal_ && !use_single_char_lut_ && all_lengths_unique_v && (max_length_v < k_length_table_limit_);
+  static constexpr bool use_lookup_table_ = !use_single_literal_ && !use_single_char_lut_ && !use_length_to_index_ && (count_v <= k_lookup_threshold_);
+  static constexpr bool use_chd_ = !use_single_literal_ && !use_single_char_lut_ && !use_length_to_index_ && !use_lookup_table_;
+
+  static constexpr bool use_length_mask_ = (use_lookup_table_ || use_chd_) && !all_same_length_v && (max_length_v < k_length_table_limit_);
+  static constexpr bool use_length_array_ = (use_lookup_table_ || use_chd_) && !all_same_length_v && (max_length_v >= k_length_table_limit_);
+
+  /// @brief 1 文字クラス用 256 エントリ LUT（max_length_v == 1 のみ実体化）
+  static constexpr auto single_char_lut_ = [] {
+    if constexpr (use_single_char_lut_) {
+      std::array<bool, 256> lut{};
+      for (auto const& k : key_views_) {
+        lut[static_cast<unsigned char>(k[0])] = true;
+      }
+      return lut;
+    } else {
+      return std::array<bool, 1>{};
+    }
+  }();
+
+  /// @brief 長さ一意時の長さ→インデックス配列
+  static constexpr auto length_to_index_ = [] {
+    if constexpr (use_length_to_index_) {
+      std::array<index_t, max_length_v + 1> table{};
+      table.fill(static_cast<index_t>(-1));
+      for (auto i = 0uz; i < count_v; ++i) {
+        table[key_views_[i].size()] = static_cast<index_t>(i);
+      }
+      return table;
+    } else {
+      return std::array<index_t, 1>{};
+    }
+  }();
+
+  /// @brief 存在するキー長の 64bit ビットマスク（max_length_v < 64 用）
+  static constexpr std::uint64_t valid_lengths_mask_ = []() noexcept -> std::uint64_t {
+    if constexpr (use_length_mask_) {
+      std::uint64_t mask = 0;
+      for (auto const& k : key_views_) {
+        mask |= std::uint64_t{1} << k.size();
+      }
+      return mask;
+    } else {
+      return 0;
+    }
+  }();
+
+  /// @brief 存在するキー長の bool 配列（max_length_v >= 64 用）
+  static constexpr auto valid_lengths_ = [] {
+    if constexpr (use_length_array_) {
+      std::array<bool, max_length_v + 1> table{};
+      for (auto const& k : key_views_) {
+        table[k.size()] = true;
+      }
+      return table;
+    } else {
+      return std::array<bool, 1>{};
+    }
+  }();
+
+  /// @brief 小規模（count_v <= 64）用 1 段完全ハッシュテーブル
+  static constexpr std::size_t lookup_table_size_ = use_lookup_table_ ? detail::next_pow2(count_v * 16) : 1uz;
+  static constexpr std::size_t lookup_mask_ = lookup_table_size_ - 1;
+  static constexpr auto lookup_meta_ = [] {
+    if constexpr (use_lookup_table_) {
+      return detail::fregex::find_lookup_seed_from_views<lookup_table_size_>(key_views_);
+    } else {
+      return detail::lookup_seed_result<1, count_v>{0, {static_cast<index_t>(-1)}};
+    }
+  }();
+
+  /// @brief 大規模（count_v > 64）用 CHD 2 段ハッシュテーブル
+  static constexpr std::size_t chd_bucket_count_ = use_chd_ ? detail::next_pow2(count_v) : 1uz;
+  static constexpr std::size_t chd_table_size_ = use_chd_ ? detail::next_pow2(count_v * 2) : 1uz;
+  static constexpr auto chd_ = [] {
+    if constexpr (use_chd_) {
+      return detail::build_chd<chd_bucket_count_, chd_table_size_>(key_views_);
+    } else {
+      return detail::chd_result<1, 1, count_v>{};
+    }
+  }();
+
+  /// @brief キー長が候補に存在し得るかを O(1) で判定する
+  [[nodiscard]] static constexpr auto length_is_valid_(std::size_t len) noexcept -> bool {
+    if constexpr (all_same_length_v) {
+      return len == max_length_v;
+    } else if constexpr (use_length_mask_) {
+      return len <= max_length_v && (valid_lengths_mask_ & (std::uint64_t{1} << len)) != 0;
+    } else {
+      return len >= min_length_v && len <= max_length_v && valid_lengths_[len];
+    }
+  }
+
+  /// @brief 指定文字列がパターンにマッチするかを判定（規模・構造に応じた O(1) 高速パス）
   [[nodiscard]] static constexpr auto contains(std::string_view s) noexcept -> bool {
-    if (s.size() > max_length_v || !valid_lengths_[s.size()]) return false;
-    auto const index = detail::chd_find(chd_, s);
-    return index >= 0 && key_views_[static_cast<std::size_t>(index)] == s;
+    if constexpr (use_single_literal_) {
+      return s == key_views_[0];
+    } else if constexpr (use_single_char_lut_) {
+      return s.size() == 1 && single_char_lut_[static_cast<unsigned char>(s[0])];
+    } else if constexpr (use_length_to_index_) {
+      if (s.size() < min_length_v || s.size() > max_length_v) {
+        return false;
+      }
+      auto const index = length_to_index_[s.size()];
+      return index >= 0 && key_views_[static_cast<std::size_t>(index)] == s;
+    } else if constexpr (use_lookup_table_) {
+      if (!length_is_valid_(s.size())) {
+        return false;
+      }
+      auto const slot = static_cast<std::size_t>(detail::hash_impl(s, lookup_meta_.seed) & lookup_mask_);
+      auto const index = lookup_meta_.table[slot];
+      return index >= 0 && key_views_[static_cast<std::size_t>(index)] == s;
+    } else {
+      if (!length_is_valid_(s.size())) {
+        return false;
+      }
+      auto const index = detail::chd_find(chd_, s);
+      return index >= 0 && key_views_[static_cast<std::size_t>(index)] == s;
+    }
   }
 
   /// @brief 列挙された全文字列を FrozenString 配列として取得
