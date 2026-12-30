@@ -243,6 +243,113 @@ constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> s
 }
 
 /**
+ * @brief CHD 2 段ハッシュ用の 1 パスハッシュペア（バケット決定用 h1 とスロット混合用 h2）
+ */
+struct chd_hash_pair {
+  std::uint64_t h1;  ///< 1 段目バケット決定および混合ベース用 64bit ハッシュ
+  std::uint64_t h2;  ///< 2 段目シード混合用 64bit ハッシュ（奇数保証）
+};
+
+/**
+ * @brief キーを 1 パスのみ走査して CHD 用の独立 2 成分ハッシュ (h1, h2) を算出する
+ *
+ * @param key 入力キー
+ * @return chd_hash_pair (h1, h2)
+ */
+[[nodiscard]] constexpr auto hash_pair_impl(std::string_view key) noexcept -> chd_hash_pair {
+  constexpr auto k_aux_offset = 0xcbf29ce484222325ull;
+  constexpr auto k_aux_prime = 0x100000001b3ull;
+  auto aux = k_aux_offset;
+  auto const mix_aux = [&aux](std::uint64_t word) noexcept {
+    aux = (aux + word) * k_aux_prime;
+    aux ^= aux >> 31;
+  };
+  auto const n = key.size();
+  auto const d = key.data();
+  std::uint32_t crc = 0;
+  auto const finalize = [](std::uint64_t a, std::uint32_t c) noexcept -> chd_hash_pair {
+    auto h1 = a ^ static_cast<std::uint64_t>(c);
+    h1 ^= h1 >> 33;
+    h1 ^= h1 >> 17;
+    auto h2 = (a * 0x9e3779b97f4a7c15ull) ^ (static_cast<std::uint64_t>(c) * 0xbf58476d1ce4e5b9ull);
+    h2 ^= h2 >> 30;
+    h2 |= 1ull;
+    return {h1, h2};
+  };
+  if (!std::is_constant_evaluated()) {
+#if (defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))) || (defined(__aarch64__) && defined(__ARM_FEATURE_CRC32))
+    std::size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+      auto const word = load_le<std::uint64_t>(d + i);
+      crc = crc32c::hw_crc64(crc, word);
+      mix_aux(word);
+    }
+    if (i < n) {
+      std::uint64_t tail = 0;
+      unsigned shift = 0;
+      if (i + 4 <= n) {
+        auto const word = load_le<std::uint32_t>(d + i);
+        crc = crc32c::hw_crc32(crc, word);
+        tail |= static_cast<std::uint64_t>(word) << shift;
+        shift += 32;
+        i += 4;
+      }
+      if (i + 2 <= n) {
+        auto const word = load_le<std::uint16_t>(d + i);
+        crc = crc32c::hw_crc16(crc, word);
+        tail |= static_cast<std::uint64_t>(word) << shift;
+        shift += 16;
+        i += 2;
+      }
+      if (i < n) {
+        auto const byte = static_cast<std::uint8_t>(d[i]);
+        crc = crc32c::hw_crc8(crc, byte);
+        tail |= static_cast<std::uint64_t>(byte) << shift;
+      }
+      mix_aux(tail);
+    }
+    return finalize(aux, crc);
+#endif
+  }
+  std::size_t i = 0;
+  for (; i + 8 <= n; i += 8) {
+    std::uint64_t word = 0;
+    for (std::size_t j = 0; j < 8; ++j) {
+      auto const byte = static_cast<std::uint8_t>(d[i + j]);
+      word |= static_cast<std::uint64_t>(byte) << (j * 8);
+      crc = crc32c::update_byte(crc, byte);
+    }
+    mix_aux(word);
+  }
+  if (i < n) {
+    std::uint64_t word = 0;
+    for (std::size_t j = 0; i < n; ++i, ++j) {
+      auto const byte = static_cast<std::uint8_t>(d[i]);
+      word |= static_cast<std::uint64_t>(byte) << (j * 8);
+      crc = crc32c::update_byte(crc, byte);
+    }
+    mix_aux(word);
+  }
+  return finalize(aux, crc);
+}
+
+/**
+ * @brief CHD 2 段目のスロットハッシュを 1 パスハッシュペアとシードの整数演算のみで算出する
+ *
+ * @param hp 1 パスハッシュペア
+ * @param seed バケットごとのシード値（1 以上）
+ * @return std::uint64_t 混合後ハッシュ値
+ */
+[[nodiscard]] constexpr auto chd_mix(chd_hash_pair hp, std::uint32_t seed) noexcept -> std::uint64_t {
+  auto const s = static_cast<std::uint64_t>(seed);
+  auto x = hp.h1 ^ (hp.h2 * s + s * 0x9e3779b97f4a7c15ull);
+  x ^= x >> 33;
+  x *= 0xff51afd7ed558ccdull;
+  x ^= x >> 33;
+  return x;
+}
+
+/**
  * @brief 引数以上の最小の 2 のべき乗を求める
  *
  * @param n 基準値
@@ -342,10 +449,12 @@ template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
   auto result = result_t{};
   result.table.fill(static_cast<index_t>(-1));
 
-  // 各キーの 1 段目バケット割り当て
+  // 全キーの 1 パスハッシュを事前計算し、1 段目バケットを割り当てる
+  std::array<chd_hash_pair, KeyCount> hashes{};
   std::array<std::size_t, KeyCount> bucket_of{};
   for (auto i = 0uz; i < KeyCount; ++i) {
-    bucket_of[i] = static_cast<std::size_t>(hash_impl(key_views[i], 0) & bucket_mask);
+    hashes[i] = hash_pair_impl(key_views[i]);
+    bucket_of[i] = static_cast<std::size_t>(hashes[i].h1 & bucket_mask);
   }
 
   // カウンティングソートでバケットごとのキーを連続領域に並べる
@@ -378,7 +487,7 @@ template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
     for (auto d = 1u; d < kSeedLimit; ++d) {
       auto ok = true;
       for (auto m = first; m < last; ++m) {
-        auto const slot = static_cast<std::size_t>(hash_impl(key_views[keys_by_bucket[m]], d) & slot_mask);
+        auto const slot = static_cast<std::size_t>(chd_mix(hashes[keys_by_bucket[m]], d) & slot_mask);
         if (result.table[slot] != static_cast<index_t>(-1)) {
           ok = false;
           break;
@@ -421,12 +530,13 @@ template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
 [[nodiscard]] constexpr auto chd_find(chd_result<BucketCount, TableSize, KeyCount> const& chd,
                                       std::string_view key) noexcept {
   using index_t = typename chd_result<BucketCount, TableSize, KeyCount>::index_t;
-  auto const bucket = static_cast<std::size_t>(hash_impl(key, 0) & (BucketCount - 1));
+  auto const hp = hash_pair_impl(key);
+  auto const bucket = static_cast<std::size_t>(hp.h1 & (BucketCount - 1));
   auto const seed = chd.bucket_seeds[bucket];
   // 空バケットはシード 0（構築時の実シードは 1 始まり）なので即座に未検出を返す
   if (seed == 0)
     return static_cast<index_t>(-1);
-  auto const slot = static_cast<std::size_t>(hash_impl(key, seed) & (TableSize - 1));
+  auto const slot = static_cast<std::size_t>(chd_mix(hp, seed) & (TableSize - 1));
   return chd.table[slot];
 }
 
