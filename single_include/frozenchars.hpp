@@ -14482,8 +14482,8 @@ constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> s
  * @brief CHD 2 段ハッシュ用の 1 パスハッシュペア（バケット決定用 h1 とスロット混合用 h2）
  */
 struct chd_hash_pair {
-  std::uint64_t h1;  ///< 1 段目バケット決定および混合ベース用 64bit ハッシュ
-  std::uint64_t h2;  ///< 2 段目シード混合用 64bit ハッシュ（奇数保証）
+  std::uint64_t h1; ///< 1 段目バケット決定および混合ベース用 64bit ハッシュ
+  std::uint64_t h2; ///< 2 段目シード混合用 64bit ハッシュ（奇数保証）
 };
 
 /**
@@ -17427,8 +17427,7 @@ template <std::size_t MaxStrings, std::size_t N, std::size_t Count>
 
 /// @brief 文字列ビュー配列から完全衝突ゼロの 1 段ハッシュテーブルを構築する
 template <std::size_t TableSize, std::size_t Count>
-[[nodiscard]] consteval auto find_lookup_seed_from_views(std::array<std::string_view, Count> const& key_views) noexcept
-    -> detail::lookup_seed_result<TableSize, Count> {
+[[nodiscard]] consteval auto find_lookup_seed_from_views(std::array<std::string_view, Count> const& key_views) noexcept -> detail::lookup_seed_result<TableSize, Count> {
   using result_t = detail::lookup_seed_result<TableSize, Count>;
   using index_t = typename result_t::index_t;
   constexpr auto mask = TableSize - 1;

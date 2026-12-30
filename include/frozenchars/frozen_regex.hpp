@@ -408,8 +408,7 @@ template <std::size_t MaxStrings, std::size_t N, std::size_t Count>
 
 /// @brief 文字列ビュー配列から完全衝突ゼロの 1 段ハッシュテーブルを構築する
 template <std::size_t TableSize, std::size_t Count>
-[[nodiscard]] consteval auto find_lookup_seed_from_views(std::array<std::string_view, Count> const& key_views) noexcept
-    -> detail::lookup_seed_result<TableSize, Count> {
+[[nodiscard]] consteval auto find_lookup_seed_from_views(std::array<std::string_view, Count> const& key_views) noexcept -> detail::lookup_seed_result<TableSize, Count> {
   using result_t = detail::lookup_seed_result<TableSize, Count>;
   using index_t = typename result_t::index_t;
   constexpr auto mask = TableSize - 1;
