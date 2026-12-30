@@ -15173,7 +15173,7 @@ struct lookup_index {
     }
   }();
 
-  // 辞書順にソートしたキービュー（keys() 返却用）
+  // 辞書順にソートしたキービュー（frozen_map / frozen_set の keys() 返却用）
   static constexpr std::array<std::string_view, size()> sorted_key_views_ = [] {
     auto res = key_views_;
     std::ranges::sort(res);
