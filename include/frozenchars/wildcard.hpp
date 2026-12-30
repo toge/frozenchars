@@ -478,16 +478,80 @@ struct wildcard_to_regex_helper {
 };
 
 /**
- * @brief パターンに `*` が含まれるか
+ * @brief パターンに指数バックトラック抑止用メモ化が必要か
+ *
+ * `*` が 2 個以上、または `*` と `(` 分岐を併せ持つ場合のみ同じ (ti, pi) 状態を
+ * 再訪し得る。単一 `*` かつ `(` なしのパターンは各候補位置を最大 1 回しか試さないため
+ * メモ化不要。
  */
 template <FrozenString PAT>
-inline constexpr bool wildcard_has_star_v = []() consteval {
+inline constexpr bool wildcard_needs_memo_v = []() consteval {
+  auto star_count = 0uz;
+  auto has_paren = false;
   for (auto i = 0uz; i < PAT.size(); ++i) {
-    if (PAT.data()[i] == '*')
-      return true;
+    auto const c = PAT.data()[i];
+    if (c == '\\' && i + 1 < PAT.size()) {
+      ++i;
+      continue;
+    }
+    if (c == '[') {
+      auto const close = find_matching_close_bracket<PAT>(i);
+      if (close < PAT.size()) {
+        i = close;
+        continue;
+      }
+    }
+    if (c == '*') {
+      ++star_count;
+      while (i + 1 < PAT.size() && PAT.data()[i + 1] == '*') {
+        ++i;
+      }
+    } else if (c == '(') {
+      if (find_matching_close_paren<PAT>(i) < PAT.size()) {
+        has_paren = true;
+      }
+    }
   }
-  return false;
+  return star_count >= 2 || (star_count >= 1 && has_paren);
 }();
+
+/**
+ * @brief 完全一致モード（partial == false）用の 1bit/状態 失敗ビットセットメモ
+ *
+ * 完全一致では成功時に即座に返却するため失敗状態の 1bit だけ記録すれば足りる。
+ * wildcard_memo（uint32_t 配列）と比べてスタック使用量・ゼロ初期化コストを 1/32 に抑える。
+ *
+ * @tparam PAT パターン文字列（FrozenString NTTP）
+ */
+template <FrozenString PAT>
+struct wildcard_fail_bitset {
+  static constexpr size_t k_stride = PAT.size() + 1uz;
+  static constexpr size_t k_text_cap = (2048uz / k_stride) > 64uz ? 2048uz / k_stride : 64uz;
+  static constexpr size_t k_word_count = (k_stride * k_text_cap + 63uz) / 64uz;
+  size_t target_pi_end = PAT.size();
+  std::array<std::uint64_t, k_word_count> failed_bits{};
+
+  [[nodiscard]] constexpr auto index(size_t ti, size_t pi) const noexcept -> size_t { return ti * k_stride + pi; }
+
+  [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end) const noexcept -> std::optional<match_result> {
+    if (pi_end != target_pi_end || ti >= k_text_cap) {
+      return std::nullopt;
+    }
+    auto const idx = index(ti, pi);
+    if ((failed_bits[idx >> 6] & (std::uint64_t{1} << (idx & 63uz))) != 0) {
+      return match_result{false, ti};
+    }
+    return std::nullopt;
+  }
+
+  constexpr void store(size_t ti, size_t pi, size_t pi_end, match_result result) noexcept {
+    if (result.matched || pi_end != target_pi_end || ti >= k_text_cap) {
+      return;
+    }
+    auto const idx = index(ti, pi);
+    failed_bits[idx >> 6] |= std::uint64_t{1} << (idx & 63uz);
+  }
+};
 
 /**
  * @brief バックトレッキングの成功・失敗状態を記録するメモ
@@ -577,8 +641,8 @@ struct match_continuation {
  * @param memo 失敗状態のメモ（nullptr なら記録しない）
  * @return match_result1
  */
-template <FrozenString PAT>
-[[nodiscard]] constexpr match_result wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, wildcard_memo<PAT>* memo, size_t match_start = 0,
+template <FrozenString PAT, typename Memo>
+[[nodiscard]] constexpr match_result wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, Memo* memo, size_t match_start = 0,
                                                              match_continuation const* cont = nullptr) noexcept {
   for (;;) {
     while (pi < pi_end) {
@@ -801,8 +865,8 @@ template <FrozenString PAT>
  * @param memo 失敗状態のメモ（nullptr なら記録しない）
  * @return match_result1
  */
-template <FrozenString PAT>
-[[nodiscard]] constexpr match_result wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false, wildcard_memo<PAT>* memo = nullptr, size_t match_start = 0,
+template <FrozenString PAT, typename Memo = wildcard_memo<PAT>>
+[[nodiscard]] constexpr match_result wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false, Memo* memo = nullptr, size_t match_start = 0,
                                                          match_continuation const* cont = nullptr) noexcept {
   auto const use_memo = memo != nullptr && cont == nullptr;
   if (use_memo) {
@@ -818,16 +882,22 @@ template <FrozenString PAT>
 }
 
 /**
- * @brief トップレベルのマッチングを実行し、`*` がある場合のみメモを確保する
+ * @brief トップレベルのマッチングを実行し、指数バックトラックの恐れがある場合のみメモを確保する
  */
-template <FrozenString PAT>
-[[nodiscard]] constexpr match_result wildcard_match_top(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, size_t match_start) noexcept {
-  if constexpr (wildcard_has_star_v<PAT>) {
-    auto memo = wildcard_memo<PAT>{};
-    memo.target_pi_end = pi_end;
-    return wildcard_match_impl<PAT>(text, ti, pi, pi_end, partial, &memo, match_start);
+template <FrozenString PAT, bool Partial = false>
+[[nodiscard]] constexpr match_result wildcard_match_top(std::string_view text, size_t ti, size_t pi, size_t pi_end, size_t match_start) noexcept {
+  if constexpr (wildcard_needs_memo_v<PAT>) {
+    if constexpr (Partial) {
+      auto memo = wildcard_memo<PAT>{};
+      memo.target_pi_end = pi_end;
+      return wildcard_match_impl<PAT>(text, ti, pi, pi_end, true, &memo, match_start);
+    } else {
+      auto memo = wildcard_fail_bitset<PAT>{};
+      memo.target_pi_end = pi_end;
+      return wildcard_match_impl<PAT>(text, ti, pi, pi_end, false, &memo, match_start);
+    }
   } else {
-    return wildcard_match_impl<PAT>(text, ti, pi, pi_end, partial, nullptr, match_start);
+    return wildcard_match_impl<PAT>(text, ti, pi, pi_end, Partial, static_cast<wildcard_fail_bitset<PAT>*>(nullptr), match_start);
   }
 }
 
@@ -901,7 +971,7 @@ struct find_result {
 template <FrozenString PAT>
 [[nodiscard]] constexpr auto wildcard_find_shortest_match_from(std::string_view text, size_t start) noexcept
   -> std::optional<find_result> {
-  auto const r = wildcard_match_top<PAT>(text, start, 0, PAT.size(), true, start);
+  auto const r = wildcard_match_top<PAT, true>(text, start, 0, PAT.size(), start);
   if (r.matched && r.pos > start) {
     return find_result{start, r.pos};
   }
@@ -1138,10 +1208,10 @@ template <FrozenString PAT>
       middle = text.substr(0, text.size() - suff_len);
     }
 
-    return detail::wildcard_match_top<PAT>(middle, pref_len, pref_len, suff_start, false, 0).matched;
+    return detail::wildcard_match_top<PAT, false>(middle, pref_len, pref_len, suff_start, 0).matched;
   }
 
-  return detail::wildcard_match_top<PAT>(text, 0, 0, PAT.size(), false, 0).matched;
+  return detail::wildcard_match_top<PAT, false>(text, 0, 0, PAT.size(), 0).matched;
 }
 
 /**
