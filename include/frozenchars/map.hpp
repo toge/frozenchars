@@ -159,86 +159,68 @@ template <std::unsigned_integral T>
 }
 
 /**
- * @brief ハッシュアルゴリズム: ハードウェア命令（SSE4.2 / ARM CRC32）を使用、そうでなければソフトウェア実装
- * @details CRC32C は GF(2) 上のアフィン写像のため、同じ長さのキーではシードを変えてもキー間の差分が変化せず、
- *          CRC32C が一致する同長キーは全シードで衝突する。これを避けるため、同じ入力を走査しながら
- *          シードを 64bit 全体へ乗算で拡散し、キー断片を加算・奇数乗算・xor-shift で混ぜた補助ハッシュも合成する。
+ * @brief 64bit ワード単位の高速ポータブルハッシュ実装（constexpr / 実行時で同一結果）
+ * @details 実行時は load_le による非アライン 64bit/32bit/16bit ロードを用い、SSE4.2 や ARM CRC32 が
+ *          無効な環境（標準 x86-64 / WASM 等）でもソフトウェア CRC32C の 1 バイト逐次依存を排除する。
+ *          非線形な 64bit 乗算＋xor-shift により、CRC32C で衝突する同長キーも全シードで分離される。
  */
-constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> std::uint64_t {
-  auto h = [key, seed]() -> std::uint64_t {
-    constexpr auto k_aux_offset = 0xcbf29ce484222325ull; // 補助ハッシュの初期値（FNV-1a 64bit の offset basis）
-    constexpr auto k_aux_prime = 0x100000001b3ull;       // FNV-1a 64bit の prime（奇数乗算で可逆）
-    constexpr auto k_seed_mix = 0x9e3779b97f4a7c15ull;   // シードを 64bit 全体へ拡散する乗算定数
-    auto aux = k_aux_offset ^ (static_cast<std::uint64_t>(seed) * k_seed_mix);
-    // 加算・奇数乗算と GF(2) の xor-shift を交互に適用し、複数ワード間の加算差分相殺を防ぐ
-    auto const mix_aux = [&aux](std::uint64_t word) noexcept {
-      aux = (aux + word) * k_aux_prime;
-      aux ^= aux >> 31;
-    };
-    auto const n = key.size();
-    auto const d = key.data();
-    if (!std::is_constant_evaluated()) {
-#if (defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))) || (defined(__aarch64__) && defined(__ARM_FEATURE_CRC32))
-      std::uint32_t crc = seed;
-      std::size_t i = 0;
-      for (; i + 8 <= n; i += 8) {
-        auto const word = load_le<std::uint64_t>(d + i);
-        crc = crc32c::hw_crc64(crc, word);
-        mix_aux(word);
+[[nodiscard]] constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> std::uint64_t {
+  constexpr auto k_mul1 = 0x9e3779b97f4a7c15ull;
+  constexpr auto k_mul2 = 0xbf58476d1ce4e5b9ull;
+  constexpr auto k_mul3 = 0x94d049bb133111ebull;
+  auto const n = key.size();
+  auto const d = key.data();
+  auto h = 0xcbf29ce484222325ull ^ (static_cast<std::uint64_t>(seed) * k_mul1) ^ (static_cast<std::uint64_t>(n) * k_mul2);
+  auto const mix_word = [&h](std::uint64_t word) noexcept {
+    h = (h ^ word) * k_mul2;
+    h ^= h >> 31;
+  };
+
+  std::size_t i = 0;
+  if (!std::is_constant_evaluated()) {
+    for (; i + 8 <= n; i += 8) {
+      mix_word(load_le<std::uint64_t>(d + i));
+    }
+    if (i < n) {
+      std::uint64_t tail = 0;
+      unsigned shift = 0;
+      if (i + 4 <= n) {
+        tail |= static_cast<std::uint64_t>(load_le<std::uint32_t>(d + i)) << shift;
+        shift += 32;
+        i += 4;
+      }
+      if (i + 2 <= n) {
+        tail |= static_cast<std::uint64_t>(load_le<std::uint16_t>(d + i)) << shift;
+        shift += 16;
+        i += 2;
       }
       if (i < n) {
-        std::uint64_t tail = 0;
-        unsigned shift = 0;
-        if (i + 4 <= n) {
-          auto const word = load_le<std::uint32_t>(d + i);
-          crc = crc32c::hw_crc32(crc, word);
-          tail |= static_cast<std::uint64_t>(word) << shift;
-          shift += 32;
-          i += 4;
-        }
-        if (i + 2 <= n) {
-          auto const word = load_le<std::uint16_t>(d + i);
-          crc = crc32c::hw_crc16(crc, word);
-          tail |= static_cast<std::uint64_t>(word) << shift;
-          shift += 16;
-          i += 2;
-        }
-        if (i < n) {
-          auto const byte = static_cast<std::uint8_t>(d[i]);
-          crc = crc32c::hw_crc8(crc, byte);
-          tail |= static_cast<std::uint64_t>(byte) << shift;
-        }
-        mix_aux(tail);
+        tail |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i])) << shift;
       }
-      return aux ^ static_cast<std::uint64_t>(crc);
-#endif
-      // SSE4.2 / ARM CRC32 のどちらも使えない環境では if ブロックを抜けてソフトウェア実装へフォールバックする
+      mix_word(tail);
     }
-    std::uint32_t crc = seed;
-    std::size_t i = 0;
+  } else {
     for (; i + 8 <= n; i += 8) {
       std::uint64_t word = 0;
       for (std::size_t j = 0; j < 8; ++j) {
-        auto const byte = static_cast<std::uint8_t>(d[i + j]);
-        word |= static_cast<std::uint64_t>(byte) << (j * 8);
-        crc = crc32c::update_byte(crc, byte);
+        word |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i + j])) << (j * 8);
       }
-      mix_aux(word);
+      mix_word(word);
     }
     if (i < n) {
-      std::uint64_t word = 0;
+      std::uint64_t tail = 0;
       for (std::size_t j = 0; i < n; ++i, ++j) {
-        auto const byte = static_cast<std::uint8_t>(d[i]);
-        word |= static_cast<std::uint64_t>(byte) << (j * 8);
-        crc = crc32c::update_byte(crc, byte);
+        tail |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i])) << (j * 8);
       }
-      mix_aux(word);
+      mix_word(tail);
     }
-    return aux ^ static_cast<std::uint64_t>(crc);
-  }();
-  // 仕上げの xor-shift: 補助ハッシュ側の奇数乗算を活かしつつ上位ビットを下位へ拡散する
-  h ^= h >> 33;
-  h ^= h >> 17;
+  }
+
+  h ^= h >> 30;
+  h *= k_mul2;
+  h ^= h >> 27;
+  h *= k_mul3;
+  h ^= h >> 31;
   return h;
 }
 
@@ -257,80 +239,70 @@ struct chd_hash_pair {
  * @return chd_hash_pair (h1, h2)
  */
 [[nodiscard]] constexpr auto hash_pair_impl(std::string_view key) noexcept -> chd_hash_pair {
-  constexpr auto k_aux_offset = 0xcbf29ce484222325ull;
-  constexpr auto k_aux_prime = 0x100000001b3ull;
-  auto aux = k_aux_offset;
-  auto const mix_aux = [&aux](std::uint64_t word) noexcept {
-    aux = (aux + word) * k_aux_prime;
-    aux ^= aux >> 31;
-  };
+  constexpr auto k_mul1 = 0x9e3779b97f4a7c15ull;
+  constexpr auto k_mul2 = 0xbf58476d1ce4e5b9ull;
+  constexpr auto k_mul3 = 0x94d049bb133111ebull;
   auto const n = key.size();
   auto const d = key.data();
-  std::uint32_t crc = 0;
-  auto const finalize = [](std::uint64_t a, std::uint32_t c) noexcept -> chd_hash_pair {
-    auto h1 = a ^ static_cast<std::uint64_t>(c);
-    h1 ^= h1 >> 33;
-    h1 ^= h1 >> 17;
-    auto h2 = (a * 0x9e3779b97f4a7c15ull) ^ (static_cast<std::uint64_t>(c) * 0xbf58476d1ce4e5b9ull);
-    h2 ^= h2 >> 30;
-    h2 |= 1ull;
-    return {h1, h2};
+  auto h1 = 0xcbf29ce484222325ull ^ (static_cast<std::uint64_t>(n) * k_mul2);
+  auto h2 = 0x517cc1b727220a95ull ^ (static_cast<std::uint64_t>(n) * k_mul1);
+  auto const mix_word = [&h1, &h2](std::uint64_t word) noexcept {
+    h1 = (h1 ^ word) * k_mul2;
+    h1 ^= h1 >> 31;
+    h2 = (h2 + word) * k_mul1;
+    h2 ^= h2 >> 29;
   };
+
+  std::size_t i = 0;
   if (!std::is_constant_evaluated()) {
-#if (defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))) || (defined(__aarch64__) && defined(__ARM_FEATURE_CRC32))
-    std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-      auto const word = load_le<std::uint64_t>(d + i);
-      crc = crc32c::hw_crc64(crc, word);
-      mix_aux(word);
+      mix_word(load_le<std::uint64_t>(d + i));
     }
     if (i < n) {
       std::uint64_t tail = 0;
       unsigned shift = 0;
       if (i + 4 <= n) {
-        auto const word = load_le<std::uint32_t>(d + i);
-        crc = crc32c::hw_crc32(crc, word);
-        tail |= static_cast<std::uint64_t>(word) << shift;
+        tail |= static_cast<std::uint64_t>(load_le<std::uint32_t>(d + i)) << shift;
         shift += 32;
         i += 4;
       }
       if (i + 2 <= n) {
-        auto const word = load_le<std::uint16_t>(d + i);
-        crc = crc32c::hw_crc16(crc, word);
-        tail |= static_cast<std::uint64_t>(word) << shift;
+        tail |= static_cast<std::uint64_t>(load_le<std::uint16_t>(d + i)) << shift;
         shift += 16;
         i += 2;
       }
       if (i < n) {
-        auto const byte = static_cast<std::uint8_t>(d[i]);
-        crc = crc32c::hw_crc8(crc, byte);
-        tail |= static_cast<std::uint64_t>(byte) << shift;
+        tail |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i])) << shift;
       }
-      mix_aux(tail);
+      mix_word(tail);
     }
-    return finalize(aux, crc);
-#endif
-  }
-  std::size_t i = 0;
-  for (; i + 8 <= n; i += 8) {
-    std::uint64_t word = 0;
-    for (std::size_t j = 0; j < 8; ++j) {
-      auto const byte = static_cast<std::uint8_t>(d[i + j]);
-      word |= static_cast<std::uint64_t>(byte) << (j * 8);
-      crc = crc32c::update_byte(crc, byte);
+  } else {
+    for (; i + 8 <= n; i += 8) {
+      std::uint64_t word = 0;
+      for (std::size_t j = 0; j < 8; ++j) {
+        word |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i + j])) << (j * 8);
+      }
+      mix_word(word);
     }
-    mix_aux(word);
-  }
-  if (i < n) {
-    std::uint64_t word = 0;
-    for (std::size_t j = 0; i < n; ++i, ++j) {
-      auto const byte = static_cast<std::uint8_t>(d[i]);
-      word |= static_cast<std::uint64_t>(byte) << (j * 8);
-      crc = crc32c::update_byte(crc, byte);
+    if (i < n) {
+      std::uint64_t tail = 0;
+      for (std::size_t j = 0; i < n; ++i, ++j) {
+        tail |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i])) << (j * 8);
+      }
+      mix_word(tail);
     }
-    mix_aux(word);
   }
-  return finalize(aux, crc);
+
+  h1 ^= h1 >> 30;
+  h1 *= k_mul2;
+  h1 ^= h1 >> 27;
+  h1 *= k_mul3;
+  h1 ^= h1 >> 31;
+  h2 ^= h2 >> 30;
+  h2 *= k_mul3;
+  h2 ^= h2 >> 29;
+  h2 |= 1ull;
+  return {h1, h2};
 }
 
 /**
