@@ -16,12 +16,18 @@
 
 namespace frozenchars::detail {
 
+/**
+ * @brief JSON キー解除の結果ステータス
+ */
 enum class unescape_json_key_status {
   ok,
   invalid_escape,
   buffer_too_small,
 };
 
+/**
+ * @brief JSON キー解除の結果（ステータスと解除結果）
+ */
 struct unescape_json_key_result {
   unescape_json_key_status status{unescape_json_key_status::ok};
   std::string_view value{};
@@ -188,6 +194,12 @@ struct encoded_json_key_table {
   std::array<char, k_total_size> data{};
   std::array<std::size_t, k_key_count + 1> offsets{};
 
+  /**
+   * @brief 指定インデックスのエンコード済みキーを返す
+   *
+   * @param idx キーのインデックス
+   * @return std::string_view エンコード済みキー
+   */
   [[nodiscard]] constexpr auto view(std::size_t idx) const noexcept -> std::string_view { return std::string_view{data.data() + offsets[idx], offsets[idx + 1] - offsets[idx]}; }
 };
 
@@ -282,6 +294,15 @@ template <typename T, frozenchars::FrozenString... Keys>
 struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
   static constexpr std::size_t max_key_length = std::max({std::size_t{1}, Keys.length...});
 
+  /**
+   * @brief JSON オブジェクトを frozen_map へ読み込む
+   *
+   * @tparam Opts Glaze のオプション
+   * @param value 読み込み先の frozen_map
+   * @param ctx Glaze のコンテキスト
+   * @param it 入力イテレータ
+   * @param end 入力終端
+   */
   template <auto Opts>
   static auto op(frozenchars::frozen_map<T, Keys...>& value,
                  is_context auto&& ctx,
@@ -418,6 +439,15 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
  */
 template <typename T, frozenchars::FrozenString... Keys>
 struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
+  /**
+   * @brief frozen_map を JSON オブジェクトとして書き出す
+   *
+   * @tparam Opts Glaze のオプション
+   * @param value 書き出す frozen_map
+   * @param ctx Glaze のコンテキスト
+   * @param b 出力バッファ
+   * @param ix 出力位置
+   */
   template <auto Opts>
   static auto op(frozenchars::frozen_map<T, Keys...> const& value, is_context auto&& ctx, auto&& b, auto& ix) -> void {
     if constexpr (!check_opening_handled(Opts)) {

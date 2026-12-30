@@ -19,6 +19,13 @@ namespace ops {
  * FrozenStringのbufferサイズN-1と一致する必要があるため、一致しない場合は例外を投げる。
  */
 struct to_ctre_adaptor : frozenchars::pipe_adaptor_base {
+  /**
+   * @brief FrozenString から CTRE の固定文字列を生成する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 変換元の FrozenString
+   * @return ctll::fixed_string<N - 1> 生成された固定文字列
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(frozenchars::FrozenString<N> const& str) const {
     if (str.length != N - 1) {

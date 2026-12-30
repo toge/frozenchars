@@ -167,6 +167,13 @@ struct format_scan_result {
   size_t num_fields;
   size_t num_literal_chars;
 };
+/**
+ * @brief フォーマット文字列を先頭から走査してフィールド数とリテラル文字数を数える
+ *
+ * @param data フォーマット文字列
+ * @param len 文字列長
+ * @return format_scan_result フィールド数とリテラル文字数
+ */
 [[nodiscard]] consteval auto scan_format(char const* data, size_t len) -> format_scan_result {
   size_t fields = 0;
   size_t literal = 0;
@@ -253,11 +260,21 @@ struct format_big_uint {
   static constexpr size_t LIMB_COUNT = 96; // double の展開に必要な 2547bit 以上
   std::array<std::uint32_t, LIMB_COUNT> limbs{};
 
+  /**
+   * @brief 64bit 値を設定する
+   *
+   * @param value 設定する値
+   */
   constexpr void set(std::uint64_t value) noexcept {
     limbs[0] = static_cast<std::uint32_t>(value);
     limbs[1] = static_cast<std::uint32_t>(value >> 32);
   }
 
+  /**
+   * @brief 値がゼロか判定する
+   *
+   * @return bool ゼロなら true
+   */
   [[nodiscard]] constexpr auto is_zero() const noexcept -> bool {
     for (auto const limb : limbs) {
       if (limb != 0)
@@ -266,6 +283,11 @@ struct format_big_uint {
     return true;
   }
 
+  /**
+   * @brief 小さな 32bit 値を乗算する
+   *
+   * @param factor 乗数
+   */
   constexpr auto mul_small(std::uint32_t factor) noexcept -> void {
     if (factor == 1)
       return;
@@ -277,6 +299,11 @@ struct format_big_uint {
     }
   }
 
+  /**
+   * @brief 指定ビット数だけ左シフトする
+   *
+   * @param shift シフト量
+   */
   constexpr auto shl_bits(int shift) noexcept -> void {
     auto const words = static_cast<size_t>(shift) / 32;
     auto const bits = static_cast<unsigned>(shift % 32);
@@ -296,6 +323,12 @@ struct format_big_uint {
     limbs = out;
   }
 
+  /**
+   * @brief 小さな 32bit 値で除算し、剰余を返す
+   *
+   * @param divisor 除数
+   * @return std::uint32_t 剰余
+   */
   constexpr auto div_small(std::uint32_t divisor) noexcept -> std::uint32_t {
     std::uint64_t rem = 0;
     for (size_t i = LIMB_COUNT; i-- > 0;) {

@@ -71,8 +71,20 @@ template <FrozenString PAT>
 struct wildcard_char_class_table {
   std::array<std::uint64_t, 4> words{};
 
+  /**
+   * @brief 文字 ch が集合に含まれるか判定する
+   *
+   * @param ch 判定する文字
+   * @return bool 含まれるなら true
+   */
   [[nodiscard]] constexpr auto operator[](unsigned char ch) const noexcept -> bool { return ((words[ch >> 6] >> (ch & 63u)) & 1ull) != 0; }
 
+  /**
+   * @brief 文字 ch の集合への所属を設定する
+   *
+   * @param ch 設定する文字
+   * @param value 含めるなら true
+   */
   constexpr auto set(unsigned char ch, bool value) noexcept -> void {
     auto const mask = std::uint64_t{1} << (ch & 63u);
     if (value) {
@@ -102,18 +114,30 @@ private:
   using char_class_index_t = std::conditional_t<(k_char_class_count < 255uz), std::uint8_t, std::size_t>;
   static constexpr char_class_index_t k_no_char_class = static_cast<char_class_index_t>(k_char_class_count < 255uz ? 0xFFu : PAT.size());
 
+  /**
+   * @brief パターン位置から文字クラステーブルを引くためのマップ
+   */
   struct char_class_table_map {
     std::array<wildcard_char_class_table<PAT>, k_char_class_storage_size> tables{};
     std::array<char_class_index_t, PAT.size()> indices{};
 
     static constexpr wildcard_char_class_table<PAT> k_empty{};
 
+    /**
+     * @brief パターン位置 pos の文字クラステーブルを返す
+     *
+     * @param pos パターン内の位置
+     * @return wildcard_char_class_table<PAT> const& 文字クラステーブル（未定義なら空）
+     */
     [[nodiscard]] constexpr auto operator[](std::size_t pos) const noexcept -> wildcard_char_class_table<PAT> const& {
       auto const idx = indices[pos];
       return idx == k_no_char_class ? k_empty : tables[static_cast<std::size_t>(idx)];
     }
   };
 
+  /**
+   * @brief パターン解析で事前計算するメタデータ
+   */
   struct metadata {
     std::array<size_t, PAT.size()> close_brackets{};
     std::array<size_t, PAT.size()> close_parens{};
@@ -124,6 +148,11 @@ private:
     std::array<bool, PAT.size() + 1uz> has_alternatives_from{};
   };
 
+  /**
+   * @brief パターン先頭の固定接頭辞長を計算する
+   *
+   * @return size_t 固定接頭辞の長さ
+   */
   [[nodiscard]] static consteval auto compute_fixed_prefix_length() noexcept -> size_t {
     size_t len = 0;
     while (len < PAT.size()) {
@@ -136,6 +165,13 @@ private:
     return len;
   }
 
+  /**
+   * @brief 文字クラス内の 1 トークンを読み取る
+   *
+   * @param i 読み取り位置
+   * @param close 文字クラスの閉じ位置
+   * @return std::pair<unsigned char, size_t> 文字と次の位置
+   */
   [[nodiscard]] static consteval auto read_char_class_token(size_t i, size_t close) noexcept -> std::pair<unsigned char, size_t> {
     if (PAT.data()[i] == '\\' && i + 1 < close) {
       return {static_cast<unsigned char>(PAT.data()[i + 1]), i + 2};
@@ -317,19 +353,43 @@ struct wildcard_regex_expansion_counter {
   static constexpr size_t LIMIT = WILDCARD_REGEX_MAX_STRINGS;
   static constexpr size_t OVERFLOW_SENTINEL = LIMIT + 1uz;
 
+  /**
+   * @brief 展開文字列数の走査結果（位置と件数）
+   */
   struct counted {
     size_t pos;
     size_t count;
   };
 
+  /**
+   * @brief 展開文字列数を乗算し上限で飽和させる
+   *
+   * @param a 左辺の件数
+   * @param b 右辺の件数
+   * @return size_t 乗算結果（上限超過時は OVERFLOW_SENTINEL）
+   */
   [[nodiscard]] static constexpr size_t multiply(size_t a, size_t b) noexcept {
     if (a == 0 || b == 0)
       return 0;
     return a > LIMIT || b > LIMIT || a > LIMIT / b ? OVERFLOW_SENTINEL : a * b;
   }
 
+  /**
+   * @brief 展開文字列数を加算し上限で飽和させる
+   *
+   * @param a 左辺の件数
+   * @param b 右辺の件数
+   * @return size_t 加算結果（上限超過時は OVERFLOW_SENTINEL）
+   */
   [[nodiscard]] static constexpr size_t add(size_t a, size_t b) noexcept { return a > LIMIT || b > LIMIT - a ? OVERFLOW_SENTINEL : a + b; }
 
+  /**
+   * @brief 文字クラス内の 1 文字を読み取る
+   *
+   * @param pos 読み取り位置
+   * @param close 文字クラスの閉じ位置
+   * @return std::pair<unsigned char, size_t> 文字と次の位置
+   */
   [[nodiscard]] static consteval std::pair<unsigned char, size_t> read_class_char(size_t pos, size_t close) noexcept {
     if (PAT.data()[pos] == '\\' && pos + 1 < close) {
       return {static_cast<unsigned char>(PAT.data()[pos + 1]), pos + 2};
@@ -337,6 +397,12 @@ struct wildcard_regex_expansion_counter {
     return {static_cast<unsigned char>(PAT.data()[pos]), pos + 1};
   }
 
+  /**
+   * @brief 文字クラスが展開する文字列数を数える
+   *
+   * @param pos 文字クラスの開始位置
+   * @return counted 終了位置と件数
+   */
   [[nodiscard]] static consteval counted count_class(size_t pos) noexcept {
     auto const close = find_matching_close_bracket<PAT>(pos);
     if (close >= PAT.size() || close == pos + 1uz) {
@@ -361,6 +427,12 @@ struct wildcard_regex_expansion_counter {
     return {close + 1uz, total};
   }
 
+  /**
+   * @brief 連結部分が展開する文字列数を数える
+   *
+   * @param pos 連結部分の開始位置
+   * @return counted 終了位置と件数
+   */
   [[nodiscard]] static consteval counted count_concat(size_t pos) noexcept {
     auto total = 1uz;
     while (pos < PAT.size()) {
@@ -386,6 +458,12 @@ struct wildcard_regex_expansion_counter {
     return {pos, total};
   }
 
+  /**
+   * @brief 選択（alternation）が展開する文字列数を数える
+   *
+   * @param pos 選択部分の開始位置
+   * @return counted 終了位置と件数
+   */
   [[nodiscard]] static consteval counted count_alt(size_t pos) noexcept {
     auto total = 0uz;
     for (;;) {
@@ -568,8 +646,23 @@ struct wildcard_fail_bitset {
   size_t target_pi_end = PAT.size();
   std::array<std::uint64_t, k_word_count> failed_bits{};
 
+  /**
+   * @brief ビットセットのインデックスを計算する
+   *
+   * @param ti テキスト位置
+   * @param pi パターン位置
+   * @return size_t ビットインデックス
+   */
   [[nodiscard]] constexpr auto index(size_t ti, size_t pi) const noexcept -> size_t { return ti * k_stride + pi; }
 
+  /**
+   * @brief 状態に対応する失敗結果を取得する
+   *
+   * @param ti テキスト位置
+   * @param pi パターン位置
+   * @param pi_end パターン範囲の終端
+   * @return std::optional<match_result> 失敗が記録済みなら失敗結果
+   */
   [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end) const noexcept -> std::optional<match_result> {
     if (pi_end != target_pi_end || ti >= k_text_cap) {
       return std::nullopt;
@@ -581,6 +674,14 @@ struct wildcard_fail_bitset {
     return std::nullopt;
   }
 
+  /**
+   * @brief 失敗した状態を記録する
+   *
+   * @param ti テキスト位置
+   * @param pi パターン位置
+   * @param pi_end パターン範囲の終端
+   * @param result 記録するマッチ結果
+   */
   constexpr void store(size_t ti, size_t pi, size_t pi_end, match_result result) noexcept {
     if (result.matched || pi_end != target_pi_end || ti >= k_text_cap) {
       return;
@@ -617,6 +718,13 @@ struct wildcard_memo {
   /// 0 = 未計算, 1 = 失敗, 2 以上 = 成功時の終了位置 + 2
   std::array<std::uint32_t, k_stride * k_text_cap> states{};
 
+  /**
+   * @brief メモリインデックスを計算する
+   *
+   * @param ti テキスト位置
+   * @param pi パターン位置
+   * @return size_t メモリインデックス
+   */
   [[nodiscard]] constexpr auto index(size_t ti, size_t pi) const noexcept -> size_t { return ti * k_stride + pi; }
 
   /**
@@ -1399,6 +1507,9 @@ template <FrozenString PAT>
 [[nodiscard]] constexpr auto wildcard_find_all(std::string_view text) noexcept {
   struct sentinel_type;
 
+  /**
+   * @brief 全マッチ検索の結果を返す入力イテレータ
+   */
   struct iterator {
     using value_type [[maybe_unused]] = std::string_view;
     using difference_type [[maybe_unused]] = std::ptrdiff_t;
@@ -1410,8 +1521,18 @@ template <FrozenString PAT>
     size_t end_ = 0;
     bool done_ = true;
 
+    /**
+     * @brief 現在のマッチ範囲を返す
+     *
+     * @return std::string_view マッチした部分文字列
+     */
     constexpr std::string_view operator*() const noexcept { return text_.substr(start_, end_ - start_); }
 
+    /**
+     * @brief 次のマッチを検索してイテレータを進める
+     *
+     * @return iterator& このイテレータ
+     */
     constexpr iterator& operator++() noexcept {
       auto search_from = end_;
       if (auto const result = detail::wildcard_find_from<PAT>(text_, search_from)) {
@@ -1424,18 +1545,48 @@ template <FrozenString PAT>
       return *this;
     }
 
+    /**
+     * @brief 次のマッチへ進める（後置）
+     *
+     * @return iterator 進める前のイテレータ
+     */
     constexpr iterator operator++(int) noexcept {
       auto copy = *this;
       ++*this;
       return copy;
     }
 
+    /**
+     * @brief 終端との等価比較
+     *
+     * @return bool 終端に達していれば true
+     */
     constexpr bool operator==(sentinel_type const&) const noexcept { return done_; }
+    /**
+     * @brief 終端との非等価比較
+     *
+     * @return bool 終端に達していなければ true
+     */
     constexpr bool operator!=(sentinel_type const&) const noexcept { return !done_; }
   };
 
+  /**
+   * @brief 全マッチ検索の終端を表すセンチネル
+   */
   struct sentinel_type {
+    /**
+     * @brief イテレータが終端に達したか比較する
+     *
+     * @param it 比較するイテレータ
+     * @return bool 終端なら true
+     */
     constexpr bool operator==(iterator const& it) const noexcept { return it.done_; }
+    /**
+     * @brief イテレータが終端に達していないか比較する
+     *
+     * @param it 比較するイテレータ
+     * @return bool 終端でなければ true
+     */
     constexpr bool operator!=(iterator const& it) const noexcept { return !it.done_; }
   };
 
@@ -1443,6 +1594,11 @@ template <FrozenString PAT>
   struct range {
     std::string_view text_;
 
+    /**
+     * @brief 先頭のマッチイテレータを返す
+     *
+     * @return iterator 先頭イテレータ
+     */
     constexpr iterator begin() const noexcept {
       auto it = iterator{};
       it.text_ = text_;
@@ -1450,6 +1606,11 @@ template <FrozenString PAT>
       return it;
     }
 
+    /**
+     * @brief 終端センチネルを返す
+     *
+     * @return sentinel_type 終端
+     */
     constexpr sentinel_type end() const noexcept { return {}; }
   };
 

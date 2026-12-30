@@ -34,11 +34,23 @@ struct big_uint {
   std::uint32_t limbs[Limbs];
   size_t size = 0;
 
+  /// @brief ゼロ初期化された多倍長整数を構築する
   constexpr big_uint() noexcept = default;
+  /**
+   * @brief コピーコンストラクタ
+   *
+   * @param other コピー元
+   */
   constexpr big_uint(big_uint const& other) noexcept : size(other.size) {
     for (size_t i = 0; i < size; ++i)
       limbs[i] = other.limbs[i];
   }
+  /**
+   * @brief コピー代入
+   *
+   * @param other 代入元
+   * @return big_uint& このオブジェクト
+   */
   constexpr auto operator=(big_uint const& other) noexcept -> big_uint& {
     if (this != &other) {
       size = other.size;
@@ -48,16 +60,27 @@ struct big_uint {
     return *this;
   }
 
+  /**
+   * @brief limb 数が上限を超えないことを確認する
+   *
+   * @param needed 必要な limb 数
+   */
   constexpr void ensure_capacity(size_t needed) noexcept {
     if (needed > Limbs)
       FROZENCHARS_CONSTEVAL_FAIL("frozenchars: detail::big_uint capacity exceeded");
   }
 
+  /// @brief 上位のゼロ limb を除去して桁数を正規化する
   constexpr void trim() noexcept {
     while (size > 0 && limbs[size - 1] == 0)
       --size;
   }
 
+  /**
+   * @brief 64bit 値を設定する
+   *
+   * @param v 設定する値
+   */
   constexpr void set_u64(std::uint64_t v) noexcept {
     size = 0;
     while (v != 0) {
@@ -67,6 +90,11 @@ struct big_uint {
     }
   }
 
+  /**
+   * @brief 小さな 32bit 値を加算する
+   *
+   * @param v 加算する値
+   */
   constexpr void add_small(std::uint32_t v) noexcept {
     std::uint64_t carry = v;
     size_t i = 0;
@@ -82,6 +110,11 @@ struct big_uint {
     }
   }
 
+  /**
+   * @brief 小さな 32bit 値を乗算する
+   *
+   * @param m 乗算する値
+   */
   constexpr void mul_small(std::uint32_t m) noexcept {
     if (m == 0) {
       size = 0;
@@ -99,6 +132,11 @@ struct big_uint {
     }
   }
 
+  /**
+   * @brief 有効なビット長を返す
+   *
+   * @return size_t ビット長
+   */
   [[nodiscard]] constexpr auto bit_length() const noexcept -> size_t {
     if (size == 0)
       return 0;
@@ -111,6 +149,11 @@ struct big_uint {
     return bits;
   }
 
+  /**
+   * @brief 指定ビット数だけ左シフトする
+   *
+   * @param shift シフト量
+   */
   constexpr void shl_bits(size_t shift) noexcept {
     if (size == 0 || shift == 0)
       return;
@@ -137,6 +180,11 @@ struct big_uint {
     trim();
   }
 
+  /**
+   * @brief 指定ビット数だけ右シフトする
+   *
+   * @param shift シフト量
+   */
   constexpr void shr_bits(size_t shift) noexcept {
     if (size == 0 || shift == 0)
       return;

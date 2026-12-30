@@ -377,6 +377,15 @@ public:
   }();
 
 private:
+  /**
+   * @brief key の指定位置にあるラベルを比較する（境界検査なし）
+   *
+   * @param key 検索対象のキー
+   * @param pos キー内の比較開始位置
+   * @param label_offset ラベル配列内のオフセット
+   * @param label_length ラベルの長さ
+   * @return bool 一致すれば true
+   */
   [[nodiscard]] static constexpr auto
   compare_label_unchecked(std::string_view key, std::size_t pos,
                           std::uint16_t label_offset, std::uint8_t label_length) noexcept -> bool {

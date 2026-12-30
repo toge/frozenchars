@@ -20,10 +20,24 @@ namespace frozenchars::ops {
  */
 template <auto Pred = detail::is_space_char>
 struct trim_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 述語 Pred を満たす文字を両端から除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::trim_if<Pred>(str);
   }
+  /**
+   * @brief 述語 Pred を満たす文字を両端から除去する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::trim_if<Pred>(FrozenString{str});
@@ -36,10 +50,24 @@ struct trim_adaptor : pipe_adaptor_base {
  */
 template <auto Pred = detail::is_space_char>
 struct ltrim_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 述語 Pred を満たす文字を左端から除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::ltrim_if<Pred>(str);
   }
+  /**
+   * @brief 述語 Pred を満たす文字を左端から除去する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::ltrim_if<Pred>(FrozenString{str});
@@ -52,10 +80,24 @@ struct ltrim_adaptor : pipe_adaptor_base {
  */
 template <auto Pred = detail::is_space_char>
 struct rtrim_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 述語 Pred を満たす文字を右端から除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::rtrim_if<Pred>(str);
   }
+  /**
+   * @brief 述語 Pred を満たす文字を右端から除去する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::rtrim_if<Pred>(FrozenString{str});
@@ -68,10 +110,24 @@ struct rtrim_adaptor : pipe_adaptor_base {
  */
 template <FrozenString Chars = detail::default_strip_chars>
 struct lstrip_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 文字集合 Chars に含まれる文字を左端から除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::lstrip<Chars>(str);
   }
+  /**
+   * @brief 文字集合 Chars に含まれる文字を左端から除去する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::lstrip<Chars>(str);
@@ -84,10 +140,24 @@ struct lstrip_adaptor : pipe_adaptor_base {
  */
 template <FrozenString Chars = detail::default_strip_chars>
 struct rstrip_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 文字集合 Chars に含まれる文字を右端から除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::rstrip<Chars>(str);
   }
+  /**
+   * @brief 文字集合 Chars に含まれる文字を右端から除去する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::rstrip<Chars>(str);
@@ -100,10 +170,24 @@ struct rstrip_adaptor : pipe_adaptor_base {
  */
 template <FrozenString Chars = detail::default_strip_chars>
 struct strip_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 文字集合 Chars に含まれる文字を両端から除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::strip<Chars>(str);
   }
+  /**
+   * @brief 文字集合 Chars に含まれる文字を両端から除去する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::strip<Chars>(str);
@@ -114,10 +198,24 @@ struct strip_adaptor : pipe_adaptor_base {
  * @brief ASCII 英字を大文字に変換するパイプアダプタ
  */
 struct toupper_adaptor : pipe_adaptor_base {
+  /**
+   * @brief ASCII 英字を大文字に変換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::toupper(str);
   }
+  /**
+   * @brief ASCII 英字を大文字に変換する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::toupper(FrozenString{str});
@@ -128,10 +226,24 @@ struct toupper_adaptor : pipe_adaptor_base {
  * @brief ASCII 英字を小文字に変換するパイプアダプタ
  */
 struct tolower_adaptor : pipe_adaptor_base {
+  /**
+   * @brief ASCII 英字を小文字に変換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::tolower(str);
   }
+  /**
+   * @brief ASCII 英字を小文字に変換する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::tolower(FrozenString{str});
@@ -144,10 +256,24 @@ struct tolower_adaptor : pipe_adaptor_base {
  */
 template <auto Pred = detail::is_space_char>
 struct collapse_spaces_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 述語 Pred を満たす連続文字を1文字に畳み込む処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::collapse_spaces_if<Pred>(str);
   }
+  /**
+   * @brief 述語 Pred を満たす連続文字を1文字に畳み込む処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::collapse_spaces_if<Pred>(FrozenString{str});
@@ -161,8 +287,21 @@ struct substr_adaptor : pipe_adaptor_base {
   std::size_t    pos;  ///< 切り出し開始位置
   std::ptrdiff_t len;  ///< 切り出し長（負数で左方向への切り出し）
 
+  /**
+   * @brief substr_adaptor を構築する
+   *
+   * @param p 開始位置
+   * @param l 切り出し長
+   */
   constexpr substr_adaptor(std::size_t p, std::ptrdiff_t l) noexcept : pos(p), len(l) {}
 
+  /**
+   * @brief 部分文字列を切り出す処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::substr(str, pos, len);
@@ -173,6 +312,13 @@ struct substr_adaptor : pipe_adaptor_base {
  * @brief 先頭文字を大文字、残りを小文字に変換するパイプアダプタ
  */
 struct capitalize_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 先頭文字を大文字、残りを小文字に変換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::capitalize(str);
@@ -183,6 +329,13 @@ struct capitalize_adaptor : pipe_adaptor_base {
  * @brief snake_case を camelCase に変換するパイプアダプタ
  */
 struct to_snake_case_adaptor : pipe_adaptor_base {
+  /**
+   * @brief snake_case を camelCase に変換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::to_snake_case(str);
@@ -193,6 +346,13 @@ struct to_snake_case_adaptor : pipe_adaptor_base {
  * @brief snake_case を camelCase に変換するパイプアダプタ
  */
 struct to_camel_case_adaptor : pipe_adaptor_base {
+  /**
+   * @brief snake_case を camelCase に変換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::to_camel_case(str);
@@ -203,6 +363,13 @@ struct to_camel_case_adaptor : pipe_adaptor_base {
  * @brief snake_case を PascalCase に変換するパイプアダプタ
  */
 struct to_pascal_case_adaptor : pipe_adaptor_base {
+  /**
+   * @brief snake_case を PascalCase に変換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::to_pascal_case(str);
@@ -213,6 +380,13 @@ struct to_pascal_case_adaptor : pipe_adaptor_base {
  * @brief snake_case / camelCase / PascalCase を kebab-case に変換するパイプアダプタ
  */
 struct to_kebab_case_adaptor : pipe_adaptor_base {
+  /**
+   * @brief snake_case / camelCase / PascalCase を kebab-case に変換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::to_kebab_case(str);
@@ -226,11 +400,29 @@ struct to_kebab_case_adaptor : pipe_adaptor_base {
 template <auto Pred = detail::is_space_char>
 struct remove_leading_spaces_adaptor : pipe_adaptor_base {
   size_t n;  ///< 除去する文字数（0 で全除去）
+  /**
+   * @brief remove_leading_spaces_adaptor を構築する
+   *
+   * @param count 除去する文字数
+   */
   constexpr remove_leading_spaces_adaptor(size_t count = 0) noexcept : n(count) {}
+  /**
+   * @brief 各行の先頭から述語 Pred を満たす文字を n 個除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::remove_leading_spaces_if<Pred>(str, n);
   }
+  /**
+   * @brief 各行の先頭から述語 Pred を満たす文字を n 個除去する処理に使う文字数を指定した新しいアダプタを返す
+   *
+   * @param count 指定する文字数
+   * @return 新しいアダプタ
+   */
   [[nodiscard]] consteval auto operator()(size_t count) const noexcept { return remove_leading_spaces_adaptor<Pred>{count}; }
 };
 
@@ -239,7 +431,19 @@ struct remove_leading_spaces_adaptor : pipe_adaptor_base {
  */
 struct remove_comment_lines_adaptor : pipe_adaptor_base {
   std::string_view comment_seq;  ///< コメント行の開始文字列（デフォルト "#"）
+  /**
+   * @brief remove_comment_lines_adaptor を構築する
+   *
+   * @param seq コメント行の開始文字列
+   */
   constexpr remove_comment_lines_adaptor(std::string_view seq = "#") noexcept : comment_seq(seq) {}
+  /**
+   * @brief 指定文字列で始まる行を丸ごと削除する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::remove_comment_lines(str, comment_seq);
@@ -251,7 +455,19 @@ struct remove_comment_lines_adaptor : pipe_adaptor_base {
  */
 struct remove_comments_adaptor : pipe_adaptor_base {
   std::string_view comment_seq;  ///< コメント開始文字列（デフォルト "#"）
+  /**
+   * @brief remove_comments_adaptor を構築する
+   *
+   * @param seq コメント開始文字列
+   */
   constexpr remove_comments_adaptor(std::string_view seq = "#") noexcept : comment_seq(seq) {}
+  /**
+   * @brief 各行で指定文字列以降（行末まで）を削除する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::remove_comments(str, comment_seq);
@@ -265,11 +481,29 @@ struct remove_comments_adaptor : pipe_adaptor_base {
 template <auto Pred = detail::is_space_char>
 struct remove_trailing_spaces_adaptor : pipe_adaptor_base {
   size_t n;  ///< 除去する文字数（0 で全除去）
+  /**
+   * @brief remove_trailing_spaces_adaptor を構築する
+   *
+   * @param count 除去する文字数
+   */
   constexpr remove_trailing_spaces_adaptor(size_t count = 0) noexcept : n(count) {}
+  /**
+   * @brief 各行の末尾から述語 Pred を満たす文字を n 個除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::remove_trailing_spaces_if<Pred>(str, n);
   }
+  /**
+   * @brief 各行の末尾から述語 Pred を満たす文字を n 個除去する処理に使う文字数を指定した新しいアダプタを返す
+   *
+   * @param count 指定する文字数
+   * @return 新しいアダプタ
+   */
   [[nodiscard]] consteval auto operator()(size_t count) const noexcept { return remove_trailing_spaces_adaptor<Pred>{count}; }
 };
 
@@ -279,8 +513,21 @@ struct remove_trailing_spaces_adaptor : pipe_adaptor_base {
 struct remove_range_comments_adaptor : pipe_adaptor_base {
   std::string_view start_seq;  ///< 範囲開始文字列
   std::string_view end_seq;    ///< 範囲終了文字列
+  /**
+   * @brief remove_range_comments_adaptor を構築する
+   *
+   * @param start 範囲開始文字列
+   * @param end 範囲終了文字列
+   */
   constexpr remove_range_comments_adaptor(std::string_view start, std::string_view end) noexcept : start_seq(start), end_seq(end) {}
 
+  /**
+   * @brief 開始文字列から終了文字列までの範囲（ブロックコメント等）を除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::remove_range_comments(str, start_seq, end_seq);
@@ -291,11 +538,25 @@ struct remove_range_comments_adaptor : pipe_adaptor_base {
  * @brief 拡張正規表現（(?x) mode）の # コメントと余白を除去するパイプアダプタ
  */
 struct remove_regex_comment_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 拡張正規表現（(?x) mode）の # コメントと余白を除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::remove_regex_comment(str);
   }
 
+  /**
+   * @brief 拡張正規表現（(?x) mode）の # コメントと余白を除去する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::remove_regex_comment(FrozenString{str});
@@ -307,13 +568,31 @@ struct remove_regex_comment_adaptor : pipe_adaptor_base {
  */
 struct join_lines_adaptor : pipe_adaptor_base {
   std::string_view sep;  ///< 行間のセパレータ文字列（デフォルト空文字）
+  /**
+   * @brief join_lines_adaptor を構築する
+   *
+   * @param s 行間のセパレータ文字列
+   */
   constexpr join_lines_adaptor(std::string_view s = "") noexcept : sep(s) {}
 
+  /**
+   * @brief 全行をセパレータで連結する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::join_lines(str, sep);
   }
 
+  /**
+   * @brief 全行をセパレータで連結する処理に使うセパレータを指定した新しいアダプタを返す
+   *
+   * @param s セパレータ文字列
+   * @return 新しいアダプタ
+   */
   [[nodiscard]] consteval auto operator()(std::string_view s) const noexcept { return join_lines_adaptor{s}; }
 };
 
@@ -323,6 +602,13 @@ struct join_lines_adaptor : pipe_adaptor_base {
  */
 template <FrozenString Sep>
 struct join_lines_nttp_adaptor : pipe_adaptor_base {
+  /**
+   * @brief NTTP でセパレータを指定する行連結処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
 #if defined(_MSC_VER)
@@ -337,6 +623,13 @@ struct join_lines_nttp_adaptor : pipe_adaptor_base {
  * @brief 全行の末尾空白文字を除去するパイプアダプタ
  */
 struct trim_trailing_spaces_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 全行の末尾空白文字を除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::trim_trailing_spaces(str);
@@ -347,6 +640,13 @@ struct trim_trailing_spaces_adaptor : pipe_adaptor_base {
  * @brief 空行をすべて削除するパイプアダプタ
  */
 struct remove_empty_lines_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 空行をすべて削除する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::remove_empty_lines(str);
@@ -358,13 +658,31 @@ struct remove_empty_lines_adaptor : pipe_adaptor_base {
  */
 struct remove_leading_empty_lines_adaptor : pipe_adaptor_base {
   size_t n;  ///< 残す空行数（0 で全削除）
+  /**
+   * @brief remove_leading_empty_lines_adaptor を構築する
+   *
+   * @param count 残す空行数
+   */
   constexpr remove_leading_empty_lines_adaptor(size_t count = 0) noexcept : n(count) {}
 
+  /**
+   * @brief 先頭の連続する空行を n 行だけ残して削除する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::remove_leading_empty_lines(str, n);
   }
 
+  /**
+   * @brief 先頭の連続する空行を n 行だけ残して削除する処理に使う文字数を指定した新しいアダプタを返す
+   *
+   * @param count 指定する文字数
+   * @return 新しいアダプタ
+   */
   [[nodiscard]] consteval auto operator()(size_t count) const noexcept { return remove_leading_empty_lines_adaptor{count}; }
 };
 
@@ -373,13 +691,31 @@ struct remove_leading_empty_lines_adaptor : pipe_adaptor_base {
  */
 struct remove_trailing_empty_lines_adaptor : pipe_adaptor_base {
   size_t n;  ///< 残す空行数（0 で全削除）
+  /**
+   * @brief remove_trailing_empty_lines_adaptor を構築する
+   *
+   * @param count 残す空行数
+   */
   constexpr remove_trailing_empty_lines_adaptor(size_t count = 0) noexcept : n(count) {}
 
+  /**
+   * @brief 末尾の連続する空行を n 行だけ残して削除する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::remove_trailing_empty_lines(str, n);
   }
 
+  /**
+   * @brief 末尾の連続する空行を n 行だけ残して削除する処理に使う文字数を指定した新しいアダプタを返す
+   *
+   * @param count 指定する文字数
+   * @return 新しいアダプタ
+   */
   [[nodiscard]] consteval auto operator()(size_t count) const noexcept { return remove_trailing_empty_lines_adaptor{count}; }
 };
 
@@ -387,6 +723,13 @@ struct remove_trailing_empty_lines_adaptor : pipe_adaptor_base {
  * @brief 連続する空行を1行にまとめるパイプアダプタ
  */
 struct collapse_empty_lines_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 連続する空行を1行にまとめる処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::collapse_empty_lines(str);
@@ -400,7 +743,19 @@ struct collapse_empty_lines_adaptor : pipe_adaptor_base {
 template <size_t M>
 struct prefix_lines_adaptor : pipe_adaptor_base {
   FrozenString<M> prefix;  ///< 各行に付加する接頭辞
+  /**
+   * @brief prefix_lines_adaptor を構築する
+   *
+   * @param p 各行に付加する接頭辞
+   */
   constexpr prefix_lines_adaptor(FrozenString<M> p) noexcept : prefix(p) {}
+  /**
+   * @brief 各行の先頭に指定文字列を付加する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::prefix_lines(str, prefix);
@@ -414,7 +769,19 @@ struct prefix_lines_adaptor : pipe_adaptor_base {
 template <size_t M>
 struct postfix_lines_adaptor : pipe_adaptor_base {
   FrozenString<M> postfix;  ///< 各行に付加する接尾辞
+  /**
+   * @brief postfix_lines_adaptor を構築する
+   *
+   * @param p 各行に付加する接尾辞
+   */
   constexpr postfix_lines_adaptor(FrozenString<M> p) noexcept : postfix(p) {}
+  /**
+   * @brief 各行の末尾に指定文字列を付加する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::postfix_lines(str, postfix);
@@ -430,8 +797,21 @@ template <size_t M1, size_t M2>
 struct surround_lines_adaptor : pipe_adaptor_base {
   FrozenString<M1> prefix;   ///< 各行先頭に付加する接頭辞
   FrozenString<M2> postfix;  ///< 各行末尾に付加する接尾辞
+  /**
+   * @brief surround_lines_adaptor を構築する
+   *
+   * @param pr 各行先頭に付加する接頭辞
+   * @param po 各行末尾に付加する接尾辞
+   */
   constexpr surround_lines_adaptor(FrozenString<M1> pr, FrozenString<M2> po) noexcept : prefix(pr), postfix(po) {}
 
+  /**
+   * @brief 各行の両端に指定文字列を付加する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::surround_lines(str, prefix, postfix);
@@ -442,6 +822,13 @@ struct surround_lines_adaptor : pipe_adaptor_base {
  * @brief URL エンコード（%XX 形式）するパイプアダプタ
  */
 struct url_encode_adaptor : pipe_adaptor_base {
+  /**
+   * @brief URL エンコード（%XX 形式）する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::url_encode(str);
@@ -452,6 +839,13 @@ struct url_encode_adaptor : pipe_adaptor_base {
  * @brief URL デコード（%XX → 元文字）するパイプアダプタ
  */
 struct url_decode_adaptor : pipe_adaptor_base {
+  /**
+   * @brief URL デコード（%XX → 元文字）する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::url_decode(str);
@@ -462,6 +856,13 @@ struct url_decode_adaptor : pipe_adaptor_base {
  * @brief Base64 エンコードするパイプアダプタ
  */
 struct base64_encode_adaptor : pipe_adaptor_base {
+  /**
+   * @brief Base64 エンコードする処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::base64_encode(str);
@@ -472,6 +873,13 @@ struct base64_encode_adaptor : pipe_adaptor_base {
  * @brief Base64 デコードするパイプアダプタ
  */
 struct base64_decode_adaptor : pipe_adaptor_base {
+  /**
+   * @brief Base64 デコードする処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::base64_decode(str);
@@ -482,6 +890,13 @@ struct base64_decode_adaptor : pipe_adaptor_base {
  * @brief 16進数エンコード（各バイト → 2桁 hex）するパイプアダプタ
  */
 struct hex_encode_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 16進数エンコード（各バイト → 2桁 hex）する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::hex_encode(str);
@@ -492,6 +907,13 @@ struct hex_encode_adaptor : pipe_adaptor_base {
  * @brief 16進数デコード（2桁 hex → 元バイト）するパイプアダプタ
  */
 struct hex_decode_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 16進数デコード（2桁 hex → 元バイト）する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::hex_decode(str);
@@ -502,10 +924,24 @@ struct hex_decode_adaptor : pipe_adaptor_base {
  * @brief HTML エンティティエンコードするパイプアダプタ
  */
 struct html_encode_adaptor : pipe_adaptor_base {
+  /**
+   * @brief HTML エンティティエンコードする処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::html_encode(str);
   }
+  /**
+   * @brief HTML エンティティエンコードする処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::html_encode(FrozenString{str});
@@ -516,10 +952,24 @@ struct html_encode_adaptor : pipe_adaptor_base {
  * @brief HTML エンティティデコードするパイプアダプタ
  */
 struct html_decode_adaptor : pipe_adaptor_base {
+  /**
+   * @brief HTML エンティティデコードする処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::html_decode(str);
   }
+  /**
+   * @brief HTML エンティティデコードする処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::html_decode(FrozenString{str});
@@ -530,10 +980,24 @@ struct html_decode_adaptor : pipe_adaptor_base {
  * @brief JSON 文字列エスケープするパイプアダプタ
  */
 struct json_escape_adaptor : pipe_adaptor_base {
+  /**
+   * @brief JSON 文字列エスケープする処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::json_escape(str);
   }
+  /**
+   * @brief JSON 文字列エスケープする処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::json_escape(FrozenString{str});
@@ -544,10 +1008,24 @@ struct json_escape_adaptor : pipe_adaptor_base {
  * @brief JSON 文字列リテラル（前後の `"` 込み）にするパイプアダプタ
  */
 struct json_quoted_adaptor : pipe_adaptor_base {
+  /**
+   * @brief JSON 文字列リテラル（前後の `"` 込み）にする処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::json_quoted(str);
   }
+  /**
+   * @brief JSON 文字列リテラル（前後の `"` 込み）にする処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::json_quoted(FrozenString{str});
@@ -559,8 +1037,20 @@ struct json_quoted_adaptor : pipe_adaptor_base {
  */
 struct word_wrap_adaptor : pipe_adaptor_base {
   size_t width;  ///< 最大行幅（文字数）
+  /**
+   * @brief word_wrap_adaptor を構築する
+   *
+   * @param w 最大行幅
+   */
   constexpr word_wrap_adaptor(size_t w) noexcept : width(w) {}
 
+  /**
+   * @brief 指定幅で単語折り返しする処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::word_wrap(str, width);
@@ -572,17 +1062,42 @@ struct word_wrap_adaptor : pipe_adaptor_base {
  */
 struct minify_html_adaptor : pipe_adaptor_base {
   minify_markup_opt options;  ///< ミニファイオプション（デフォルト: remove_quotes | remove_end_tags）
+  /**
+   * @brief minify_html_adaptor を構築する
+   *
+   * @param opts ミニファイオプション
+   */
   constexpr minify_html_adaptor(
     minify_markup_opt opts = minify_markup_opt::remove_quotes | minify_markup_opt::remove_end_tags
   ) noexcept : options(opts) {}
+  /**
+   * @brief HTML minify をパイプ演算子で適用する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_html(str, options);
   }
+  /**
+   * @brief HTML minify をパイプ演算子で適用する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::minify_html(FrozenString{str}, options);
   }
+  /**
+   * @brief オプションを指定した新しいアダプタを返す
+   *
+   * @param opts ミニファイオプション
+   * @return 新しいアダプタ
+   */
   [[nodiscard]] consteval auto operator()(minify_markup_opt opts) const noexcept {
     return minify_html_adaptor{opts};
   }
@@ -593,15 +1108,40 @@ struct minify_html_adaptor : pipe_adaptor_base {
  */
 struct minify_xml_adaptor : pipe_adaptor_base {
   minify_markup_opt options; ///< ミニファイオプション（デフォルト: none）
+  /**
+   * @brief minify_xml_adaptor を構築する
+   *
+   * @param opts ミニファイオプション
+   */
   constexpr minify_xml_adaptor(minify_markup_opt opts = minify_markup_opt::none) noexcept : options(opts) {}
+  /**
+   * @brief XML minify をパイプ演算子で適用する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_xml(str, options);
   }
+  /**
+   * @brief XML minify をパイプ演算子で適用する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::minify_xml(FrozenString{str}, options);
   }
+  /**
+   * @brief オプションを指定した新しいアダプタを返す
+   *
+   * @param opts ミニファイオプション
+   * @return 新しいアダプタ
+   */
   [[nodiscard]] consteval auto operator()(minify_markup_opt opts) const noexcept {
     return minify_xml_adaptor{opts};
   }
@@ -611,10 +1151,24 @@ struct minify_xml_adaptor : pipe_adaptor_base {
  * @brief JSON minify をパイプ演算子で適用するアダプタ
  */
 struct minify_json_adaptor : pipe_adaptor_base {
+  /**
+   * @brief JSON minify をパイプ演算子で適用する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_json(str);
   }
+  /**
+   * @brief JSON minify をパイプ演算子で適用する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::minify_json(FrozenString{str});
@@ -625,10 +1179,24 @@ struct minify_json_adaptor : pipe_adaptor_base {
  * @brief JavaScript minify をパイプ演算子で適用するアダプタ
  */
 struct minify_js_adaptor : pipe_adaptor_base {
+  /**
+   * @brief JavaScript minify をパイプ演算子で適用する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_js(str);
   }
+  /**
+   * @brief JavaScript minify をパイプ演算子で適用する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::minify_js(FrozenString{str});
@@ -639,10 +1207,24 @@ struct minify_js_adaptor : pipe_adaptor_base {
  * @brief YAML minify をパイプ演算子で適用するアダプタ
  */
 struct minify_yaml_adaptor : pipe_adaptor_base {
+  /**
+   * @brief YAML minify をパイプ演算子で適用する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_yaml(str);
   }
+  /**
+   * @brief YAML minify をパイプ演算子で適用する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::minify_yaml(FrozenString{str});
@@ -654,15 +1236,40 @@ struct minify_yaml_adaptor : pipe_adaptor_base {
  */
 struct minify_sql_adaptor : pipe_adaptor_base {
   minify_sql_opt options; ///< ミニファイオプション（デフォルト: none）
+  /**
+   * @brief minify_sql_adaptor を構築する
+   *
+   * @param opts ミニファイオプション
+   */
   constexpr minify_sql_adaptor(minify_sql_opt opts = minify_sql_opt::none) noexcept : options(opts) {}
+  /**
+   * @brief SQL minify をパイプ演算子で適用する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_sql(str, options);
   }
+  /**
+   * @brief SQL minify をパイプ演算子で適用する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::minify_sql(FrozenString{str}, options);
   }
+  /**
+   * @brief オプションを指定した新しいアダプタを返す
+   *
+   * @param opts ミニファイオプション
+   * @return 新しいアダプタ
+   */
   [[nodiscard]] consteval auto operator()(minify_sql_opt opts) const noexcept {
     return minify_sql_adaptor{opts};
   }
@@ -672,10 +1279,24 @@ struct minify_sql_adaptor : pipe_adaptor_base {
  * @brief Cypher minify をパイプ演算子で適用するアダプタ
  */
 struct minify_cypher_adaptor : pipe_adaptor_base {
+  /**
+   * @brief Cypher minify をパイプ演算子で適用する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_cypher(str);
   }
+  /**
+   * @brief Cypher minify をパイプ演算子で適用する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::minify_cypher(FrozenString{str});
@@ -687,17 +1308,42 @@ struct minify_cypher_adaptor : pipe_adaptor_base {
  */
 struct minify_lua_adaptor : pipe_adaptor_base {
   minify_lua_opt options;  ///< ミニファイオプション（デフォルト: none）
+  /**
+   * @brief minify_lua_adaptor を構築する
+   *
+   * @param opts ミニファイオプション
+   */
   constexpr minify_lua_adaptor(
     minify_lua_opt opts = minify_lua_opt::none
   ) noexcept : options(opts) {}
+  /**
+   * @brief Lua/Luau minify をパイプ演算子で適用する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::minify_lua(str, options);
   }
+  /**
+   * @brief Lua/Luau minify をパイプ演算子で適用する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::minify_lua(FrozenString{str}, options);
   }
+  /**
+   * @brief オプションを指定した新しいアダプタを返す
+   *
+   * @param opts ミニファイオプション
+   * @return 新しいアダプタ
+   */
   [[nodiscard]] consteval auto operator()(minify_lua_opt opts) const noexcept {
     return minify_lua_adaptor{opts};
   }
@@ -707,10 +1353,24 @@ struct minify_lua_adaptor : pipe_adaptor_base {
  * @brief SQL 予約語を大文字化するパイプ演算子アダプタ
  */
 struct sql_uppercase_keywords_adaptor : pipe_adaptor_base {
+  /**
+   * @brief SQL 予約語を大文字化する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::sql_uppercase_keywords(str);
   }
+  /**
+   * @brief SQL 予約語を大文字化する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::sql_uppercase_keywords(FrozenString{str});
@@ -908,6 +1568,14 @@ template <size_t M>
  */
 template <FrozenString Delim>
 struct join_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 文字列配列を NTTP 区切り文字で結合する処理を配列に適用する
+   *
+   * @tparam ElemN 要素のバッファ長
+   * @tparam Count 要素数
+   * @param arr 対象の配列
+   * @return 適用結果
+   */
   template <size_t ElemN, size_t Count>
   [[nodiscard]] consteval auto operator()(std::array<FrozenString<ElemN>, Count> const& arr) const noexcept {
     return frozenchars::join<Delim>(arr);
@@ -924,10 +1592,24 @@ inline constexpr join_adaptor<Delim> join{};  ///< NTTP 区切り文字で配列
  */
 template <size_t Width, char Fill = ' '>
 struct pad_left_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 指定幅と埋め文字で左詰めする処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::pad_left<Width, Fill>(str);
   }
+  /**
+   * @brief 指定幅と埋め文字で左詰めする処理を整数値に適用する
+   *
+   * @tparam T 整数型
+   * @param v 対象の値
+   * @return 適用結果
+   */
   template <Integral T>
   [[nodiscard]] consteval auto operator()(T const& v) const noexcept {
     return frozenchars::pad_left<Width, Fill>(v);
@@ -944,10 +1626,24 @@ inline constexpr pad_left_adaptor<Width, Fill> pad_left{};  ///< 左詰め（数
  */
 template <size_t Width, char Fill = ' '>
 struct pad_right_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 指定幅と埋め文字で右詰めする処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::pad_right<Width, Fill>(str);
   }
+  /**
+   * @brief 指定幅と埋め文字で右詰めする処理を整数値に適用する
+   *
+   * @tparam T 整数型
+   * @param v 対象の値
+   * @return 適用結果
+   */
   template <Integral T>
   [[nodiscard]] consteval auto operator()(T const& v) const noexcept {
     return frozenchars::pad_right<Width, Fill>(v);
@@ -964,6 +1660,13 @@ inline constexpr pad_right_adaptor<Width, Fill> pad_right{};  ///< 右詰め（�
  */
 template <FrozenString From, FrozenString To>
 struct replace_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 最初にマッチした From を To に置換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::replace<From, To>(str);
@@ -980,6 +1683,13 @@ inline constexpr replace_adaptor<From, To> replace{};  ///< 最初の1件のみ�
  */
 template <FrozenString From, FrozenString To>
 struct replace_all_adaptor : pipe_adaptor_base {
+  /**
+   * @brief すべての From を To に置換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::replace_all<From, To>(str);
@@ -995,10 +1705,24 @@ inline constexpr replace_all_adaptor<From, To> replace_all{};  ///< 全件置換
  */
 template <FrozenString Substr>
 struct contains_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 部分文字列を含むか判定する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept -> bool {
     return frozenchars::contains<Substr>(str);
   }
+  /**
+   * @brief 部分文字列を含むか判定する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept -> bool {
     return frozenchars::contains<Substr>(FrozenString{str});
@@ -1014,10 +1738,24 @@ inline constexpr contains_adaptor<Substr> contains{};  ///< 部分文字列含�
  */
 template <FrozenString Prefix>
 struct starts_with_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 指定接頭辞で始まるか判定する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept -> bool {
     return frozenchars::starts_with<Prefix>(str);
   }
+  /**
+   * @brief 指定接頭辞で始まるか判定する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept -> bool {
     return frozenchars::starts_with<Prefix>(FrozenString{str});
@@ -1033,10 +1771,24 @@ inline constexpr starts_with_adaptor<Prefix> starts_with{};  ///< 接頭辞判�
  */
 template <FrozenString Suffix>
 struct ends_with_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 指定接尾辞で終わるか判定する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept -> bool {
     return frozenchars::ends_with<Suffix>(str);
   }
+  /**
+   * @brief 指定接尾辞で終わるか判定する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept -> bool {
     return frozenchars::ends_with<Suffix>(FrozenString{str});
@@ -1052,10 +1804,24 @@ inline constexpr ends_with_adaptor<Suffix> ends_with{};  ///< 接尾辞判定
  */
 template <FrozenString Delim>
 struct partition_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 区切り文字で文字列を3分割する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::partition<Delim>(str);
   }
+  /**
+   * @brief 区切り文字で文字列を3分割する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::partition<Delim>(FrozenString{str});
@@ -1072,10 +1838,24 @@ inline constexpr partition_adaptor<Delim> partition{};  ///< Delim で3分割
  */
 template <frozenchars::LineBreak From, frozenchars::LineBreak To>
 struct linebreak_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 行区切り表現を相互変換する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(FrozenString<N> const& str) const noexcept {
     return frozenchars::convert_linebreak<From, To>(str);
   }
+  /**
+   * @brief 行区切り表現を相互変換する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::convert_linebreak<From, To>(FrozenString{str});
@@ -1103,10 +1883,24 @@ inline constexpr auto esc_n_to_nl  = linebreak<frozenchars::LineBreak::EscN, fro
  */
 template <frozenchars::FrozenString Sub>
 struct find_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 部分文字列の最初の出現位置を検索する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(frozenchars::FrozenString<N> const& str) const noexcept -> std::size_t {
     return frozenchars::find<Sub>(str);
   }
+  /**
+   * @brief 部分文字列の最初の出現位置を検索する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept -> std::size_t {
     return frozenchars::find<Sub>(frozenchars::FrozenString{str});
@@ -1122,10 +1916,24 @@ inline constexpr find_adaptor<Sub> find{};  ///< 前方検索
  */
 template <frozenchars::FrozenString Sub>
 struct rfind_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 部分文字列の最後の出現位置を検索する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(frozenchars::FrozenString<N> const& str) const noexcept -> std::size_t {
     return frozenchars::rfind<Sub>(str);
   }
+  /**
+   * @brief 部分文字列の最後の出現位置を検索する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept -> std::size_t {
     return frozenchars::rfind<Sub>(frozenchars::FrozenString{str});
@@ -1141,10 +1949,24 @@ inline constexpr rfind_adaptor<Sub> rfind{};  ///< 後方検索
  */
 template <frozenchars::FrozenString Chars>
 struct find_first_of_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 文字集合のいずれかが最初に出現する位置を検索する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(frozenchars::FrozenString<N> const& str) const noexcept -> std::size_t {
     return frozenchars::find_first_of<Chars>(str);
   }
+  /**
+   * @brief 文字集合のいずれかが最初に出現する位置を検索する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept -> std::size_t {
     return frozenchars::find_first_of<Chars>(frozenchars::FrozenString{str});
@@ -1160,10 +1982,24 @@ inline constexpr find_first_of_adaptor<Chars> find_first_of{};  ///< 文字集�
  */
 template <frozenchars::FrozenString Chars>
 struct find_last_of_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 文字集合のいずれかが最後に出現する位置を検索する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(frozenchars::FrozenString<N> const& str) const noexcept -> std::size_t {
     return frozenchars::find_last_of<Chars>(str);
   }
+  /**
+   * @brief 文字集合のいずれかが最後に出現する位置を検索する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept -> std::size_t {
     return frozenchars::find_last_of<Chars>(frozenchars::FrozenString{str});
@@ -1179,10 +2015,24 @@ inline constexpr find_last_of_adaptor<Chars> find_last_of{};  ///< 文字集合�
  */
 template <frozenchars::FrozenString Sub>
 struct count_substring_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 部分文字列の出現回数を計数する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(frozenchars::FrozenString<N> const& str) const noexcept -> std::size_t {
     return frozenchars::count_substring<Sub>(str);
   }
+  /**
+   * @brief 部分文字列の出現回数を計数する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept -> std::size_t {
     return frozenchars::count_substring<Sub>(frozenchars::FrozenString{str});
@@ -1196,10 +2046,24 @@ inline constexpr count_substring_adaptor<Sub> count_substring{};  ///< 出現回
  * @brief 文字列を反転するパイプアダプタ
  */
 struct reverse_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 文字列を反転する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(frozenchars::FrozenString<N> const& str) const noexcept {
     return frozenchars::reverse(str);
   }
+  /**
+   * @brief 文字列を反転する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::reverse(frozenchars::FrozenString{str});
@@ -1215,10 +2079,24 @@ inline constexpr reverse_adaptor reverse{};  ///< 文字列反転
  */
 template <size_t IndentWidth, char IndentChar = '\t'>
 struct indent_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 各行の先頭に指定文字をインデントとして付加する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(frozenchars::FrozenString<N> const& str) const noexcept {
     return frozenchars::indent<IndentWidth, IndentChar>(str);
   }
+  /**
+   * @brief 各行の先頭に指定文字をインデントとして付加する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::indent<IndentWidth, IndentChar>(frozenchars::FrozenString{str});
@@ -1232,10 +2110,24 @@ inline constexpr indent_adaptor<IndentWidth, IndentChar> indent{};  ///< イン�
  * @brief 全行の共通インデントを除去するパイプアダプタ
  */
 struct dedent_adaptor : pipe_adaptor_base {
+  /**
+   * @brief 全行の共通インデントを除去する処理を FrozenString に適用する
+   *
+   * @tparam N バッファ長（終端 '\0' を含む）
+   * @param str 対象の文字列
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(frozenchars::FrozenString<N> const& str) const noexcept {
     return frozenchars::dedent(str);
   }
+  /**
+   * @brief 全行の共通インデントを除去する処理を文字列リテラルに適用する
+   *
+   * @tparam N リテラル長（終端 '\0' を含む）
+   * @param str 対象の文字列リテラル
+   * @return 適用結果
+   */
   template <size_t N>
   [[nodiscard]] consteval auto operator()(char const (&str)[N]) const noexcept {
     return frozenchars::dedent(frozenchars::FrozenString{str});

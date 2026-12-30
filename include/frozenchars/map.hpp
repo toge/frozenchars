@@ -519,6 +519,11 @@ template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
  */
 template <FrozenString... Keys>
 struct lookup_index {
+  /**
+   * @brief キーの総数を返す
+   *
+   * @return std::size_t キーの数
+   */
   static constexpr auto size() noexcept -> std::size_t { return sizeof...(Keys); }
   using size_type = std::size_t;
   using index_t = detail::index_type_t<size()>;  // 要素数に応じた最小の符号付きインデックス型
@@ -590,7 +595,12 @@ struct lookup_index {
   // 未使用のテーブルがダミーサイズに抑えられていることを保証する
   static_assert(use_length_to_index_ ? length_to_index_.size() == k_max_key_len_ + 1 : length_to_index_.size() == 1);
 
-  // キー長が存在し得るかを判定する（同長時は単一比較、長大キーでも下限・上限で早期棄却）
+  /**
+   * @brief キー長が存在し得るかを判定する（同長時は単一比較、長大キーでも下限・上限で早期棄却）
+   *
+   * @param len 判定するキー長
+   * @return bool 有効なキー長なら true
+   */
   [[nodiscard]] static constexpr auto length_is_valid(std::size_t len) noexcept -> bool {
     if constexpr (all_same_length_) {
       return len == k_max_key_len_;
@@ -605,7 +615,11 @@ struct lookup_index {
     }
   }
 
-  // ルックアップテーブル方式なら衝突ゼロのシードを探索、それ以外は空メタデータ
+  /**
+   * @brief ルックアップテーブル方式なら衝突ゼロのシードを探索、それ以外は空メタデータを返す
+   *
+   * @return ルックアップ用のシードとテーブル
+   */
   static consteval auto make_lookup_metadata() noexcept {
     if constexpr (need_lookup_table_) {
       return detail::find_lookup_seed<table_size_, Keys...>();
@@ -620,6 +634,11 @@ struct lookup_index {
   // 大規模（k_chd_threshold 超）: CHD 2 段ハッシュで O(1) を維持する
   static constexpr auto chd_bucket_count_ = need_chd_ ? detail::next_pow2(size()) : 1uz;
   static constexpr auto chd_table_size_ = need_chd_ ? detail::next_pow2(size() * 2) : 1uz; // 負荷率 1/2
+  /**
+   * @brief CHD 2 段ハッシュのメタデータを構築する
+   *
+   * @return CHD 用のバケットシードとテーブル
+   */
   static consteval auto make_chd_metadata() {
     if constexpr (need_chd_) {
       return detail::build_chd<chd_bucket_count_, chd_table_size_>(key_views_);
@@ -683,8 +702,13 @@ struct lookup_index {
   }
 };
 
-// std::array を判定する型特性
+/**
+ * @brief 型 T が std::array か判定する型特性
+ */
 template <typename T> struct is_std_array : std::false_type {};
+/**
+ * @brief std::array<T, N> を true と判定する特殊化
+ */
 template <typename T, std::size_t N> struct is_std_array<std::array<T, N>> : std::true_type {};
 template <typename T> inline constexpr bool is_std_array_v = is_std_array<std::remove_cvref_t<T>>::value;
 template <typename T> inline constexpr bool always_false_v = false;  // static_assert の文脈で常に false を与える（展開抑止）
@@ -755,11 +779,30 @@ public:
   template <typename Owner, typename Ref>
   struct entry_access {
     Owner* owner{};
+    /// @brief デフォルトコンストラクタ
     constexpr entry_access() noexcept = default;
+    /**
+     * @brief 所有側のマップポインタから構築する
+     *
+     * @param o 所有側のマップポインタ
+     */
     constexpr entry_access(Owner* o) noexcept : owner{o} {}
+    /**
+     * @brief 異なる Owner / Ref 型の entry_access から変換する
+     *
+     * @tparam OtherOwner 変換元の Owner 型
+     * @tparam OtherRef 変換元の Ref 型
+     * @param other 変換元の entry_access
+     */
     template <typename OtherOwner, typename OtherRef>
       requires std::convertible_to<OtherOwner*, Owner*>
     constexpr entry_access(entry_access<OtherOwner, OtherRef> const& other) noexcept : owner{other.owner} {}
+    /**
+     * @brief 添字 i のキーと値のペアを返す
+     *
+     * @param i 要素の添字
+     * @return Ref キーと値への参照のペア
+     */
     constexpr auto operator()(size_type i) const noexcept -> Ref { return Ref{lookup_::key_views_[i], owner->values_[i]}; }
   };
 
@@ -939,6 +982,13 @@ public:
     FROZENCHARS_PRECONDITION(index < values_.size(), "frozenchars: frozen_map::operator[]: key not found");
     return values_[index];
   }
+  /**
+   * @brief キーに対応する値への const 参照を取得する（チェックなし）
+   *
+   * @param key 探索するキー
+   * @pre contains(key)
+   * @return T const& 値への const 参照
+   */
   constexpr auto operator[](std::string_view key) const noexcept -> T const& {
     auto const index = lookup_::find_index_raw(key);
     FROZENCHARS_PRECONDITION(index < values_.size(), "frozenchars: frozen_map::operator[]: key not found");
@@ -1028,12 +1078,22 @@ private:
     auto const i = lookup_::find_index_raw(key);
     return i != size() ? std::optional<size_type>{i} : std::nullopt;
   }
-  // 初期化リストから値配列を構築（要素数検証付き）
+  /**
+   * @brief 初期化リストから値配列を構築する（要素数検証付き）
+   *
+   * @param values キー順の値の初期化リスト
+   * @return std::array<T, size()> 値配列
+   */
   static constexpr auto copy_initializer_list(std::initializer_list<T> values) -> std::array<T, size()> requires std::constructible_from<T, T const&> {
     if (values.size() != size()) FROZENCHARS_CONSTEVAL_FAIL("frozen_map size mismatch: expected one value per key");
     return [&]<std::size_t... I>(std::index_sequence<I...>) { return std::array<T, size()>{ *(values.begin() + I)... }; }(std::make_index_sequence<size()>{});
   }
-  // エントリ配列をキー順の値配列へ並べ替え（欠落キーは例外）
+  /**
+   * @brief エントリ配列をキー順の値配列へ並べ替える
+   *
+   * @param entries キー・値エントリの配列
+   * @return std::array<T, size()> キー順の値配列（欠落・重複・未知キーは失敗）
+   */
   static constexpr auto reorder_entries(std::array<frozen_map_entry<T>, size()> entries) -> std::array<T, size()> {
     auto values = std::array<std::optional<T>, size()>{};
     for (auto& entry : entries) {
@@ -1055,11 +1115,33 @@ private:
       return std::array<T, size()>{ std::move(*values[I])... };
     }(std::make_index_sequence<size()>{});
   }
-  // 値を Self の価値カテゴリ・const 性に合わせて転送する
+  /**
+   * @brief 値を Self の価値カテゴリ・const 性に合わせて転送する
+   *
+   * @tparam Self 自身の型
+   * @param self 変換元のマップ
+   * @param index 値の添字
+   * @return decltype(auto) 転送された値
+   */
   template <typename Self> static constexpr decltype(auto) forward_mapped(Self&& self, size_type index) noexcept { return detail::forward_like_dispatch<Self>(self.values_[index]); }
-  // to() の配列（std::array<pair-like>）への変換
+  /**
+   * @brief to() の配列（std::array<pair-like>）への変換
+   *
+   * @tparam Result 変換先の配列型
+   * @tparam Self 自身の型
+   * @tparam Index 要素のインデックス列
+   * @param self 変換元のマップ
+   * @return Result 変換結果
+   */
   template <typename Result, typename Self, std::size_t... Index> static constexpr auto to_array_result(Self&& self, std::index_sequence<Index...>) -> Result { return Result{ typename Result::value_type{ lookup_::key_views_[Index], forward_mapped<Self>(std::forward<Self>(self), Index) }... }; }
-  // to() の連想コンテナ（std::map / std::unordered_map）への変換
+  /**
+   * @brief to() の連想コンテナ（std::map / std::unordered_map）への変換
+   *
+   * @tparam Result 変換先の連想コンテナ型
+   * @tparam Self 自身の型
+   * @param self 変換元のマップ
+   * @return Result 変換結果
+   */
   template <typename Result, typename Self> static constexpr auto to_associative_result(Self&& self) -> Result {
     Result result{};
     if constexpr (requires(Result& r) { r.reserve(size()); }) {
@@ -1129,8 +1211,17 @@ constexpr auto make_frozen_map(std::array<T, sizeof...(Keys)> values) -> frozen_
 template <std::size_t N, typename V>
 struct kv {
   FrozenString<N> key; V value;  // キーと値
+  /**
+   * @brief キーと値から kv を構築する
+   *
+   * @param k キーの文字列リテラル
+   * @param v 値
+   */
   constexpr kv(char const (&k)[N], V v) : key{k}, value{std::move(v)} {}
 };
+/**
+ * @brief kv の型推論ガイド
+ */
 template <std::size_t N, typename V> kv(char const (&)[N], V) -> kv<N, V>;  // 型推論ガイド
 
 /**

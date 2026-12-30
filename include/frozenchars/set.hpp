@@ -37,6 +37,12 @@ public:
    * @brief イテレータ用のキー取り出し（宣言順、static 配列のみ参照するため状態なし）
    */
   struct key_access {
+    /**
+     * @brief 添字 i に対応するキーを返す
+     *
+     * @param i キーの添字
+     * @return std::string_view const& キーへの参照
+     */
     constexpr auto operator()(size_type i) const noexcept -> std::string_view const& { return lookup_::key_views_[i]; }
   };
 
@@ -86,9 +92,9 @@ public:
   static constexpr auto begin()  noexcept -> iterator { return iterator{0}; }
   /** @brief 宣言順の終端イテレータ */
   static constexpr auto end()    noexcept -> iterator { return iterator{size()}; }
-  /** @copydoc begin() */
+  /** @brief 宣言順の先頭イテレータ（const 版） @copydoc begin() */
   static constexpr auto cbegin() noexcept -> iterator { return begin(); }
-  /** @copydoc end() */
+  /** @brief 宣言順の終端イテレータ（const 版） @copydoc end() */
   static constexpr auto cend()   noexcept -> iterator { return end(); }
 
   /**
@@ -122,7 +128,7 @@ private:
  * @brief frozen_set から frozen_map を構築する
  * @tparam T マップの値型
  * @tparam Keys frozen_set のキー集合
- * @param タグディスパッチ用の frozen_set 値
+ * @details 第1引数はタグディスパッチ用の frozen_set 値（未使用）
  * @param values キーに対応する値の配列
  * @return Keys をキー、values を値とする frozen_map
  */

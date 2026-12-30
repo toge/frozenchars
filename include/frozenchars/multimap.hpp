@@ -32,6 +32,11 @@ namespace detail {
  */
 template <FrozenString... Keys>
 struct multimap_index {
+  /**
+   * @brief キーの総数を返す
+   *
+   * @return std::size_t キーの数
+   */
   static constexpr auto size() noexcept -> std::size_t { return sizeof...(Keys); }
   using index_t = index_type_t<size()>; // 宣言順インデックスを要素数に応じた最小型で保持
 
@@ -163,6 +168,12 @@ struct multimap_index {
     }
   }();
 
+  /**
+   * @brief 一意キー用の衝突ゼロのルックアップテーブルを構築する
+   *
+   * @tparam TableSize テーブル長
+   * @return lookup_seed_result<TableSize, k_unique_count_> シードとテーブル
+   */
   template <std::size_t TableSize>
   [[nodiscard]] static consteval auto build_lookup_metadata() noexcept -> lookup_seed_result<TableSize, k_unique_count_> {
     using result_t = lookup_seed_result<TableSize, k_unique_count_>;
@@ -214,6 +225,12 @@ struct multimap_index {
     }
   }();
 
+  /**
+   * @brief キー長が存在し得るかを判定する
+   *
+   * @param len 判定するキー長
+   * @return bool 有効なキー長なら true
+   */
   [[nodiscard]] static constexpr auto length_is_valid(std::size_t len) noexcept -> bool {
     if constexpr (all_same_length_) {
       return len == k_max_key_len_;
@@ -228,7 +245,12 @@ struct multimap_index {
     }
   }
 
-  // 一意キーに対する O(1) 等値検索（見つかった場合は最初のソート位置、未検出は size()）
+  /**
+   * @brief 一意キーに対する O(1) 等値検索を行う
+   *
+   * @param key 探索するキー
+   * @return std::size_t 最初のソート位置、未検出は size()
+   */
   [[nodiscard]] static constexpr auto find_first_pos(std::string_view key) noexcept -> std::size_t {
     auto const len = key.size();
     if (!length_is_valid(len)) {
@@ -261,15 +283,31 @@ struct multimap_index {
     }
   }
 
-  // key 以上の最初のソート位置
+  /**
+   * @brief key 以上の最初のソート位置を返す
+   *
+   * @param key 探索するキー
+   * @return std::size_t 最初の位置
+   */
   [[nodiscard]] static constexpr auto first_pos(std::string_view key) noexcept -> std::size_t {
     return static_cast<std::size_t>(std::ranges::lower_bound(sorted_key_views_, key) - sorted_key_views_.begin());
   }
-  // key より大きい最初のソート位置
+  /**
+   * @brief key より大きい最初のソート位置を返す
+   *
+   * @param key 探索するキー
+   * @return std::size_t 最初の位置
+   */
   [[nodiscard]] static constexpr auto last_pos(std::string_view key) noexcept -> std::size_t {
     return static_cast<std::size_t>(std::ranges::upper_bound(sorted_key_views_, key) - sorted_key_views_.begin());
   }
-  // first から始まる key の範囲の終端（O(1) テーブル参照、first が key でなければ first をそのまま返す）
+  /**
+   * @brief first から始まる key の範囲の終端を返す
+   *
+   * @param key 探索するキー
+   * @param first 範囲の開始位置
+   * @return std::size_t 範囲の終端（first が key でなければ first）
+   */
   [[nodiscard]] static constexpr auto last_pos_from(std::string_view key, std::size_t first) noexcept -> std::size_t {
     if (first >= size() || sorted_key_views_[first] != key) {
       return first;
@@ -312,11 +350,30 @@ public:
   template <typename Owner, typename Ref>
   struct entry_access {
     Owner* owner{};
+    /// @brief デフォルトコンストラクタ
     constexpr entry_access() noexcept = default;
+    /**
+     * @brief 所有側のマップポインタから構築する
+     *
+     * @param o 所有側のマップポインタ
+     */
     constexpr entry_access(Owner* o) noexcept : owner{o} {}
+    /**
+     * @brief 異なる Owner / Ref 型の entry_access から変換する
+     *
+     * @tparam OtherOwner 変換元の Owner 型
+     * @tparam OtherRef 変換元の Ref 型
+     * @param other 変換元の entry_access
+     */
     template <typename OtherOwner, typename OtherRef>
       requires std::convertible_to<OtherOwner*, Owner*>
     constexpr entry_access(entry_access<OtherOwner, OtherRef> const& other) noexcept : owner{other.owner} {}
+    /**
+     * @brief 添字 i のキーと値のペアを返す
+     *
+     * @param i ソート順の添字
+     * @return Ref キーと値への参照のペア
+     */
     constexpr auto operator()(size_type i) const noexcept -> Ref { return Ref{lookup_::sorted_key_views_[i], owner->values_[static_cast<size_type>(lookup_::sorted_indices_[i])]}; }
   };
 
@@ -551,13 +608,25 @@ private:
     return ((Key.sv() == std::string_view{Keys.buffer.data(), Keys.length}) || ... || false);
   }
 
-  // 初期化リストから値配列を構築（要素数検証付き）
+  /**
+   * @brief 初期化リストから値配列を構築する（要素数検証付き）
+   *
+   * @param values 宣言順の値の初期化リスト
+   * @return std::array<T, size()> 値配列
+   */
   static constexpr auto copy_initializer_list(std::initializer_list<T> values) -> std::array<T, size()> requires std::constructible_from<T, T const&> {
     if (values.size() != size()) FROZENCHARS_CONSTEVAL_FAIL("frozen_multimap size mismatch: expected one value per key");
     return [&]<std::size_t... I>(std::index_sequence<I...>) { return std::array<T, size()>{ *(values.begin() + I)... }; }(std::make_index_sequence<size()>{});
   }
-  // エントリ配列をキー一致の未使用宣言順スロットへ配置する（O(N log N)）。
-  // 重複キーは sorted_indices_ の同一キーグループ（宣言順）から順に割り当てる。
+  /**
+   * @brief エントリ配列をキー一致の未使用宣言順スロットへ配置する（O(N log N)）
+   *
+   * 重複キーは sorted_indices_ の同一キーグループ（宣言順）から順に割り当てる。
+   *
+   * @tparam RejectInvalid 未知キーを失敗として扱うか
+   * @param entries キー・値エントリの配列
+   * @return std::expected<std::array<std::optional<T>, size()>, std::errc> 配置結果
+   */
   template <bool RejectInvalid>
   static constexpr auto place_entries(std::array<frozen_map_entry<T>, size()> entries) noexcept(std::is_nothrow_move_constructible_v<T>)
       -> std::expected<std::array<std::optional<T>, size()>, std::errc> {
@@ -586,7 +655,14 @@ private:
     return values;
   }
 
-  // エントリ配列をキー一致の未使用宣言順スロットへ順次配置（重複キーは宣言順に割り当て、欠落キーは例外）
+  /**
+   * @brief エントリ配列をキー一致の未使用宣言順スロットへ順次配置する
+   *
+   * 重複キーは宣言順に割り当て、欠落キーは失敗とする。
+   *
+   * @param entries キー・値エントリの配列
+   * @return std::array<T, size()> 宣言順の値配列
+   */
   static constexpr auto reorder_entries(std::array<frozen_map_entry<T>, size()> entries) -> std::array<T, size()> {
     auto placed = *place_entries<false>(std::move(entries));
     for (auto const& slot : placed) {

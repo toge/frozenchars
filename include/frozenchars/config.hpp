@@ -26,6 +26,11 @@
  * メッセージを stderr に出して std::abort() する。
  */
 namespace frozenchars::detail {
+/**
+ * @brief コンパイル時評価の失敗を通知する
+ *
+ * @param msg 診断メッセージ
+ */
 [[noreturn]] inline void consteval_fail(char const* msg) noexcept {
   (void)msg;
   std::abort();

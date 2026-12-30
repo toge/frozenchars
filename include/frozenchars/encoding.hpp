@@ -1218,6 +1218,13 @@ template <size_t N>
   return codepoints;
 }
 
+/**
+ * @brief UTF-8 文字列を Unicode 符号点配列に変換する
+ *
+ * @tparam N バッファ長（終端 '\0' を含む）
+ * @param str 変換元の UTF-8 文字列
+ * @return std::array<char32_t, N> 符号点配列（未使用要素は 0）
+ */
 template <size_t N>
 [[nodiscard]] constexpr auto utf8_to_codepoints(FrozenString<N> const& str) noexcept -> std::array<char32_t, N> {
   auto count = 0uz;

@@ -239,6 +239,15 @@ template <size_t N1, size_t N2>
 constexpr auto operator+(FrozenString<N1> const& lhs, char const (&rhs)[N2]) noexcept {
   return lhs + FrozenString<N2>{rhs};
 }
+/**
+ * @brief 文字列リテラルと FrozenString を結合する
+ *
+ * @tparam N1 左辺の文字列リテラルの長さ（終端 '\0' を含む）
+ * @tparam N2 右辺の FrozenString のバッファ長
+ * @param lhs 左辺の文字列リテラル
+ * @param rhs 右辺の FrozenString
+ * @return 結合結果の FrozenString
+ */
 template <size_t N1, size_t N2>
 constexpr auto operator+(char const (&lhs)[N1], FrozenString<N2> const& rhs) noexcept {
   return FrozenString<N1>{lhs} + rhs;
@@ -260,6 +269,9 @@ namespace detail {
 template <typename T>
 struct is_frozen_string : std::false_type {};
 
+/**
+ * @brief FrozenString<N> を FrozenString と判定する特殊化
+ */
 template <std::size_t N>
 struct is_frozen_string<FrozenString<N>> : std::true_type {};
 
@@ -303,6 +315,12 @@ namespace std {
  */
 template <std::size_t N>
 struct hash<frozenchars::FrozenString<N>> {
+  /**
+   * @brief FrozenString のハッシュ値を計算する
+   *
+   * @param s ハッシュ対象の FrozenString
+   * @return std::size_t ハッシュ値
+   */
   [[nodiscard]] auto operator()(frozenchars::FrozenString<N> const& s) const noexcept -> std::size_t { return hash<std::string_view>{}(s.sv()); }
 };
 

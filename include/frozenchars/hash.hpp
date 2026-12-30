@@ -20,12 +20,18 @@ namespace detail {
 template <std::size_t BitWidth>
 struct fnv1a_params;
 
+/**
+ * @brief 32bit FNV-1a のパラメータ
+ */
 template <>
 struct fnv1a_params<32> {
   static constexpr std::uint32_t OFFSET_BASIS = 2166136261u;  ///< 32bit の offset basis
   static constexpr std::uint32_t PRIME = 16777619u;           ///< 32bit の FNV prime
 };
 
+/**
+ * @brief 64bit FNV-1a のパラメータ
+ */
 template <>
 struct fnv1a_params<64> {
   static constexpr std::uint64_t OFFSET_BASIS = 14695981039346656037ull;  ///< 64bit の offset basis

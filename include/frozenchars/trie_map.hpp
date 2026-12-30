@@ -52,11 +52,30 @@ public:
   template <typename Owner, typename Ref>
   struct entry_access {
     Owner* owner{};
+    /// @brief デフォルトコンストラクタ
     constexpr entry_access() noexcept = default;
+    /**
+     * @brief 所有側のマップポインタから構築する
+     *
+     * @param o 所有側のマップポインタ
+     */
     constexpr entry_access(Owner* o) noexcept : owner{o} {}
+    /**
+     * @brief 異なる Owner / Ref 型の entry_access から変換する
+     *
+     * @tparam OtherOwner 変換元の Owner 型
+     * @tparam OtherRef 変換元の Ref 型
+     * @param other 変換元の entry_access
+     */
     template <typename OtherOwner, typename OtherRef>
       requires std::convertible_to<OtherOwner*, Owner*>
     constexpr entry_access(entry_access<OtherOwner, OtherRef> const& other) noexcept : owner{other.owner} {}
+    /**
+     * @brief 添字 i のキーと値のペアを返す
+     *
+     * @param i 要素の添字
+     * @return Ref キーと値への参照のペア
+     */
     constexpr auto operator()(size_type i) const noexcept -> Ref { return Ref{lookup_::k_key_views_[i], owner->values_[i]}; }
   };
 
@@ -97,7 +116,7 @@ public:
     auto const i = lookup_::find(key);
     return i != size() ? iterator{{this}, i} : end();
   }
-  /** @copydoc find */
+  /** @brief キーに対応する const イテレータを取得 @copydoc find */
   constexpr auto find(std::string_view key) const noexcept -> const_iterator {
     auto const i = lookup_::find(key);
     return i != size() ? const_iterator{{this}, i} : end();
@@ -191,11 +210,41 @@ public:
     return values_[index];
   }
 
+  /**
+   * @brief 先頭イテレータを返す
+   *
+   * @return iterator 先頭イテレータ
+   */
   constexpr auto begin() noexcept -> iterator { return iterator{{this}, 0}; }
+  /**
+   * @brief 終端イテレータを返す
+   *
+   * @return iterator 終端イテレータ
+   */
   constexpr auto end() noexcept -> iterator { return iterator{{this}, size()}; }
+  /**
+   * @brief 先頭 const イテレータを返す
+   *
+   * @return const_iterator 先頭 const イテレータ
+   */
   constexpr auto begin() const noexcept -> const_iterator { return const_iterator{{this}, 0}; }
+  /**
+   * @brief 終端 const イテレータを返す
+   *
+   * @return const_iterator 終端 const イテレータ
+   */
   constexpr auto end() const noexcept -> const_iterator { return const_iterator{{this}, size()}; }
+  /**
+   * @brief 先頭 const イテレータを返す
+   *
+   * @return const_iterator 先頭 const イテレータ
+   */
   constexpr auto cbegin() const noexcept -> const_iterator { return begin(); }
+  /**
+   * @brief 終端 const イテレータを返す
+   *
+   * @return const_iterator 終端 const イテレータ
+   */
   constexpr auto cend() const noexcept -> const_iterator { return end(); }
 
   /**

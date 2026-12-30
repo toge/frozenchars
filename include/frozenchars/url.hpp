@@ -41,13 +41,22 @@ concept FreezablePair = (!Freezable<T>) && requires { std::tuple_size<std::remov
 template <typename... Args>
 struct valid_querystring_args : std::false_type {};
 
+/**
+ * @brief 引数が空の並びを有効と判定する特殊化
+ */
 template <>
 struct valid_querystring_args<> : std::true_type {};
 
+/**
+ * @brief 先頭が FreezablePair の場合の有効性判定の特殊化
+ */
 template <typename First, typename... Rest>
   requires FreezablePair<First>
 struct valid_querystring_args<First, Rest...> : valid_querystring_args<Rest...> {};
 
+/**
+ * @brief 先頭 2 つが Freezable なキー・値ペアの場合の有効性判定の特殊化
+ */
 template <typename First, typename Second, typename... Rest>
   requires(Freezable<First> && Freezable<Second>)
 struct valid_querystring_args<First, Second, Rest...> : valid_querystring_args<Rest...> {};
@@ -56,17 +65,53 @@ template <typename... Args>
 inline constexpr bool valid_querystring_args_v = valid_querystring_args<Args...>::value;
 
 // 再帰呼び出しが後方のオーバーロードも解決できるよう全宣言を先に置く
+/**
+ * @brief キー・バリューをまとめたタプルからクエリ文字列を生成する宣言
+ *
+ * @tparam T キーと値のペア型
+ * @param t キーと値をまとめたタプル
+ * @return クエリ文字列
+ */
 template <FreezablePair T>
 [[nodiscard]] auto consteval make_querystring_impl(T&& t) noexcept;
 
+/**
+ * @brief キー・バリューペアからクエリ文字列を生成する宣言
+ *
+ * @tparam Key キー型
+ * @tparam Value 値型
+ * @param key キー
+ * @param value 値
+ * @return クエリ文字列
+ */
 template <class Key, class Value>
   requires(Freezable<Key> && Freezable<Value>)
 [[nodiscard]] auto consteval make_querystring_impl(Key&& key, Value&& value) noexcept;
 
+/**
+ * @brief キー・バリューペアと残りの引数からクエリ文字列を生成する宣言（再帰用）
+ *
+ * @tparam Key キー型
+ * @tparam Value 値型
+ * @tparam Tail 残りの引数型
+ * @param key キー
+ * @param value 値
+ * @param tail 残りの引数
+ * @return クエリ文字列
+ */
 template <class Key, class Value, class... Tail>
   requires(sizeof...(Tail) > 0 && Freezable<Key> && Freezable<Value>)
 [[nodiscard]] auto consteval make_querystring_impl(Key&& key, Value&& value, Tail&&... tail) noexcept;
 
+/**
+ * @brief タプルと残りの引数からクエリ文字列を生成する宣言（再帰用）
+ *
+ * @tparam Head 先頭のキーと値のペア型
+ * @tparam Tail 残りの引数型
+ * @param head 先頭のキーと値のペア
+ * @param tail 残りの引数
+ * @return クエリ文字列
+ */
 template <FreezablePair Head, class... Tail>
   requires(sizeof...(Tail) > 0)
 [[nodiscard]] auto consteval make_querystring_impl(Head&& head, Tail&&... tail) noexcept;

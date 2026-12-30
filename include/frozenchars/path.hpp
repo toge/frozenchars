@@ -16,6 +16,9 @@ namespace frozenchars::detail {
 template <typename T>
 struct frozen_string_buffer_size;
 
+/**
+ * @brief FrozenString<N> のバッファ長 N を value として保持する特殊化
+ */
 template <size_t N>
 struct frozen_string_buffer_size<FrozenString<N>> : std::integral_constant<size_t, N> {};
 

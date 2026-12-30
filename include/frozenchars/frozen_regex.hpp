@@ -676,6 +676,14 @@ struct frozen_regex {
   }
 
 private:
+  /**
+   * @brief インデックス列から frozen_map を生成する
+   *
+   * @tparam V 値の型
+   * @tparam Values 列挙キーに対応する値
+   * @tparam Is インデックス列
+   * @return frozen_map<V, enumerated_keys_[Is]...> 生成したマップ
+   */
   template <typename V, V... Values, std::size_t... Is>
   static consteval auto to_frozen_map_impl(std::index_sequence<Is...>)
     -> frozen_map<V, enumerated_keys_[Is]...> {
@@ -684,12 +692,25 @@ private:
     };
   }
 
+  /**
+   * @brief インデックス列から frozen_set を生成する
+   *
+   * @tparam Is インデックス列
+   * @return frozen_set<enumerated_keys_[Is]...> 生成したセット
+   */
   template <std::size_t... Is>
   static consteval auto to_frozen_set_impl(std::index_sequence<Is...>)
     -> frozen_set<enumerated_keys_[Is]...> {
     return {};
   }
 
+  /**
+   * @brief インデックス列からラムダ評価済みの frozen_map を生成する
+   *
+   * @tparam MapFn キーから値を計算するラムダ
+   * @tparam Is インデックス列
+   * @return std::remove_cvref_t<decltype(MapFn(std::string_view{}))> を値型とする frozen_map
+   */
   template <auto MapFn, std::size_t... Is>
   static consteval auto regex_map_impl(std::index_sequence<Is...>) -> frozen_map<std::remove_cvref_t<decltype(MapFn(std::string_view{}))>, enumerated_keys_[Is]...> {
     using V = std::remove_cvref_t<decltype(MapFn(std::string_view{}))>;
@@ -698,6 +719,14 @@ private:
     };
   }
 
+  /**
+   * @brief インデックス列から frozen_trie_map を生成する
+   *
+   * @tparam V 値の型
+   * @tparam Values 列挙キーに対応する値
+   * @tparam Is インデックス列
+   * @return frozen_trie_map<V, enumerated_keys_[Is]...> 生成したトライマップ
+   */
   template <typename V, V... Values, std::size_t... Is>
   static consteval auto to_frozen_trie_map_impl(std::index_sequence<Is...>)
     -> frozen_trie_map<V, enumerated_keys_[Is]...> {
@@ -706,12 +735,25 @@ private:
     };
   }
 
+  /**
+   * @brief インデックス列から frozen_trie_set を生成する
+   *
+   * @tparam Is インデックス列
+   * @return frozen_trie_set<enumerated_keys_[Is]...> 生成したトライセット
+   */
   template <std::size_t... Is>
   static consteval auto to_frozen_trie_set_impl(std::index_sequence<Is...>)
     -> frozen_trie_set<enumerated_keys_[Is]...> {
     return {};
   }
 
+  /**
+   * @brief インデックス列からラムダ評価済みの frozen_trie_map を生成する
+   *
+   * @tparam MapFn キーから値を計算するラムダ
+   * @tparam Is インデックス列
+   * @return std::remove_cvref_t<decltype(MapFn(std::string_view{}))> を値型とする frozen_trie_map
+   */
   template <auto MapFn, std::size_t... Is>
   static consteval auto regex_trie_map_impl(std::index_sequence<Is...>) -> frozen_trie_map<std::remove_cvref_t<decltype(MapFn(std::string_view{}))>, enumerated_keys_[Is]...> {
     using V = std::remove_cvref_t<decltype(MapFn(std::string_view{}))>;

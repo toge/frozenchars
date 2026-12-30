@@ -140,6 +140,9 @@ inline constexpr std::string_view BOOLEAN_ATTRIBUTE_NAMES[] = {
     "controls", "disabled", "readonly", "required", "reversed", "seamless", "selected", "autofocus", "itemscope", "novalidate", "formnovalidate",
 };
 
+/**
+ * @brief HTML 属性の冗長削除ルールを表す
+ */
 struct redundant_attribute_rule {
   std::string_view tag;
   std::string_view attr;
@@ -224,13 +227,26 @@ auto constexpr is_void_element(char const* tag, size_t tag_len) noexcept {
 }
 
 /**
+ * @brief 2 つのタグ名を大文字小文字を無視して比較する
+ *
+ * @param tag 比較するタグ名
+ * @param tag_len タグ名の長さ
+ * @param ref 比較対象のタグ名
+ * @param ref_len 比較対象の長さ
+ * @return bool 一致すれば true
+ */
+auto constexpr tag_equal_ci(char const* tag, size_t tag_len, char const* ref, size_t ref_len) noexcept -> bool;
+
+/**
  * @brief HTML のインライン(フレージング)要素か判定する
  *
  * インライン要素に隣接する空白は単語区切りとして意味を持つため 1 個に畳んで残す。
  * それ以外(ブロック要素・未知のタグ・XML)に隣接する空白は削除する。
+ *
+ * @param tag タグ名
+ * @param tag_len タグ名の長さ
+ * @return bool インライン要素なら true
  */
-auto constexpr tag_equal_ci(char const* tag, size_t tag_len, char const* ref, size_t ref_len) noexcept -> bool;
-
 auto constexpr is_inline_tag(char const* tag, size_t tag_len) noexcept -> bool {
   return table_contains_ci(tag, tag_len, INLINE_TAG_NAMES);
 }
@@ -1092,6 +1108,9 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
   auto offset        = 0uz;
   auto quote         = '\0';
   // テンプレートリテラル内の ${} 補間状態（ネスト対応）
+  /**
+   * @brief テンプレートリテラルの補間式の解析状態を保持する
+   */
   struct template_frame {
     size_t brace_depth;                  ///< 0 はテンプレート本文、>0 は補間式 ${...} 内
     char expr_quote;                     ///< 補間式内の文字列クォート
@@ -3275,7 +3294,22 @@ constexpr bool lua_output_ends_hex_number(char const* output, std::size_t len) n
 #define FROZENCHARS_DETAIL_LUA_NOINLINE
 #endif
 
+/**
+ * @brief Lua の長括弧 `[=...=[` のレベルを取得する
+ *
+ * @param input 入力文字列
+ * @param i 長括弧の開始位置
+ * @return int 長括弧のレベル（長括弧でなければ -1）
+ */
 constexpr int long_bracket_level(char const* input, std::size_t i) noexcept;
+/**
+ * @brief Lua の長括弧の閉じ位置を探索する
+ *
+ * @param input 入力文字列
+ * @param from 探索開始位置
+ * @param level 長括弧のレベル
+ * @return std::size_t 閉じ位置（見つからなければ入力長）
+ */
 constexpr std::size_t find_long_bracket_close(char const* input, std::size_t from, int level) noexcept;
 
 /// @brief Luau バッククォート補間文字列を 1 トークン分そのまま出力する

@@ -31,6 +31,12 @@ public:
    * @brief イテレータ用のキー取り出し（宣言順、static 配列のみ参照するため状態なし）
    */
   struct key_access {
+    /**
+     * @brief 添字 i に対応するキーを返す
+     *
+     * @param i キーの添字
+     * @return std::string_view const& キーへの参照
+     */
     constexpr auto operator()(size_type i) const noexcept -> std::string_view const& { return lookup_::k_key_views_[i]; }
   };
 
@@ -41,7 +47,17 @@ public:
 
   using const_iterator = iterator;
 
+  /**
+   * @brief キーの総数を返す
+   *
+   * @return size_type キーの数
+   */
   static constexpr auto size()  noexcept -> size_type { return sizeof...(Keys); }
+  /**
+   * @brief 常に false を返す（frozen_trie_set は少なくとも1つのキーを要求する）
+   *
+   * @return bool 常に false
+   */
   static constexpr auto empty() noexcept -> bool { return false; }
 
   /**
@@ -69,9 +85,29 @@ public:
     return i != size() ? iterator{i} : end();
   }
 
+  /**
+   * @brief 先頭イテレータを返す
+   *
+   * @return iterator 先頭イテレータ
+   */
   static constexpr auto begin()  noexcept -> iterator { return iterator{0}; }
+  /**
+   * @brief 終端イテレータを返す
+   *
+   * @return iterator 終端イテレータ
+   */
   static constexpr auto end()    noexcept -> iterator { return iterator{size()}; }
+  /**
+   * @brief 先頭イテレータを返す
+   *
+   * @return iterator 先頭イテレータ
+   */
   static constexpr auto cbegin() noexcept -> iterator { return begin(); }
+  /**
+   * @brief 終端イテレータを返す
+   *
+   * @return iterator 終端イテレータ
+   */
   static constexpr auto cend()   noexcept -> iterator { return end(); }
 
   /**

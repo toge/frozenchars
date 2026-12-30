@@ -125,6 +125,11 @@ struct split_result {
   static constexpr auto token_count = detail::split_count_impl<IsDelim>(Str);
   static constexpr auto max_len     = detail::max_token_len_impl<IsDelim>(Str);
 
+  /**
+   * @brief 分割結果のトークン配列を計算する
+   *
+   * @return std::array<FrozenString<max_len + 1>, token_count> 分割後のトークン配列
+   */
   static constexpr auto get_value() {
       auto res = std::array<FrozenString<max_len + 1>, token_count>{};
       for (auto& token : res) token.length = 0;
