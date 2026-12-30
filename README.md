@@ -1175,7 +1175,8 @@ auto const len = minify_cypher(input, buf, sizeof(buf));
 > この節の JSON 圧縮・クラッシュ API（`json::compress` / `json::decompress` / `json::crush` / `json::uncrush` / `json::crush_compress`）は **deprecated** です。
 > JSON 圧縮・クラッシュ実装は [yase-json](https://github.com/toge/yase-json) へ移管しました（[v0.0.1](https://github.com/toge/yase-json/releases/tag/v0.0.1)）。
 > frozenchars の実装は 0.11.0 で削除予定です。
-> 移管先の対応 API は `yase_json::ct::try_compress` / `try_decompress` / `try_crush` / `try_uncrush` です。
+> 移管先の対応 API はコンパイル時版が `yase_json::ct::compress` / `ct::decompress` / `ct::crush` / `ct::uncrush`、実行時版が `yase_json::try_compress` / `try_decompress` / `try_crush` / `try_uncrush` です。
+> `json::crush_compress` は `yase_json::ct::compress` と `yase_json::ct::crush` の組み合わせ、実行時版は `yase_json::pipeline::try_compress_and_crush` に対応します。
 
 JSON 文字列をコンパイル時に圧縮し、復元（デコード）できます。いずれも `consteval` で、
 `#include "frozenchars/json/compress.hpp"` / `#include "frozenchars/json/crush.hpp"` から利用します。
