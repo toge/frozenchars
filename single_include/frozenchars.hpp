@@ -14395,86 +14395,68 @@ template <std::unsigned_integral T>
 }
 
 /**
- * @brief ハッシュアルゴリズム: ハードウェア命令（SSE4.2 / ARM CRC32）を使用、そうでなければソフトウェア実装
- * @details CRC32C は GF(2) 上のアフィン写像のため、同じ長さのキーではシードを変えてもキー間の差分が変化せず、
- *          CRC32C が一致する同長キーは全シードで衝突する。これを避けるため、同じ入力を走査しながら
- *          シードを 64bit 全体へ乗算で拡散し、キー断片を加算・奇数乗算・xor-shift で混ぜた補助ハッシュも合成する。
+ * @brief 64bit ワード単位の高速ポータブルハッシュ実装（constexpr / 実行時で同一結果）
+ * @details 実行時は load_le による非アライン 64bit/32bit/16bit ロードを用い、SSE4.2 や ARM CRC32 が
+ *          無効な環境（標準 x86-64 / WASM 等）でもソフトウェア CRC32C の 1 バイト逐次依存を排除する。
+ *          非線形な 64bit 乗算＋xor-shift により、CRC32C で衝突する同長キーも全シードで分離される。
  */
-constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> std::uint64_t {
-  auto h = [key, seed]() -> std::uint64_t {
-    constexpr auto k_aux_offset = 0xcbf29ce484222325ull; // 補助ハッシュの初期値（FNV-1a 64bit の offset basis）
-    constexpr auto k_aux_prime = 0x100000001b3ull;       // FNV-1a 64bit の prime（奇数乗算で可逆）
-    constexpr auto k_seed_mix = 0x9e3779b97f4a7c15ull;   // シードを 64bit 全体へ拡散する乗算定数
-    auto aux = k_aux_offset ^ (static_cast<std::uint64_t>(seed) * k_seed_mix);
-    // 加算・奇数乗算と GF(2) の xor-shift を交互に適用し、複数ワード間の加算差分相殺を防ぐ
-    auto const mix_aux = [&aux](std::uint64_t word) noexcept {
-      aux = (aux + word) * k_aux_prime;
-      aux ^= aux >> 31;
-    };
-    auto const n = key.size();
-    auto const d = key.data();
-    if (!std::is_constant_evaluated()) {
-#if (defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))) || (defined(__aarch64__) && defined(__ARM_FEATURE_CRC32))
-      std::uint32_t crc = seed;
-      std::size_t i = 0;
-      for (; i + 8 <= n; i += 8) {
-        auto const word = load_le<std::uint64_t>(d + i);
-        crc = crc32c::hw_crc64(crc, word);
-        mix_aux(word);
+[[nodiscard]] constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> std::uint64_t {
+  constexpr auto k_mul1 = 0x9e3779b97f4a7c15ull;
+  constexpr auto k_mul2 = 0xbf58476d1ce4e5b9ull;
+  constexpr auto k_mul3 = 0x94d049bb133111ebull;
+  auto const n = key.size();
+  auto const d = key.data();
+  auto h = 0xcbf29ce484222325ull ^ (static_cast<std::uint64_t>(seed) * k_mul1) ^ (static_cast<std::uint64_t>(n) * k_mul2);
+  auto const mix_word = [&h](std::uint64_t word) noexcept {
+    h = (h ^ word) * k_mul2;
+    h ^= h >> 31;
+  };
+
+  std::size_t i = 0;
+  if (!std::is_constant_evaluated()) {
+    for (; i + 8 <= n; i += 8) {
+      mix_word(load_le<std::uint64_t>(d + i));
+    }
+    if (i < n) {
+      std::uint64_t tail = 0;
+      unsigned shift = 0;
+      if (i + 4 <= n) {
+        tail |= static_cast<std::uint64_t>(load_le<std::uint32_t>(d + i)) << shift;
+        shift += 32;
+        i += 4;
+      }
+      if (i + 2 <= n) {
+        tail |= static_cast<std::uint64_t>(load_le<std::uint16_t>(d + i)) << shift;
+        shift += 16;
+        i += 2;
       }
       if (i < n) {
-        std::uint64_t tail = 0;
-        unsigned shift = 0;
-        if (i + 4 <= n) {
-          auto const word = load_le<std::uint32_t>(d + i);
-          crc = crc32c::hw_crc32(crc, word);
-          tail |= static_cast<std::uint64_t>(word) << shift;
-          shift += 32;
-          i += 4;
-        }
-        if (i + 2 <= n) {
-          auto const word = load_le<std::uint16_t>(d + i);
-          crc = crc32c::hw_crc16(crc, word);
-          tail |= static_cast<std::uint64_t>(word) << shift;
-          shift += 16;
-          i += 2;
-        }
-        if (i < n) {
-          auto const byte = static_cast<std::uint8_t>(d[i]);
-          crc = crc32c::hw_crc8(crc, byte);
-          tail |= static_cast<std::uint64_t>(byte) << shift;
-        }
-        mix_aux(tail);
+        tail |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i])) << shift;
       }
-      return aux ^ static_cast<std::uint64_t>(crc);
-#endif
-      // SSE4.2 / ARM CRC32 のどちらも使えない環境では if ブロックを抜けてソフトウェア実装へフォールバックする
+      mix_word(tail);
     }
-    std::uint32_t crc = seed;
-    std::size_t i = 0;
+  } else {
     for (; i + 8 <= n; i += 8) {
       std::uint64_t word = 0;
       for (std::size_t j = 0; j < 8; ++j) {
-        auto const byte = static_cast<std::uint8_t>(d[i + j]);
-        word |= static_cast<std::uint64_t>(byte) << (j * 8);
-        crc = crc32c::update_byte(crc, byte);
+        word |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i + j])) << (j * 8);
       }
-      mix_aux(word);
+      mix_word(word);
     }
     if (i < n) {
-      std::uint64_t word = 0;
+      std::uint64_t tail = 0;
       for (std::size_t j = 0; i < n; ++i, ++j) {
-        auto const byte = static_cast<std::uint8_t>(d[i]);
-        word |= static_cast<std::uint64_t>(byte) << (j * 8);
-        crc = crc32c::update_byte(crc, byte);
+        tail |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i])) << (j * 8);
       }
-      mix_aux(word);
+      mix_word(tail);
     }
-    return aux ^ static_cast<std::uint64_t>(crc);
-  }();
-  // 仕上げの xor-shift: 補助ハッシュ側の奇数乗算を活かしつつ上位ビットを下位へ拡散する
-  h ^= h >> 33;
-  h ^= h >> 17;
+  }
+
+  h ^= h >> 30;
+  h *= k_mul2;
+  h ^= h >> 27;
+  h *= k_mul3;
+  h ^= h >> 31;
   return h;
 }
 
@@ -14493,80 +14475,70 @@ struct chd_hash_pair {
  * @return chd_hash_pair (h1, h2)
  */
 [[nodiscard]] constexpr auto hash_pair_impl(std::string_view key) noexcept -> chd_hash_pair {
-  constexpr auto k_aux_offset = 0xcbf29ce484222325ull;
-  constexpr auto k_aux_prime = 0x100000001b3ull;
-  auto aux = k_aux_offset;
-  auto const mix_aux = [&aux](std::uint64_t word) noexcept {
-    aux = (aux + word) * k_aux_prime;
-    aux ^= aux >> 31;
-  };
+  constexpr auto k_mul1 = 0x9e3779b97f4a7c15ull;
+  constexpr auto k_mul2 = 0xbf58476d1ce4e5b9ull;
+  constexpr auto k_mul3 = 0x94d049bb133111ebull;
   auto const n = key.size();
   auto const d = key.data();
-  std::uint32_t crc = 0;
-  auto const finalize = [](std::uint64_t a, std::uint32_t c) noexcept -> chd_hash_pair {
-    auto h1 = a ^ static_cast<std::uint64_t>(c);
-    h1 ^= h1 >> 33;
-    h1 ^= h1 >> 17;
-    auto h2 = (a * 0x9e3779b97f4a7c15ull) ^ (static_cast<std::uint64_t>(c) * 0xbf58476d1ce4e5b9ull);
-    h2 ^= h2 >> 30;
-    h2 |= 1ull;
-    return {h1, h2};
+  auto h1 = 0xcbf29ce484222325ull ^ (static_cast<std::uint64_t>(n) * k_mul2);
+  auto h2 = 0x517cc1b727220a95ull ^ (static_cast<std::uint64_t>(n) * k_mul1);
+  auto const mix_word = [&h1, &h2](std::uint64_t word) noexcept {
+    h1 = (h1 ^ word) * k_mul2;
+    h1 ^= h1 >> 31;
+    h2 = (h2 + word) * k_mul1;
+    h2 ^= h2 >> 29;
   };
+
+  std::size_t i = 0;
   if (!std::is_constant_evaluated()) {
-#if (defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))) || (defined(__aarch64__) && defined(__ARM_FEATURE_CRC32))
-    std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-      auto const word = load_le<std::uint64_t>(d + i);
-      crc = crc32c::hw_crc64(crc, word);
-      mix_aux(word);
+      mix_word(load_le<std::uint64_t>(d + i));
     }
     if (i < n) {
       std::uint64_t tail = 0;
       unsigned shift = 0;
       if (i + 4 <= n) {
-        auto const word = load_le<std::uint32_t>(d + i);
-        crc = crc32c::hw_crc32(crc, word);
-        tail |= static_cast<std::uint64_t>(word) << shift;
+        tail |= static_cast<std::uint64_t>(load_le<std::uint32_t>(d + i)) << shift;
         shift += 32;
         i += 4;
       }
       if (i + 2 <= n) {
-        auto const word = load_le<std::uint16_t>(d + i);
-        crc = crc32c::hw_crc16(crc, word);
-        tail |= static_cast<std::uint64_t>(word) << shift;
+        tail |= static_cast<std::uint64_t>(load_le<std::uint16_t>(d + i)) << shift;
         shift += 16;
         i += 2;
       }
       if (i < n) {
-        auto const byte = static_cast<std::uint8_t>(d[i]);
-        crc = crc32c::hw_crc8(crc, byte);
-        tail |= static_cast<std::uint64_t>(byte) << shift;
+        tail |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i])) << shift;
       }
-      mix_aux(tail);
+      mix_word(tail);
     }
-    return finalize(aux, crc);
-#endif
-  }
-  std::size_t i = 0;
-  for (; i + 8 <= n; i += 8) {
-    std::uint64_t word = 0;
-    for (std::size_t j = 0; j < 8; ++j) {
-      auto const byte = static_cast<std::uint8_t>(d[i + j]);
-      word |= static_cast<std::uint64_t>(byte) << (j * 8);
-      crc = crc32c::update_byte(crc, byte);
+  } else {
+    for (; i + 8 <= n; i += 8) {
+      std::uint64_t word = 0;
+      for (std::size_t j = 0; j < 8; ++j) {
+        word |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i + j])) << (j * 8);
+      }
+      mix_word(word);
     }
-    mix_aux(word);
-  }
-  if (i < n) {
-    std::uint64_t word = 0;
-    for (std::size_t j = 0; i < n; ++i, ++j) {
-      auto const byte = static_cast<std::uint8_t>(d[i]);
-      word |= static_cast<std::uint64_t>(byte) << (j * 8);
-      crc = crc32c::update_byte(crc, byte);
+    if (i < n) {
+      std::uint64_t tail = 0;
+      for (std::size_t j = 0; i < n; ++i, ++j) {
+        tail |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(d[i])) << (j * 8);
+      }
+      mix_word(tail);
     }
-    mix_aux(word);
   }
-  return finalize(aux, crc);
+
+  h1 ^= h1 >> 30;
+  h1 *= k_mul2;
+  h1 ^= h1 >> 27;
+  h1 *= k_mul3;
+  h1 ^= h1 >> 31;
+  h2 ^= h2 >> 30;
+  h2 *= k_mul3;
+  h2 ^= h2 >> 29;
+  h2 |= 1ull;
+  return {h1, h2};
 }
 
 /**
@@ -14792,7 +14764,10 @@ struct lookup_index {
     std::string_view{Keys.buffer.data(), Keys.length}...
   };
 
-  static constexpr auto k_max_key_len_ = std::max({Keys.length...});  // キーの最大長
+  // キーの最小長・最大長および全キー同長フラグ
+  static constexpr auto k_min_key_len_ = std::min({Keys.length...});
+  static constexpr auto k_max_key_len_ = std::max({Keys.length...});
+  static constexpr auto all_same_length_ = (k_min_key_len_ == k_max_key_len_);
 
   // 全キー長が一意（長さだけで特定可能）か
   static constexpr auto all_lengths_unique_ = [] {
@@ -14801,20 +14776,19 @@ struct lookup_index {
     return std::ranges::adjacent_find(lens) == lens.end();
   }();
 
-  // 長さテーブルを配列で持つ上限。長大キーでは疎な配列を作らず通常のハッシュ・二分探索へフォールバックする
+  // 長さテーブルを配列で持つ上限。長大キーでは疎な配列を作らず通常のハッシュへフォールバックする
   static constexpr auto k_length_table_limit = 64uz;
-  static constexpr auto use_length_mask_ = !all_lengths_unique_ && k_max_key_len_ < k_length_table_limit;
+  static constexpr auto use_length_mask_ = !all_lengths_unique_ && !all_same_length_ && k_max_key_len_ < k_length_table_limit;
   static constexpr auto use_length_to_index_ = all_lengths_unique_ && k_max_key_len_ < k_length_table_limit;
 
-  static constexpr auto k_lookup_threshold = 64uz;                                                       // ルックアップテーブルを使う要素数の上限（これ超えは二分探索へ）
-  static constexpr auto k_chd_threshold = 256uz;                                                         // 二分探索を使う要素数の上限（これ超えは CHD 方式）
-  static constexpr auto use_lookup_table_ = (size() <= k_lookup_threshold);                              // ルックアップテーブル方式か
-  static constexpr auto use_binary_search_ = (size() > k_lookup_threshold && size() <= k_chd_threshold); // 中規模: ソート済みキーへの二分探索
-  static constexpr auto use_chd_ = (size() > k_chd_threshold);                                           // 大規模: CHD 2 段ハッシュ
-  static constexpr auto need_lookup_table_ = !use_length_to_index_ && use_lookup_table_;                 // 実際にルックアップテーブルを構築するか
-  static constexpr auto need_chd_ = !use_length_to_index_ && use_chd_;                                   // 実際に CHD テーブルを構築するか
-  static constexpr auto table_size_ = need_lookup_table_ ? detail::next_pow2(size() * 16) : 1uz;         // 負荷率 1/16 を見込んだ 2 冪サイズ
-  static constexpr auto mask_ = table_size_ - 1;                                                         // ビットマスク（table_size_ は 2 冪）
+  // 64 キー以下は 1 段完全ハッシュ、65 キー以上は 1 パス CHD 2 段ハッシュを使用する
+  static constexpr auto k_lookup_threshold = 64uz;
+  static constexpr auto use_lookup_table_ = (size() <= k_lookup_threshold);
+  static constexpr auto use_chd_ = (size() > k_lookup_threshold);
+  static constexpr auto need_lookup_table_ = !use_length_to_index_ && use_lookup_table_;
+  static constexpr auto need_chd_ = !use_length_to_index_ && use_chd_;
+  static constexpr auto table_size_ = need_lookup_table_ ? detail::next_pow2(size() * 16) : 1uz;
+  static constexpr auto mask_ = table_size_ - 1;
 
   // 存在するキー長の集合（長さによる迅速な除外用、64 未満なら 1 ワードのビットマスク）
   static constexpr auto valid_lengths_mask_ = []() noexcept -> std::uint64_t {
@@ -14849,36 +14823,21 @@ struct lookup_index {
     return res;
   }();
 
-  static constexpr auto sorted_indices_ = [] {
-    if constexpr (!use_length_to_index_ && use_binary_search_) {
-      // インデックス付きソート: O(N log N) で sorted_key_views_ と対応する元インデックスを求める
-      std::array<index_t, size()> res{};
-      std::array<std::size_t, size()> order{};
-      for (auto i = 0uz; i < size(); ++i) {
-        order[i] = i;
-      }
-      std::ranges::sort(order, [](auto a, auto b) { return key_views_[a] < key_views_[b]; });
-      for (auto i = 0uz; i < size(); ++i) {
-        res[i] = static_cast<index_t>(order[i]);
-      }
-      return res;
-    } else {
-      return std::array<index_t, 1>{};
-    }
-  }();
-
   // 未使用のテーブルがダミーサイズに抑えられていることを保証する
   static_assert(use_length_to_index_ ? length_to_index_.size() == k_max_key_len_ + 1 : length_to_index_.size() == 1);
-  static_assert((!use_length_to_index_ && use_binary_search_) ? sorted_indices_.size() == size() : sorted_indices_.size() == 1);
 
-  // キー長が存在し得るかを判定する（フォールバック時はフィルタなし）
+  // キー長が存在し得るかを判定する（同長時は単一比較、長大キーでも下限・上限で早期棄却）
   [[nodiscard]] static constexpr auto length_is_valid(std::size_t len) noexcept -> bool {
-    if (len > k_max_key_len_)
-      return false;
-    if constexpr (use_length_mask_) {
-      return (valid_lengths_mask_ & (std::uint64_t{1} << len)) != 0;
+    if constexpr (all_same_length_) {
+      return len == k_max_key_len_;
     } else {
-      return true;
+      if (len < k_min_key_len_ || len > k_max_key_len_)
+        return false;
+      if constexpr (use_length_mask_) {
+        return (valid_lengths_mask_ & (std::uint64_t{1} << len)) != 0;
+      } else {
+        return true;
+      }
     }
   }
 
@@ -14945,14 +14904,6 @@ struct lookup_index {
       if (key_equals(key, static_cast<size_type>(index))) [[likely]]
         return static_cast<size_type>(index);
       return size();
-    } else if constexpr (use_binary_search_) {
-      // 中規模（中）: ソート済みキービューへ二分探索
-      if (!length_is_valid(len))
-        return size();
-      auto const it = std::ranges::lower_bound(sorted_key_views_, key);
-      if (it == sorted_key_views_.end() || *it != key) return size();
-      auto const sorted_pos = static_cast<size_type>(it - sorted_key_views_.begin());
-      return static_cast<size_type>(sorted_indices_[sorted_pos]);
     } else if constexpr (use_chd_) {
       // 大規模: CHD 2 段ハッシュでスロットを引き、key_equals で確定
       if (!length_is_valid(len))
@@ -15706,6 +15657,205 @@ struct multimap_index {
     return order;
   }();
 
+  using pos_t = std::conditional_t<(size() <= 255), std::uint8_t, std::conditional_t<(size() <= 65535), std::uint16_t, std::uint32_t>>;
+
+  // 各ソート位置から同一キーグループの終端位置（排他的）への O(1) テーブル
+  static constexpr std::array<pos_t, size()> group_end_ = [] {
+    std::array<pos_t, size()> ends{};
+    ends[size() - 1] = static_cast<pos_t>(size());
+    for (std::size_t i = size() - 1; i > 0; --i) {
+      if (sorted_key_views_[i - 1] == sorted_key_views_[i]) {
+        ends[i - 1] = ends[i];
+      } else {
+        ends[i - 1] = static_cast<pos_t>(i);
+      }
+    }
+    return ends;
+  }();
+
+  // 一意キー数と一意キー配列・先頭ソート位置
+  static constexpr std::size_t k_unique_count_ = [] {
+    std::size_t count = 1;
+    for (std::size_t i = 1; i < size(); ++i) {
+      if (sorted_key_views_[i] != sorted_key_views_[i - 1]) {
+        ++count;
+      }
+    }
+    return count;
+  }();
+
+  using unique_index_t = index_type_t<k_unique_count_>;
+
+  static constexpr std::array<std::string_view, k_unique_count_> unique_key_views_ = [] {
+    std::array<std::string_view, k_unique_count_> res{};
+    res[0] = sorted_key_views_[0];
+    std::size_t u = 1;
+    for (std::size_t i = 1; i < size(); ++i) {
+      if (sorted_key_views_[i] != sorted_key_views_[i - 1]) {
+        res[u++] = sorted_key_views_[i];
+      }
+    }
+    return res;
+  }();
+
+  static constexpr std::array<pos_t, k_unique_count_> unique_first_pos_ = [] {
+    std::array<pos_t, k_unique_count_> res{};
+    res[0] = 0;
+    std::size_t u = 1;
+    for (std::size_t i = 1; i < size(); ++i) {
+      if (sorted_key_views_[i] != sorted_key_views_[i - 1]) {
+        res[u++] = static_cast<pos_t>(i);
+      }
+    }
+    return res;
+  }();
+
+  static constexpr std::size_t k_min_key_len_ = std::min({Keys.length...});
+  static constexpr std::size_t k_max_key_len_ = std::max({Keys.length...});
+  static constexpr bool all_same_length_ = (k_min_key_len_ == k_max_key_len_);
+
+  static constexpr bool all_lengths_unique_ = [] {
+    std::array<std::size_t, k_unique_count_> lens{};
+    for (std::size_t i = 0; i < k_unique_count_; ++i) {
+      lens[i] = unique_key_views_[i].size();
+    }
+    std::ranges::sort(lens);
+    return std::ranges::adjacent_find(lens) == lens.end();
+  }();
+
+  static constexpr std::size_t k_length_table_limit = 64uz;
+  static constexpr std::size_t k_lookup_threshold = 64uz;
+  static constexpr bool use_single_key_ = (k_unique_count_ == 1uz);
+  static constexpr bool use_length_to_index_ = !use_single_key_ && all_lengths_unique_ && (k_max_key_len_ < k_length_table_limit);
+  static constexpr bool use_length_mask_ = !use_single_key_ && !all_lengths_unique_ && !all_same_length_ && (k_max_key_len_ < k_length_table_limit);
+  static constexpr bool use_lookup_table_ = !use_single_key_ && !use_length_to_index_ && (k_unique_count_ <= k_lookup_threshold);
+  static constexpr bool use_chd_ = !use_single_key_ && !use_length_to_index_ && (k_unique_count_ > k_lookup_threshold);
+  static constexpr std::size_t table_size_ = use_lookup_table_ ? next_pow2(k_unique_count_ * 16) : 1uz;
+  static constexpr std::size_t mask_ = table_size_ - 1;
+
+  static constexpr std::uint64_t valid_lengths_mask_ = []() noexcept -> std::uint64_t {
+    if constexpr (use_length_mask_) {
+      std::uint64_t mask = 0;
+      for (auto const key : unique_key_views_) {
+        mask |= std::uint64_t{1} << key.size();
+      }
+      return mask;
+    } else {
+      return 0;
+    }
+  }();
+
+  static constexpr auto length_to_index_ = []() noexcept {
+    if constexpr (use_length_to_index_) {
+      std::array<unique_index_t, k_max_key_len_ + 1> table{};
+      table.fill(static_cast<unique_index_t>(-1));
+      for (std::size_t i = 0; i < k_unique_count_; ++i) {
+        table[unique_key_views_[i].size()] = static_cast<unique_index_t>(i);
+      }
+      return table;
+    } else {
+      return std::array<unique_index_t, 1>{};
+    }
+  }();
+
+  template <std::size_t TableSize>
+  [[nodiscard]] static consteval auto build_lookup_metadata() noexcept -> lookup_seed_result<TableSize, k_unique_count_> {
+    using result_t = lookup_seed_result<TableSize, k_unique_count_>;
+    constexpr auto mask = TableSize - 1;
+    constexpr auto kSeedLimit = 1'000'000u;
+    constexpr auto kWordCount = (TableSize + 63uz) / 64uz;
+    for (auto seed = 0u; seed < kSeedLimit; ++seed) {
+      std::array<std::uint64_t, kWordCount> used{};
+      std::array<std::uint32_t, k_unique_count_> slots{};
+      auto collision = false;
+      for (auto i = 0uz; i < k_unique_count_; ++i) {
+        auto const slot = static_cast<std::size_t>(hash_impl(unique_key_views_[i], seed) & mask);
+        auto const word_bit = 1ull << (slot & 63uz);
+        auto& word = used[slot / 64uz];
+        if ((word & word_bit) != 0) {
+          collision = true;
+          break;
+        }
+        word |= word_bit;
+        slots[i] = static_cast<std::uint32_t>(slot);
+      }
+      if (!collision) {
+        std::array<unique_index_t, TableSize> table{};
+        table.fill(static_cast<unique_index_t>(-1));
+        for (auto i = 0uz; i < k_unique_count_; ++i) {
+          table[slots[i]] = static_cast<unique_index_t>(i);
+        }
+        return result_t{seed, table};
+      }
+    }
+    FROZENCHARS_CONSTEVAL_FAIL("frozen_multimap: failed to find collision-free hash seed");
+  }
+
+  static constexpr auto lookup_meta_ = []() {
+    if constexpr (use_lookup_table_) {
+      return build_lookup_metadata<table_size_>();
+    } else {
+      return lookup_seed_result<1, k_unique_count_>{0, {static_cast<unique_index_t>(-1)}};
+    }
+  }();
+
+  static constexpr std::size_t chd_bucket_count_ = use_chd_ ? next_pow2(k_unique_count_) : 1uz;
+  static constexpr std::size_t chd_table_size_ = use_chd_ ? next_pow2(k_unique_count_ * 2) : 1uz;
+  static constexpr auto chd_ = []() {
+    if constexpr (use_chd_) {
+      return build_chd<chd_bucket_count_, chd_table_size_>(unique_key_views_);
+    } else {
+      return chd_result<1, 1, k_unique_count_>{};
+    }
+  }();
+
+  [[nodiscard]] static constexpr auto length_is_valid(std::size_t len) noexcept -> bool {
+    if constexpr (all_same_length_) {
+      return len == k_max_key_len_;
+    } else {
+      if (len < k_min_key_len_ || len > k_max_key_len_) {
+        return false;
+      }
+      if constexpr (use_length_mask_) {
+        return (valid_lengths_mask_ & (std::uint64_t{1} << len)) != 0;
+      }
+      return true;
+    }
+  }
+
+  // 一意キーに対する O(1) 等値検索（見つかった場合は最初のソート位置、未検出は size()）
+  [[nodiscard]] static constexpr auto find_first_pos(std::string_view key) noexcept -> std::size_t {
+    auto const len = key.size();
+    if (!length_is_valid(len)) {
+      return size();
+    }
+    if constexpr (use_single_key_) {
+      return unique_key_views_[0] == key ? 0uz : size();
+    } else if constexpr (use_length_to_index_) {
+      auto const u = length_to_index_[len];
+      if (u == static_cast<unique_index_t>(-1)) {
+        return size();
+      }
+      auto const uidx = static_cast<std::size_t>(u);
+      return unique_key_views_[uidx] == key ? static_cast<std::size_t>(unique_first_pos_[uidx]) : size();
+    } else if constexpr (use_lookup_table_) {
+      auto const slot = static_cast<std::size_t>(hash_impl(key, lookup_meta_.seed) & mask_);
+      auto const u = lookup_meta_.table[slot];
+      if (u == static_cast<unique_index_t>(-1)) {
+        return size();
+      }
+      auto const uidx = static_cast<std::size_t>(u);
+      return unique_key_views_[uidx] == key ? static_cast<std::size_t>(unique_first_pos_[uidx]) : size();
+    } else {
+      auto const u = chd_find(chd_, key);
+      if (u == static_cast<unique_index_t>(-1)) {
+        return size();
+      }
+      auto const uidx = static_cast<std::size_t>(u);
+      return unique_key_views_[uidx] == key ? static_cast<std::size_t>(unique_first_pos_[uidx]) : size();
+    }
+  }
+
   // key 以上の最初のソート位置
   [[nodiscard]] static constexpr auto first_pos(std::string_view key) noexcept -> std::size_t {
     return static_cast<std::size_t>(std::ranges::lower_bound(sorted_key_views_, key) - sorted_key_views_.begin());
@@ -15714,12 +15864,12 @@ struct multimap_index {
   [[nodiscard]] static constexpr auto last_pos(std::string_view key) noexcept -> std::size_t {
     return static_cast<std::size_t>(std::ranges::upper_bound(sorted_key_views_, key) - sorted_key_views_.begin());
   }
-  // first から始まる key の範囲の終端（first が key でなければ first をそのまま返す）
+  // first から始まる key の範囲の終端（O(1) テーブル参照、first が key でなければ first をそのまま返す）
   [[nodiscard]] static constexpr auto last_pos_from(std::string_view key, std::size_t first) noexcept -> std::size_t {
-    if (first >= size() || sorted_key_views_[first] != key)
+    if (first >= size() || sorted_key_views_[first] != key) {
       return first;
-    auto const begin = sorted_key_views_.begin() + static_cast<std::ptrdiff_t>(first + 1);
-    return static_cast<std::size_t>(std::ranges::upper_bound(begin, sorted_key_views_.end(), key) - sorted_key_views_.begin());
+    }
+    return static_cast<std::size_t>(group_end_[first]);
   }
 };
 
@@ -15794,8 +15944,8 @@ public:
    * @return size_type キーに対応する要素数
    */
   [[nodiscard]] constexpr auto count(std::string_view key) const noexcept -> size_type {
-    auto const first = lookup_::first_pos(key);
-    return lookup_::last_pos_from(key, first) - first;
+    auto const first = lookup_::find_first_pos(key);
+    return first < size() ? static_cast<size_type>(lookup_::group_end_[first]) - first : 0uz;
   }
   /**
    * @brief キーが存在するかを判定する
@@ -15803,9 +15953,7 @@ public:
    * @param key 調べるキー
    * @return bool 存在すれば true
    */
-  [[nodiscard]] constexpr auto contains(std::string_view key) const noexcept -> bool {
-    return std::ranges::binary_search(lookup_::sorted_key_views_, key);
-  }
+  [[nodiscard]] constexpr auto contains(std::string_view key) const noexcept -> bool { return lookup_::find_first_pos(key) != size(); }
   /**
    * @brief 複数のキーが全て存在するかを一括判定する (consteval)
    * @details 空パックに対しては true (vacuous truth) を返す。
@@ -15821,8 +15969,8 @@ public:
    * @return iterator 見つかった要素、未検出は end()
    */
   [[nodiscard]] constexpr auto find(std::string_view key) noexcept -> iterator {
-    auto const pos = lookup_::first_pos(key);
-    return pos < size() && lookup_::sorted_key_views_[pos] == key ? iterator{{this}, pos} : end();
+    auto const pos = lookup_::find_first_pos(key);
+    return pos < size() ? iterator{{this}, pos} : end();
   }
   /**
    * @brief キーに対応する最初の要素を探索する（const 版）
@@ -15831,8 +15979,8 @@ public:
    * @return const_iterator 見つかった要素、未検出は end()
    */
   [[nodiscard]] constexpr auto find(std::string_view key) const noexcept -> const_iterator {
-    auto const pos = lookup_::first_pos(key);
-    return pos < size() && lookup_::sorted_key_views_[pos] == key ? const_iterator{{this}, pos} : end();
+    auto const pos = lookup_::find_first_pos(key);
+    return pos < size() ? const_iterator{{this}, pos} : end();
   }
   /**
    * @brief キー以上の最初の要素を探索する
@@ -15871,9 +16019,12 @@ public:
    * @return std::pair<iterator, iterator> 要素範囲
    */
   [[nodiscard]] constexpr auto equal_range(std::string_view key) noexcept -> std::pair<iterator, iterator> {
-    auto const first = lookup_::first_pos(key);
-    auto const last = lookup_::last_pos_from(key, first);
-    return {iterator{{this}, first}, iterator{{this}, last}};
+    auto const first = lookup_::find_first_pos(key);
+    if (first < size()) {
+      return {iterator{{this}, first}, iterator{{this}, static_cast<size_type>(lookup_::group_end_[first])}};
+    }
+    auto const lb = lookup_::first_pos(key);
+    return {iterator{{this}, lb}, iterator{{this}, lb}};
   }
   /**
    * @brief キーに対応する要素範囲 [first, last) を返す（const 版）
@@ -15881,11 +16032,13 @@ public:
    * @param key 探索するキー
    * @return std::pair<const_iterator, const_iterator> 要素範囲
    */
-  [[nodiscard]] constexpr auto equal_range(std::string_view key) const noexcept
-      -> std::pair<const_iterator, const_iterator> {
-    auto const first = lookup_::first_pos(key);
-    auto const last = lookup_::last_pos_from(key, first);
-    return {const_iterator{{this}, first}, const_iterator{{this}, last}};
+  [[nodiscard]] constexpr auto equal_range(std::string_view key) const noexcept -> std::pair<const_iterator, const_iterator> {
+    auto const first = lookup_::find_first_pos(key);
+    if (first < size()) {
+      return {const_iterator{{this}, first}, const_iterator{{this}, static_cast<size_type>(lookup_::group_end_[first])}};
+    }
+    auto const lb = lookup_::first_pos(key);
+    return {const_iterator{{this}, lb}, const_iterator{{this}, lb}};
   }
   /**
    * @brief キーに対応する最初の値への参照を取得する（未検出は expected で報告）
@@ -15895,10 +16048,9 @@ public:
    * @param key 探索するキー
    * @return std::expected<std::reference_wrapper<T>, std::errc> 最初の値への参照。未検出は std::errc::invalid_argument
    */
-  [[nodiscard]] constexpr auto at(std::string_view key) noexcept
-    -> std::expected<std::reference_wrapper<T>, std::errc> {
-    auto const pos = lookup_::first_pos(key);
-    if (pos < size() && lookup_::sorted_key_views_[pos] == key) [[likely]] {
+  [[nodiscard]] constexpr auto at(std::string_view key) noexcept -> std::expected<std::reference_wrapper<T>, std::errc> {
+    auto const pos = lookup_::find_first_pos(key);
+    if (pos < size()) [[likely]] {
       return std::ref(values_[static_cast<size_type>(lookup_::sorted_indices_[pos])]);
     }
     return std::unexpected(std::errc::invalid_argument);
@@ -15909,10 +16061,9 @@ public:
    * @param key 探索するキー
    * @return std::expected<std::reference_wrapper<T const>, std::errc> 最初の値への参照。未検出は std::errc::invalid_argument
    */
-  [[nodiscard]] constexpr auto at(std::string_view key) const noexcept
-    -> std::expected<std::reference_wrapper<T const>, std::errc> {
-    auto const pos = lookup_::first_pos(key);
-    if (pos < size() && lookup_::sorted_key_views_[pos] == key) [[likely]] {
+  [[nodiscard]] constexpr auto at(std::string_view key) const noexcept -> std::expected<std::reference_wrapper<T const>, std::errc> {
+    auto const pos = lookup_::find_first_pos(key);
+    if (pos < size()) [[likely]] {
       return std::cref(values_[static_cast<size_type>(lookup_::sorted_indices_[pos])]);
     }
     return std::unexpected(std::errc::invalid_argument);
@@ -16253,6 +16404,7 @@ struct trie_storage {
   std::array<trie_flat_node, NodeCount> nodes{};
   std::array<char, LabelSize> labels{};
   std::array<std::uint8_t, ChildCount> children{};
+  std::array<char, ChildCount> child_first_chars{};
 };
 
 /// @brief trie構築用のキーと値のペア
@@ -16452,9 +16604,9 @@ private:
                                          static_cast<std::size_t>(group_count)},
         storage, next_node, next_label_offset, next_child_offset
       );
-      storage.children[static_cast<std::size_t>(
-        static_cast<std::uint8_t>(node.first_child + static_cast<std::uint8_t>(g))
-      )] = static_cast<std::uint8_t>(child_node_index);
+      auto const child_slot = static_cast<std::size_t>(static_cast<std::uint8_t>(node.first_child + static_cast<std::uint8_t>(g)));
+      storage.children[child_slot] = static_cast<std::uint8_t>(child_node_index);
+      storage.child_first_chars[child_slot] = c;
     }
 
     return node_idx;
@@ -16496,8 +16648,10 @@ private:
       storage.nodes[i] = built.storage.nodes[i];
     for (auto i = 0uz; i < built.label_size; ++i)
       storage.labels[i] = built.storage.labels[i];
-    for (auto i = 0uz; i < built.child_count; ++i)
+    for (auto i = 0uz; i < built.child_count; ++i) {
       storage.children[i] = built.storage.children[i];
+      storage.child_first_chars[i] = built.storage.child_first_chars[i];
+    }
     return storage;
   }
 
@@ -16507,6 +16661,23 @@ public:
   static constexpr auto const& k_nodes = k_storage.nodes;
   static constexpr auto const& k_labels = k_storage.labels;
   static constexpr auto const& k_children = k_storage.children;
+  static constexpr auto const& k_child_first_chars = k_storage.child_first_chars;
+
+  /// @brief 最短キー長・最長キー長と長さビットマスク（O(1) 早期棄却用）
+  static constexpr std::size_t k_min_key_len = std::min({Keys.length...});
+  static constexpr std::size_t k_max_key_len = std::max({Keys.length...});
+  static constexpr bool k_use_length_mask = (k_max_key_len < 64uz) && (k_min_key_len != k_max_key_len);
+  static constexpr std::uint64_t k_valid_lengths_mask = []() noexcept -> std::uint64_t {
+    if constexpr (k_use_length_mask) {
+      std::uint64_t mask = 0;
+      for (auto const v : k_key_views_) {
+        mask |= std::uint64_t{1} << v.size();
+      }
+      return mask;
+    } else {
+      return 0;
+    }
+  }();
 
   /// @brief 子ノード数 > 8 のノードがある場合に LUT を使用する
   static constexpr bool k_use_child_lut = [] {
@@ -16605,59 +16776,104 @@ public:
    * @return 見つかったキーの値インデックス、見つからなければ NPOS
    */
   [[nodiscard]] static constexpr auto find(std::string_view key) noexcept -> std::size_t {
+    auto const len = key.size();
+    if constexpr (k_min_key_len == k_max_key_len) {
+      if (len != k_max_key_len) {
+        return NPOS;
+      }
+    } else {
+      if (len < k_min_key_len || len > k_max_key_len) {
+        return NPOS;
+      }
+      if constexpr (k_use_length_mask) {
+        if ((k_valid_lengths_mask & (std::uint64_t{1} << len)) == 0) {
+          return NPOS;
+        }
+      }
+    }
+
     auto pos = 0uz;
-    auto node_idx = 0;
+    auto node_idx = 0uz;
+
+    // ルートノードの共通接頭辞を照合する（label_length == 0 の場合はスキップ）
+    {
+      auto const& root = k_nodes[0];
+      auto const root_len = static_cast<std::size_t>(root.label_length);
+      if (root_len > 0) {
+        if (len < root_len || !compare_label_unchecked(key, 0, root.label_offset, root.label_length)) {
+          return NPOS;
+        }
+        pos = root_len;
+      }
+    }
 
     while (true) {
-      auto const& node = k_nodes[static_cast<std::size_t>(node_idx)];
+      auto const& node = k_nodes[node_idx];
 
-      // ラベルをキーの該当部分と比較（SIMD 最適化パス）
-      auto const remaining = key.size() - pos;
-      if (remaining < static_cast<std::size_t>(node.label_length)) {
-        return NPOS;
-      }
-      if (!compare_label_unchecked(key, pos, node.label_offset, node.label_length)) {
-        return NPOS;
-      }
-      pos += static_cast<std::size_t>(node.label_length);
-
-      if (pos == key.size()) {
-        return node.value_index >= 0
-          ? static_cast<std::size_t>(node.value_index)
-          : NPOS;
+      if (pos == len) {
+        return node.value_index >= 0 ? static_cast<std::size_t>(node.value_index) : NPOS;
       }
 
       if (node.child_count == 0) {
         return NPOS;
       }
 
-      // 子ノード探索: LUT（子数 > 8）or 線形走査
+      // 子ノード探索: LUT（子数 > 8）または連続先頭文字配列の線形走査
       auto const next_char = key[pos];
+      std::size_t next_node_idx = 0;
       if constexpr (k_use_child_lut) {
         if (node.child_count > 8) {
-          auto const row = static_cast<std::size_t>(k_child_lut_index[static_cast<std::size_t>(node_idx)]);
+          auto const row = static_cast<std::size_t>(k_child_lut_index[node_idx]);
           auto const child_idx = k_child_lut[row * 256 + static_cast<unsigned char>(next_char)];
-          if (child_idx != 0xFF) {
-            // pos は進めない: 子ノードのラベルは先頭文字を含むため、次周の compare_label で照合する
-            node_idx = static_cast<int>(child_idx);
-            continue;
+          if (child_idx == 0xFF) {
+            return NPOS;
           }
+          next_node_idx = static_cast<std::size_t>(child_idx);
+        } else {
+          auto const first = static_cast<std::size_t>(node.first_child);
+          auto const end = first + static_cast<std::size_t>(node.child_count);
+          bool found = false;
+          for (auto ci = first; ci < end; ++ci) {
+            if (k_child_first_chars[ci] == next_char) {
+              next_node_idx = static_cast<std::size_t>(k_children[ci]);
+              found = true;
+              break;
+            }
+          }
+          if (!found) {
+            return NPOS;
+          }
+        }
+      } else {
+        auto const first = static_cast<std::size_t>(node.first_child);
+        auto const end = first + static_cast<std::size_t>(node.child_count);
+        bool found = false;
+        for (auto ci = first; ci < end; ++ci) {
+          if (k_child_first_chars[ci] == next_char) {
+            next_node_idx = static_cast<std::size_t>(k_children[ci]);
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
           return NPOS;
         }
       }
-      auto const child_begin = k_children.data() + node.first_child;
-      auto const child_end = child_begin + node.child_count;
-      bool found = false;
-      for (auto it = child_begin; it != child_end; ++it) {
-        auto const& child = k_nodes[*it];
-        if (k_labels[child.label_offset] == next_char) {
-          node_idx = static_cast<int>(*it);
-          found = true;
-          break;
+
+      // 子ノードの先頭 1 文字は既に一致済みのため消費し、残りのラベルのみ比較する
+      ++pos;
+      node_idx = next_node_idx;
+      auto const& child = k_nodes[node_idx];
+      auto const rem_label = static_cast<std::size_t>(child.label_length) - 1uz;
+      if (rem_label > 0) {
+        if (len - pos < rem_label) {
+          return NPOS;
         }
+        if (!compare_label_unchecked(key, pos, static_cast<std::uint16_t>(child.label_offset + 1u), static_cast<std::uint8_t>(rem_label))) {
+          return NPOS;
+        }
+        pos += rem_label;
       }
-      if (!found)
-        return NPOS;
     }
   }
 };

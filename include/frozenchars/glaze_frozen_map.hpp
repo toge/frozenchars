@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -147,6 +148,116 @@ template <std::size_t Capacity>
   return {unescape_json_key_status::ok, std::string_view{out.data(), length}};
 }
 
+/**
+ * @brief キー 1 件分の JSON エンコード済み文字列＋コロン長（`"key":` または `"key": `）を計算する
+ *
+ * @param key 元のキー文字列
+ * @param prettify prettify 出力なら true（コロン後に空白 1 文字を付与）
+ * @return std::size_t エンコード後バイト長
+ */
+[[nodiscard]] consteval auto encoded_json_key_length(std::string_view key, bool prettify) noexcept -> std::size_t {
+  auto len = std::size_t{2} + (prettify ? std::size_t{2} : std::size_t{1});
+  for (auto const ch : key) {
+    auto const uc = static_cast<unsigned char>(ch);
+    switch (ch) {
+    case '"':
+    case '\\':
+    case '\b':
+    case '\f':
+    case '\n':
+    case '\r':
+    case '\t':
+      len += 2;
+      break;
+    default:
+      len += (uc < 0x20) ? 6 : 1;
+      break;
+    }
+  }
+  return len;
+}
+
+/**
+ * @brief コンパイル時に事前エンコードした全キー（`"key":` / `"key": `）のパック済みテーブル
+ */
+template <bool Prettify, FrozenString... Keys>
+struct encoded_json_key_table {
+  static constexpr std::size_t k_key_count = sizeof...(Keys);
+  static constexpr std::size_t k_total_size = (encoded_json_key_length(std::string_view{Keys.buffer.data(), Keys.length}, Prettify) + ...);
+
+  std::array<char, k_total_size> data{};
+  std::array<std::size_t, k_key_count + 1> offsets{};
+
+  [[nodiscard]] constexpr auto view(std::size_t idx) const noexcept -> std::string_view { return std::string_view{data.data() + offsets[idx], offsets[idx + 1] - offsets[idx]}; }
+};
+
+/**
+ * @brief frozen_map の全 NTTP キーをコンパイル時に JSON エンコード＋コロン付きへ事前変換する
+ */
+template <bool Prettify, FrozenString... Keys>
+[[nodiscard]] consteval auto make_encoded_json_keys() noexcept -> encoded_json_key_table<Prettify, Keys...> {
+  constexpr auto k_hex = std::string_view{"0123456789abcdef"};
+  encoded_json_key_table<Prettify, Keys...> table{};
+  constexpr std::array<std::string_view, sizeof...(Keys)> key_views{std::string_view{Keys.buffer.data(), Keys.length}...};
+  auto pos = std::size_t{0};
+  for (std::size_t idx = 0; idx < sizeof...(Keys); ++idx) {
+    table.offsets[idx] = pos;
+    table.data[pos++] = '"';
+    for (auto const ch : key_views[idx]) {
+      auto const uc = static_cast<unsigned char>(ch);
+      switch (ch) {
+      case '"':
+        table.data[pos++] = '\\';
+        table.data[pos++] = '"';
+        break;
+      case '\\':
+        table.data[pos++] = '\\';
+        table.data[pos++] = '\\';
+        break;
+      case '\b':
+        table.data[pos++] = '\\';
+        table.data[pos++] = 'b';
+        break;
+      case '\f':
+        table.data[pos++] = '\\';
+        table.data[pos++] = 'f';
+        break;
+      case '\n':
+        table.data[pos++] = '\\';
+        table.data[pos++] = 'n';
+        break;
+      case '\r':
+        table.data[pos++] = '\\';
+        table.data[pos++] = 'r';
+        break;
+      case '\t':
+        table.data[pos++] = '\\';
+        table.data[pos++] = 't';
+        break;
+      default:
+        if (uc < 0x20) {
+          table.data[pos++] = '\\';
+          table.data[pos++] = 'u';
+          table.data[pos++] = '0';
+          table.data[pos++] = '0';
+          table.data[pos++] = k_hex[(uc >> 4) & 0x0F];
+          table.data[pos++] = k_hex[uc & 0x0F];
+        } else {
+          table.data[pos++] = ch;
+        }
+        break;
+      }
+    }
+    table.data[pos++] = '"';
+    table.data[pos++] = ':';
+    if constexpr (Prettify) {
+      table.data[pos++] = ' ';
+    }
+  }
+  table.offsets[sizeof...(Keys)] = pos;
+  return table;
+}
+
 } // namespace frozenchars::detail
 
 namespace glz {
@@ -222,11 +333,16 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
         return;
       }
       auto const raw_key = std::string_view{key_begin, static_cast<std::size_t>(it - key_begin)};
-      // RFC 8259 により JSON 文字列中の生の制御文字 (0x00..0x1F) は禁止されている
+      // RFC 8259 により JSON 文字列中の生の制御文字 (0x00..0x1F) は禁止されている。
+      // 同一パスでバックスラッシュの有無も検出し、後段の 2 回目走査を省く。
+      auto has_escape = false;
       for (auto const ch : raw_key) {
         if (static_cast<unsigned char>(ch) < 0x20) {
           ctx.error = error_code::syntax_error;
           return;
+        }
+        if (ch == '\\') {
+          has_escape = true;
         }
       }
       if (validate_utf8_span<Opts>(ctx, key_begin, it)) {
@@ -247,7 +363,7 @@ struct from<JSON, frozenchars::frozen_map<T, Keys...>> {
           skip_value<JSON>::op<opening_and_closing_handled_off<Opts>()>(ctx, it, end);
         }
       };
-      if (raw_key.find('\\') != std::string_view::npos) {
+      if (has_escape) {
         auto unescaped = std::array<char, max_key_length>{};
         auto const decoded = frozenchars::detail::unescape_json_key(raw_key, unescaped);
         if (decoded.status == frozenchars::detail::unescape_json_key_status::invalid_escape) {
@@ -313,8 +429,12 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
     if constexpr (Opts.prettify && !check_opening_handled(Opts)) {
       ctx.depth += check_indentation_width(Opts);
     }
+    static constexpr auto k_encoded_keys = frozenchars::detail::make_encoded_json_keys<Opts.prettify, Keys...>();
     auto first = true;
-    for (auto const& [key, mapped] : value) {
+    auto key_idx = std::size_t{0};
+    for (auto const& entry : value) {
+      auto const encoded_key = k_encoded_keys.view(key_idx++);
+      auto const& mapped = entry.second;
       // glz::opts::skip_null_members（既定 true）に従い null 値のキーを省略する
       if (skip_member<Opts>(mapped))
         continue;
@@ -341,22 +461,11 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
         }
       }
       first = false;
-      serialize<JSON>::op<opening_and_closing_handled_off<Opts>()>(key, ctx, b, ix);
-      // キー書き込みがバッファ不足などで失敗したら、以降の区切り文字を書かない
-      if (bool(ctx.error)) [[unlikely]] {
+      if (!ensure_space(ctx, b, ix + encoded_key.size())) [[unlikely]] {
         return;
       }
-      if constexpr (Opts.prettify) {
-        if (!ensure_space(ctx, b, ix + 2)) [[unlikely]] {
-          return;
-        }
-        dump(": ", b, ix);
-      } else {
-        if (!ensure_space(ctx, b, ix + 1)) [[unlikely]] {
-          return;
-        }
-        dump(':', b, ix);
-      }
+      std::memcpy(&b[ix], encoded_key.data(), encoded_key.size());
+      ix += encoded_key.size();
       serialize<JSON>::op<opening_and_closing_handled_off<Opts>()>(mapped, ctx, b, ix);
       if (bool(ctx.error)) [[unlikely]] {
         return;
