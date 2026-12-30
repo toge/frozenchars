@@ -999,6 +999,7 @@ public:
       return frozen_map{std::array<T, size()>{std::move(*values[I])...}};
     }(std::make_index_sequence<size()>{});
   }
+
 protected:
   /// @brief 派生クラス向けに連続値配列への参照を返す（key_views_ ロード回避用）
   [[nodiscard]] constexpr auto values_ref() const noexcept -> std::array<T, size()> const& { return values_; }
