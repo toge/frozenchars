@@ -14480,6 +14480,113 @@ constexpr auto hash_impl(std::string_view key, std::uint32_t seed) noexcept -> s
 }
 
 /**
+ * @brief CHD 2 段ハッシュ用の 1 パスハッシュペア（バケット決定用 h1 とスロット混合用 h2）
+ */
+struct chd_hash_pair {
+  std::uint64_t h1;  ///< 1 段目バケット決定および混合ベース用 64bit ハッシュ
+  std::uint64_t h2;  ///< 2 段目シード混合用 64bit ハッシュ（奇数保証）
+};
+
+/**
+ * @brief キーを 1 パスのみ走査して CHD 用の独立 2 成分ハッシュ (h1, h2) を算出する
+ *
+ * @param key 入力キー
+ * @return chd_hash_pair (h1, h2)
+ */
+[[nodiscard]] constexpr auto hash_pair_impl(std::string_view key) noexcept -> chd_hash_pair {
+  constexpr auto k_aux_offset = 0xcbf29ce484222325ull;
+  constexpr auto k_aux_prime = 0x100000001b3ull;
+  auto aux = k_aux_offset;
+  auto const mix_aux = [&aux](std::uint64_t word) noexcept {
+    aux = (aux + word) * k_aux_prime;
+    aux ^= aux >> 31;
+  };
+  auto const n = key.size();
+  auto const d = key.data();
+  std::uint32_t crc = 0;
+  auto const finalize = [](std::uint64_t a, std::uint32_t c) noexcept -> chd_hash_pair {
+    auto h1 = a ^ static_cast<std::uint64_t>(c);
+    h1 ^= h1 >> 33;
+    h1 ^= h1 >> 17;
+    auto h2 = (a * 0x9e3779b97f4a7c15ull) ^ (static_cast<std::uint64_t>(c) * 0xbf58476d1ce4e5b9ull);
+    h2 ^= h2 >> 30;
+    h2 |= 1ull;
+    return {h1, h2};
+  };
+  if (!std::is_constant_evaluated()) {
+#if (defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))) || (defined(__aarch64__) && defined(__ARM_FEATURE_CRC32))
+    std::size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+      auto const word = load_le<std::uint64_t>(d + i);
+      crc = crc32c::hw_crc64(crc, word);
+      mix_aux(word);
+    }
+    if (i < n) {
+      std::uint64_t tail = 0;
+      unsigned shift = 0;
+      if (i + 4 <= n) {
+        auto const word = load_le<std::uint32_t>(d + i);
+        crc = crc32c::hw_crc32(crc, word);
+        tail |= static_cast<std::uint64_t>(word) << shift;
+        shift += 32;
+        i += 4;
+      }
+      if (i + 2 <= n) {
+        auto const word = load_le<std::uint16_t>(d + i);
+        crc = crc32c::hw_crc16(crc, word);
+        tail |= static_cast<std::uint64_t>(word) << shift;
+        shift += 16;
+        i += 2;
+      }
+      if (i < n) {
+        auto const byte = static_cast<std::uint8_t>(d[i]);
+        crc = crc32c::hw_crc8(crc, byte);
+        tail |= static_cast<std::uint64_t>(byte) << shift;
+      }
+      mix_aux(tail);
+    }
+    return finalize(aux, crc);
+#endif
+  }
+  std::size_t i = 0;
+  for (; i + 8 <= n; i += 8) {
+    std::uint64_t word = 0;
+    for (std::size_t j = 0; j < 8; ++j) {
+      auto const byte = static_cast<std::uint8_t>(d[i + j]);
+      word |= static_cast<std::uint64_t>(byte) << (j * 8);
+      crc = crc32c::update_byte(crc, byte);
+    }
+    mix_aux(word);
+  }
+  if (i < n) {
+    std::uint64_t word = 0;
+    for (std::size_t j = 0; i < n; ++i, ++j) {
+      auto const byte = static_cast<std::uint8_t>(d[i]);
+      word |= static_cast<std::uint64_t>(byte) << (j * 8);
+      crc = crc32c::update_byte(crc, byte);
+    }
+    mix_aux(word);
+  }
+  return finalize(aux, crc);
+}
+
+/**
+ * @brief CHD 2 段目のスロットハッシュを 1 パスハッシュペアとシードの整数演算のみで算出する
+ *
+ * @param hp 1 パスハッシュペア
+ * @param seed バケットごとのシード値（1 以上）
+ * @return std::uint64_t 混合後ハッシュ値
+ */
+[[nodiscard]] constexpr auto chd_mix(chd_hash_pair hp, std::uint32_t seed) noexcept -> std::uint64_t {
+  auto const s = static_cast<std::uint64_t>(seed);
+  auto x = hp.h1 ^ (hp.h2 * s + s * 0x9e3779b97f4a7c15ull);
+  x ^= x >> 33;
+  x *= 0xff51afd7ed558ccdull;
+  x ^= x >> 33;
+  return x;
+}
+
+/**
  * @brief 引数以上の最小の 2 のべき乗を求める
  *
  * @param n 基準値
@@ -14579,10 +14686,12 @@ template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
   auto result = result_t{};
   result.table.fill(static_cast<index_t>(-1));
 
-  // 各キーの 1 段目バケット割り当て
+  // 全キーの 1 パスハッシュを事前計算し、1 段目バケットを割り当てる
+  std::array<chd_hash_pair, KeyCount> hashes{};
   std::array<std::size_t, KeyCount> bucket_of{};
   for (auto i = 0uz; i < KeyCount; ++i) {
-    bucket_of[i] = static_cast<std::size_t>(hash_impl(key_views[i], 0) & bucket_mask);
+    hashes[i] = hash_pair_impl(key_views[i]);
+    bucket_of[i] = static_cast<std::size_t>(hashes[i].h1 & bucket_mask);
   }
 
   // カウンティングソートでバケットごとのキーを連続領域に並べる
@@ -14615,7 +14724,7 @@ template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
     for (auto d = 1u; d < kSeedLimit; ++d) {
       auto ok = true;
       for (auto m = first; m < last; ++m) {
-        auto const slot = static_cast<std::size_t>(hash_impl(key_views[keys_by_bucket[m]], d) & slot_mask);
+        auto const slot = static_cast<std::size_t>(chd_mix(hashes[keys_by_bucket[m]], d) & slot_mask);
         if (result.table[slot] != static_cast<index_t>(-1)) {
           ok = false;
           break;
@@ -14658,12 +14767,13 @@ template <std::size_t BucketCount, std::size_t TableSize, std::size_t KeyCount>
 [[nodiscard]] constexpr auto chd_find(chd_result<BucketCount, TableSize, KeyCount> const& chd,
                                       std::string_view key) noexcept {
   using index_t = typename chd_result<BucketCount, TableSize, KeyCount>::index_t;
-  auto const bucket = static_cast<std::size_t>(hash_impl(key, 0) & (BucketCount - 1));
+  auto const hp = hash_pair_impl(key);
+  auto const bucket = static_cast<std::size_t>(hp.h1 & (BucketCount - 1));
   auto const seed = chd.bucket_seeds[bucket];
   // 空バケットはシード 0（構築時の実シードは 1 始まり）なので即座に未検出を返す
   if (seed == 0)
     return static_cast<index_t>(-1);
-  auto const slot = static_cast<std::size_t>(hash_impl(key, seed) & (TableSize - 1));
+  auto const slot = static_cast<std::size_t>(chd_mix(hp, seed) & (TableSize - 1));
   return chd.table[slot];
 }
 
@@ -17316,6 +17426,42 @@ template <std::size_t MaxStrings, std::size_t N, std::size_t Count>
   return arr;
 }
 
+/// @brief 文字列ビュー配列から完全衝突ゼロの 1 段ハッシュテーブルを構築する
+template <std::size_t TableSize, std::size_t Count>
+[[nodiscard]] consteval auto find_lookup_seed_from_views(std::array<std::string_view, Count> const& key_views) noexcept
+    -> detail::lookup_seed_result<TableSize, Count> {
+  using result_t = detail::lookup_seed_result<TableSize, Count>;
+  using index_t = typename result_t::index_t;
+  constexpr auto mask = TableSize - 1;
+  constexpr auto kSeedLimit = 1'000'000u;
+  constexpr auto kWordCount = (TableSize + 63uz) / 64uz;
+  for (auto seed = 0u; seed < kSeedLimit; ++seed) {
+    std::array<std::uint64_t, kWordCount> used{};
+    std::array<std::uint32_t, Count> slots{};
+    auto collision = false;
+    for (auto i = 0uz; i < Count; ++i) {
+      auto const slot = static_cast<std::size_t>(detail::hash_impl(key_views[i], seed) & mask);
+      auto const word_bit = 1ull << (slot & 63uz);
+      auto& word = used[slot / 64uz];
+      if ((word & word_bit) != 0) {
+        collision = true;
+        break;
+      }
+      word |= word_bit;
+      slots[i] = static_cast<std::uint32_t>(slot);
+    }
+    if (!collision) {
+      std::array<index_t, TableSize> table{};
+      table.fill(static_cast<index_t>(-1));
+      for (auto i = 0uz; i < Count; ++i) {
+        table[slots[i]] = static_cast<index_t>(i);
+      }
+      return result_t{seed, table};
+    }
+  }
+  FROZENCHARS_CONSTEVAL_FAIL("frozen_regex: failed to find collision-free hash seed");
+}
+
 } // namespace detail::fregex
 
 /// @brief デフォルトのドット文字集合（`.` がマッチする文字）
@@ -17344,24 +17490,156 @@ struct frozen_regex {
     return arr;
   }();
 
-  /// @brief 存在するキー長の集合（長さによる O(1) 早期棄却用）
-  static constexpr auto valid_lengths_ = [] {
-    std::array<bool, max_length_v + 1> table{};
-    for (auto const& k : key_views_) table[k.size()] = true;
-    return table;
+  using index_t = detail::index_type_t<count_v>;
+
+  /// @brief 列挙されたキーの最小長
+  static constexpr std::size_t min_length_v = [] {
+    auto min_len = max_length_v;
+    for (auto const& k : key_views_) {
+      if (k.size() < min_len) {
+        min_len = k.size();
+      }
+    }
+    return min_len;
   }();
 
-  /// @brief CHD 2 段ハッシュテーブル（contains 用）
-  static constexpr auto chd_bucket_count_ = detail::next_pow2(count_v);
-  static constexpr auto chd_table_size_ = detail::next_pow2(count_v * 2);
-  static constexpr auto chd_ =
-    detail::build_chd<chd_bucket_count_, chd_table_size_>(key_views_);
+  /// @brief 全キーが同一長か
+  static constexpr bool all_same_length_v = (min_length_v == max_length_v);
 
-  /// @brief 指定文字列がパターンにマッチするかを判定（長さ棄却 + CHD 2 段ハッシュで O(1)）
+  /// @brief 全キー長が一意か
+  static constexpr bool all_lengths_unique_v = [] {
+    std::array<std::size_t, count_v> lens{};
+    for (auto i = 0uz; i < count_v; ++i) {
+      lens[i] = key_views_[i].size();
+    }
+    std::ranges::sort(lens);
+    return std::ranges::adjacent_find(lens) == lens.end();
+  }();
+
+  static constexpr std::size_t k_length_table_limit_ = 64uz;
+  static constexpr std::size_t k_lookup_threshold_ = 64uz;
+
+  static constexpr bool use_single_literal_ = (count_v == 1);
+  static constexpr bool use_single_char_lut_ = !use_single_literal_ && (min_length_v == 1 && max_length_v == 1);
+  static constexpr bool use_length_to_index_ = !use_single_literal_ && !use_single_char_lut_ && all_lengths_unique_v && (max_length_v < k_length_table_limit_);
+  static constexpr bool use_lookup_table_ = !use_single_literal_ && !use_single_char_lut_ && !use_length_to_index_ && (count_v <= k_lookup_threshold_);
+  static constexpr bool use_chd_ = !use_single_literal_ && !use_single_char_lut_ && !use_length_to_index_ && !use_lookup_table_;
+
+  static constexpr bool use_length_mask_ = (use_lookup_table_ || use_chd_) && !all_same_length_v && (max_length_v < k_length_table_limit_);
+  static constexpr bool use_length_array_ = (use_lookup_table_ || use_chd_) && !all_same_length_v && (max_length_v >= k_length_table_limit_);
+
+  /// @brief 1 文字クラス用 256 エントリ LUT（max_length_v == 1 のみ実体化）
+  static constexpr auto single_char_lut_ = [] {
+    if constexpr (use_single_char_lut_) {
+      std::array<bool, 256> lut{};
+      for (auto const& k : key_views_) {
+        lut[static_cast<unsigned char>(k[0])] = true;
+      }
+      return lut;
+    } else {
+      return std::array<bool, 1>{};
+    }
+  }();
+
+  /// @brief 長さ一意時の長さ→インデックス配列
+  static constexpr auto length_to_index_ = [] {
+    if constexpr (use_length_to_index_) {
+      std::array<index_t, max_length_v + 1> table{};
+      table.fill(static_cast<index_t>(-1));
+      for (auto i = 0uz; i < count_v; ++i) {
+        table[key_views_[i].size()] = static_cast<index_t>(i);
+      }
+      return table;
+    } else {
+      return std::array<index_t, 1>{};
+    }
+  }();
+
+  /// @brief 存在するキー長の 64bit ビットマスク（max_length_v < 64 用）
+  static constexpr std::uint64_t valid_lengths_mask_ = []() noexcept -> std::uint64_t {
+    if constexpr (use_length_mask_) {
+      std::uint64_t mask = 0;
+      for (auto const& k : key_views_) {
+        mask |= std::uint64_t{1} << k.size();
+      }
+      return mask;
+    } else {
+      return 0;
+    }
+  }();
+
+  /// @brief 存在するキー長の bool 配列（max_length_v >= 64 用）
+  static constexpr auto valid_lengths_ = [] {
+    if constexpr (use_length_array_) {
+      std::array<bool, max_length_v + 1> table{};
+      for (auto const& k : key_views_) {
+        table[k.size()] = true;
+      }
+      return table;
+    } else {
+      return std::array<bool, 1>{};
+    }
+  }();
+
+  /// @brief 小規模（count_v <= 64）用 1 段完全ハッシュテーブル
+  static constexpr std::size_t lookup_table_size_ = use_lookup_table_ ? detail::next_pow2(count_v * 16) : 1uz;
+  static constexpr std::size_t lookup_mask_ = lookup_table_size_ - 1;
+  static constexpr auto lookup_meta_ = [] {
+    if constexpr (use_lookup_table_) {
+      return detail::fregex::find_lookup_seed_from_views<lookup_table_size_>(key_views_);
+    } else {
+      return detail::lookup_seed_result<1, count_v>{0, {static_cast<index_t>(-1)}};
+    }
+  }();
+
+  /// @brief 大規模（count_v > 64）用 CHD 2 段ハッシュテーブル
+  static constexpr std::size_t chd_bucket_count_ = use_chd_ ? detail::next_pow2(count_v) : 1uz;
+  static constexpr std::size_t chd_table_size_ = use_chd_ ? detail::next_pow2(count_v * 2) : 1uz;
+  static constexpr auto chd_ = [] {
+    if constexpr (use_chd_) {
+      return detail::build_chd<chd_bucket_count_, chd_table_size_>(key_views_);
+    } else {
+      return detail::chd_result<1, 1, count_v>{};
+    }
+  }();
+
+  /// @brief キー長が候補に存在し得るかを O(1) で判定する
+  [[nodiscard]] static constexpr auto length_is_valid_(std::size_t len) noexcept -> bool {
+    if constexpr (all_same_length_v) {
+      return len == max_length_v;
+    } else if constexpr (use_length_mask_) {
+      return len <= max_length_v && (valid_lengths_mask_ & (std::uint64_t{1} << len)) != 0;
+    } else {
+      return len >= min_length_v && len <= max_length_v && valid_lengths_[len];
+    }
+  }
+
+  /// @brief 指定文字列がパターンにマッチするかを判定（規模・構造に応じた O(1) 高速パス）
   [[nodiscard]] static constexpr auto contains(std::string_view s) noexcept -> bool {
-    if (s.size() > max_length_v || !valid_lengths_[s.size()]) return false;
-    auto const index = detail::chd_find(chd_, s);
-    return index >= 0 && key_views_[static_cast<std::size_t>(index)] == s;
+    if constexpr (use_single_literal_) {
+      return s == key_views_[0];
+    } else if constexpr (use_single_char_lut_) {
+      return s.size() == 1 && single_char_lut_[static_cast<unsigned char>(s[0])];
+    } else if constexpr (use_length_to_index_) {
+      if (s.size() < min_length_v || s.size() > max_length_v) {
+        return false;
+      }
+      auto const index = length_to_index_[s.size()];
+      return index >= 0 && key_views_[static_cast<std::size_t>(index)] == s;
+    } else if constexpr (use_lookup_table_) {
+      if (!length_is_valid_(s.size())) {
+        return false;
+      }
+      auto const slot = static_cast<std::size_t>(detail::hash_impl(s, lookup_meta_.seed) & lookup_mask_);
+      auto const index = lookup_meta_.table[slot];
+      return index >= 0 && key_views_[static_cast<std::size_t>(index)] == s;
+    } else {
+      if (!length_is_valid_(s.size())) {
+        return false;
+      }
+      auto const index = detail::chd_find(chd_, s);
+      return index >= 0 && key_views_[static_cast<std::size_t>(index)] == s;
+    }
   }
 
   /// @brief 列挙された全文字列を FrozenString 配列として取得
@@ -17944,16 +18222,80 @@ struct wildcard_to_regex_helper {
 };
 
 /**
- * @brief パターンに `*` が含まれるか
+ * @brief パターンに指数バックトラック抑止用メモ化が必要か
+ *
+ * `*` が 2 個以上、または `*` と `(` 分岐を併せ持つ場合のみ同じ (ti, pi) 状態を
+ * 再訪し得る。単一 `*` かつ `(` なしのパターンは各候補位置を最大 1 回しか試さないため
+ * メモ化不要。
  */
 template <FrozenString PAT>
-inline constexpr bool wildcard_has_star_v = []() consteval {
+inline constexpr bool wildcard_needs_memo_v = []() consteval {
+  auto star_count = 0uz;
+  auto has_paren = false;
   for (auto i = 0uz; i < PAT.size(); ++i) {
-    if (PAT.data()[i] == '*')
-      return true;
+    auto const c = PAT.data()[i];
+    if (c == '\\' && i + 1 < PAT.size()) {
+      ++i;
+      continue;
+    }
+    if (c == '[') {
+      auto const close = find_matching_close_bracket<PAT>(i);
+      if (close < PAT.size()) {
+        i = close;
+        continue;
+      }
+    }
+    if (c == '*') {
+      ++star_count;
+      while (i + 1 < PAT.size() && PAT.data()[i + 1] == '*') {
+        ++i;
+      }
+    } else if (c == '(') {
+      if (find_matching_close_paren<PAT>(i) < PAT.size()) {
+        has_paren = true;
+      }
+    }
   }
-  return false;
+  return star_count >= 2 || (star_count >= 1 && has_paren);
 }();
+
+/**
+ * @brief 完全一致モード（partial == false）用の 1bit/状態 失敗ビットセットメモ
+ *
+ * 完全一致では成功時に即座に返却するため失敗状態の 1bit だけ記録すれば足りる。
+ * wildcard_memo（uint32_t 配列）と比べてスタック使用量・ゼロ初期化コストを 1/32 に抑える。
+ *
+ * @tparam PAT パターン文字列（FrozenString NTTP）
+ */
+template <FrozenString PAT>
+struct wildcard_fail_bitset {
+  static constexpr size_t k_stride = PAT.size() + 1uz;
+  static constexpr size_t k_text_cap = (2048uz / k_stride) > 64uz ? 2048uz / k_stride : 64uz;
+  static constexpr size_t k_word_count = (k_stride * k_text_cap + 63uz) / 64uz;
+  size_t target_pi_end = PAT.size();
+  std::array<std::uint64_t, k_word_count> failed_bits{};
+
+  [[nodiscard]] constexpr auto index(size_t ti, size_t pi) const noexcept -> size_t { return ti * k_stride + pi; }
+
+  [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end) const noexcept -> std::optional<match_result> {
+    if (pi_end != target_pi_end || ti >= k_text_cap) {
+      return std::nullopt;
+    }
+    auto const idx = index(ti, pi);
+    if ((failed_bits[idx >> 6] & (std::uint64_t{1} << (idx & 63uz))) != 0) {
+      return match_result{false, ti};
+    }
+    return std::nullopt;
+  }
+
+  constexpr void store(size_t ti, size_t pi, size_t pi_end, match_result result) noexcept {
+    if (result.matched || pi_end != target_pi_end || ti >= k_text_cap) {
+      return;
+    }
+    auto const idx = index(ti, pi);
+    failed_bits[idx >> 6] |= std::uint64_t{1} << (idx & 63uz);
+  }
+};
 
 /**
  * @brief バックトレッキングの成功・失敗状態を記録するメモ
@@ -18043,8 +18385,8 @@ struct match_continuation {
  * @param memo 失敗状態のメモ（nullptr なら記録しない）
  * @return match_result1
  */
-template <FrozenString PAT>
-[[nodiscard]] constexpr match_result wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, wildcard_memo<PAT>* memo, size_t match_start = 0,
+template <FrozenString PAT, typename Memo>
+[[nodiscard]] constexpr match_result wildcard_match_uncached(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, Memo* memo, size_t match_start = 0,
                                                              match_continuation const* cont = nullptr) noexcept {
   for (;;) {
     while (pi < pi_end) {
@@ -18267,8 +18609,8 @@ template <FrozenString PAT>
  * @param memo 失敗状態のメモ（nullptr なら記録しない）
  * @return match_result1
  */
-template <FrozenString PAT>
-[[nodiscard]] constexpr match_result wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false, wildcard_memo<PAT>* memo = nullptr, size_t match_start = 0,
+template <FrozenString PAT, typename Memo = wildcard_memo<PAT>>
+[[nodiscard]] constexpr match_result wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false, Memo* memo = nullptr, size_t match_start = 0,
                                                          match_continuation const* cont = nullptr) noexcept {
   auto const use_memo = memo != nullptr && cont == nullptr;
   if (use_memo) {
@@ -18284,16 +18626,22 @@ template <FrozenString PAT>
 }
 
 /**
- * @brief トップレベルのマッチングを実行し、`*` がある場合のみメモを確保する
+ * @brief トップレベルのマッチングを実行し、指数バックトラックの恐れがある場合のみメモを確保する
  */
-template <FrozenString PAT>
-[[nodiscard]] constexpr match_result wildcard_match_top(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial, size_t match_start) noexcept {
-  if constexpr (wildcard_has_star_v<PAT>) {
-    auto memo = wildcard_memo<PAT>{};
-    memo.target_pi_end = pi_end;
-    return wildcard_match_impl<PAT>(text, ti, pi, pi_end, partial, &memo, match_start);
+template <FrozenString PAT, bool Partial = false>
+[[nodiscard]] constexpr match_result wildcard_match_top(std::string_view text, size_t ti, size_t pi, size_t pi_end, size_t match_start) noexcept {
+  if constexpr (wildcard_needs_memo_v<PAT>) {
+    if constexpr (Partial) {
+      auto memo = wildcard_memo<PAT>{};
+      memo.target_pi_end = pi_end;
+      return wildcard_match_impl<PAT>(text, ti, pi, pi_end, true, &memo, match_start);
+    } else {
+      auto memo = wildcard_fail_bitset<PAT>{};
+      memo.target_pi_end = pi_end;
+      return wildcard_match_impl<PAT>(text, ti, pi, pi_end, false, &memo, match_start);
+    }
   } else {
-    return wildcard_match_impl<PAT>(text, ti, pi, pi_end, partial, nullptr, match_start);
+    return wildcard_match_impl<PAT>(text, ti, pi, pi_end, Partial, static_cast<wildcard_fail_bitset<PAT>*>(nullptr), match_start);
   }
 }
 
@@ -18306,26 +18654,111 @@ template <FrozenString PAT>
  */
 template <FrozenString PAT>
 [[nodiscard]] constexpr bool wildcard_match_simple_glob(std::string_view text) noexcept {
+  constexpr auto min_len = []() consteval {
+    auto n = 0uz;
+    for (auto i = 0uz; i < PAT.size(); ++i) {
+      if (PAT.data()[i] != '*') {
+        ++n;
+      }
+    }
+    return n;
+  }();
+  constexpr auto has_star = min_len != PAT.size();
+
+  if (text.size() < min_len) {
+    return false;
+  }
+
+  if constexpr (!has_star) {
+    if (text.size() != PAT.size()) {
+      return false;
+    }
+    for (auto i = 0uz; i < PAT.size(); ++i) {
+      if (PAT.data()[i] != '?' && PAT.data()[i] != text[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // 固定プレフィックス・サフィックスの O(1) 早期リジェクト
+  constexpr auto pref_len = []() consteval {
+    auto i = 0uz;
+    while (i < PAT.size() && PAT.data()[i] != '*' && PAT.data()[i] != '?') {
+      ++i;
+    }
+    return i;
+  }();
+  constexpr auto suff_start = []() consteval {
+    auto i = PAT.size();
+    while (i > pref_len && PAT.data()[i - 1] != '*' && PAT.data()[i - 1] != '?') {
+      --i;
+    }
+    return i;
+  }();
+  constexpr auto suff_len = PAT.size() - suff_start;
+
+  if constexpr (pref_len > 0) {
+    if (!text.starts_with(std::string_view{PAT.data(), pref_len})) {
+      return false;
+    }
+  }
+  if constexpr (suff_len > 0) {
+    if (!text.ends_with(std::string_view{PAT.data() + suff_start, suff_len})) {
+      return false;
+    }
+  }
+
+  constexpr auto middle_only_stars = []() consteval {
+    for (auto i = pref_len; i < suff_start; ++i) {
+      if (PAT.data()[i] != '*') {
+        return false;
+      }
+    }
+    return true;
+  }();
+  if constexpr (middle_only_stars) {
+    return true;
+  }
+
+  auto const middle = text.substr(pref_len, text.size() - pref_len - suff_len);
   auto ti = 0uz;
-  auto pi = 0uz;
+  auto pi = pref_len;
   auto star_pi = std::string_view::npos;
+  auto star_lit_end = 0uz;
   auto retry_ti = 0uz;
 
-  while (ti < text.size()) {
-    if (pi < PAT.size()) {
+  while (ti < middle.size()) {
+    if (pi < suff_start) {
       auto const c = PAT.data()[pi];
       if (c == '*') {
-        while (pi < PAT.size() && PAT.data()[pi] == '*') {
+        while (pi < suff_start && PAT.data()[pi] == '*') {
           ++pi;
         }
-        star_pi = pi;
-        retry_ti = ti;
-        if (pi == PAT.size()) {
+        if (pi == suff_start) {
           return true;
         }
+        auto lit_end = pi;
+        while (lit_end < suff_start && PAT.data()[lit_end] != '*' && PAT.data()[lit_end] != '?') {
+          ++lit_end;
+        }
+        star_pi = pi;
+        star_lit_end = lit_end;
+        if (lit_end > pi) {
+          auto const lit = std::string_view{PAT.data() + pi, lit_end - pi};
+          auto const found = middle.find(lit, ti);
+          if (found == std::string_view::npos) {
+            return false;
+          }
+          retry_ti = found;
+          ti = found + lit.size();
+          pi = lit_end;
+          continue;
+        }
+        retry_ti = ti;
         continue;
       }
-      if (c == '?' || c == text[ti]) {
+      if (c == '?' || c == middle[ti]) {
         ++ti;
         ++pi;
         continue;
@@ -18333,6 +18766,17 @@ template <FrozenString PAT>
     }
 
     if (star_pi != std::string_view::npos) {
+      if (star_lit_end > star_pi) {
+        auto const lit = std::string_view{PAT.data() + star_pi, star_lit_end - star_pi};
+        auto const found = middle.find(lit, retry_ti + 1);
+        if (found == std::string_view::npos) {
+          return false;
+        }
+        retry_ti = found;
+        ti = found + lit.size();
+        pi = star_lit_end;
+        continue;
+      }
       pi = star_pi;
       ti = ++retry_ti;
       continue;
@@ -18341,11 +18785,11 @@ template <FrozenString PAT>
     return false;
   }
 
-  while (pi < PAT.size() && PAT.data()[pi] == '*') {
+  while (pi < suff_start && PAT.data()[pi] == '*') {
     ++pi;
   }
 
-  return pi == PAT.size();
+  return pi == suff_start;
 }
 
 /**
@@ -18367,7 +18811,7 @@ struct find_result {
 template <FrozenString PAT>
 [[nodiscard]] constexpr auto wildcard_find_shortest_match_from(std::string_view text, size_t start) noexcept
   -> std::optional<find_result> {
-  auto const r = wildcard_match_top<PAT>(text, start, 0, PAT.size(), true, start);
+  auto const r = wildcard_match_top<PAT, true>(text, start, 0, PAT.size(), start);
   if (r.matched && r.pos > start) {
     return find_result{start, r.pos};
   }
@@ -18604,10 +19048,10 @@ template <FrozenString PAT>
       middle = text.substr(0, text.size() - suff_len);
     }
 
-    return detail::wildcard_match_top<PAT>(middle, pref_len, pref_len, suff_start, false, 0).matched;
+    return detail::wildcard_match_top<PAT, false>(middle, pref_len, pref_len, suff_start, 0).matched;
   }
 
-  return detail::wildcard_match_top<PAT>(text, 0, 0, PAT.size(), false, 0).matched;
+  return detail::wildcard_match_top<PAT, false>(text, 0, 0, PAT.size(), 0).matched;
 }
 
 /**
