@@ -65,14 +65,21 @@ template <FrozenString PAT>
 }
 
 /**
- * @brief 文字集合用の 256 エントリ事前計算テーブル
+ * @brief 文字集合用の 256bit 圧縮ビットセット（32 バイト、従来の 1/8 サイズ）
  */
 template <FrozenString PAT>
 struct wildcard_char_class_table {
-  std::array<bool, 256> entries{};
+  std::array<std::uint64_t, 4> words{};
 
-  [[nodiscard]] constexpr bool operator[](unsigned char ch) const noexcept {
-    return entries[ch];
+  [[nodiscard]] constexpr auto operator[](unsigned char ch) const noexcept -> bool { return ((words[ch >> 6] >> (ch & 63u)) & 1ull) != 0; }
+
+  constexpr auto set(unsigned char ch, bool value) noexcept -> void {
+    auto const mask = std::uint64_t{1} << (ch & 63u);
+    if (value) {
+      words[ch >> 6] |= mask;
+    } else {
+      words[ch >> 6] &= ~mask;
+    }
   }
 };
 
@@ -82,16 +89,52 @@ struct wildcard_char_class_table {
 template <FrozenString PAT>
 struct wildcard_plan {
 private:
+  static constexpr auto k_char_class_count = []() noexcept -> std::size_t {
+    std::size_t count = 0;
+    for (auto i = 0uz; i < PAT.size(); ++i) {
+      if (PAT.data()[i] == '[' && find_matching_close_bracket<PAT>(i) < PAT.size()) {
+        ++count;
+      }
+    }
+    return count;
+  }();
+  static constexpr std::size_t k_char_class_storage_size = k_char_class_count > 0 ? k_char_class_count : 1uz;
+  using char_class_index_t = std::conditional_t<(k_char_class_count < 255uz), std::uint8_t, std::size_t>;
+  static constexpr char_class_index_t k_no_char_class = static_cast<char_class_index_t>(k_char_class_count < 255uz ? 0xFFu : PAT.size());
+
+  struct char_class_table_map {
+    std::array<wildcard_char_class_table<PAT>, k_char_class_storage_size> tables{};
+    std::array<char_class_index_t, PAT.size()> indices{};
+
+    static constexpr wildcard_char_class_table<PAT> k_empty{};
+
+    [[nodiscard]] constexpr auto operator[](std::size_t pos) const noexcept -> wildcard_char_class_table<PAT> const& {
+      auto const idx = indices[pos];
+      return idx == k_no_char_class ? k_empty : tables[static_cast<std::size_t>(idx)];
+    }
+  };
+
   struct metadata {
     std::array<size_t, PAT.size()> close_brackets{};
     std::array<size_t, PAT.size()> close_parens{};
-    std::array<wildcard_char_class_table<PAT>, PAT.size()> char_class_tables{};
+    char_class_table_map char_class_tables{};
     std::array<size_t, PAT.size()> first_branch{};
     std::array<size_t, PAT.size()> branch_end{};
     std::array<size_t, PAT.size()> next_branch{};
     std::array<bool, PAT.size() + 1uz> has_alternatives_from{};
-    size_t fixed_prefix_length = 0;
   };
+
+  [[nodiscard]] static consteval auto compute_fixed_prefix_length() noexcept -> size_t {
+    size_t len = 0;
+    while (len < PAT.size()) {
+      auto const c = PAT.data()[len];
+      if (c == '*' || c == '?' || c == '[' || c == '(' || c == '\\') {
+        break;
+      }
+      ++len;
+    }
+    return len;
+  }
 
   [[nodiscard]] static consteval auto read_char_class_token(size_t i, size_t close) noexcept -> std::pair<unsigned char, size_t> {
     if (PAT.data()[i] == '\\' && i + 1 < close) {
@@ -138,6 +181,8 @@ private:
       data.has_alternatives_from[idx] = (PAT.data()[idx] == '(' && data.close_parens[idx] < PAT.size()) || data.has_alternatives_from[i];
     }
 
+    data.char_class_tables.indices.fill(k_no_char_class);
+    auto next_class_idx = 0uz;
     for (auto i = 0uz; i < PAT.size(); ++i) {
       if (PAT.data()[i] != '[') {
         continue;
@@ -148,6 +193,9 @@ private:
         continue;
       }
 
+      data.char_class_tables.indices[i] = static_cast<char_class_index_t>(next_class_idx);
+      auto& table = data.char_class_tables.tables[next_class_idx++];
+
       auto negated = false;
       auto si = i + 1uz;
       if (si < close && PAT.data()[si] == '!') {
@@ -155,14 +203,11 @@ private:
         ++si;
       }
 
-      auto& table = data.char_class_tables[i].entries;
       if (negated) {
-        for (auto& entry : table) {
-          entry = true;
-        }
+        table.words.fill(~std::uint64_t{0});
       }
 
-      for (auto j = si; j < close; ) {
+      for (auto j = si; j < close;) {
         auto const [lc, next_j] = read_char_class_token(j, close);
         auto const is_range_token = PAT.data()[j] != '\\' && lc == static_cast<unsigned char>('-') && j != si && next_j < close;
 
@@ -172,7 +217,7 @@ private:
             auto const [rc, after_range] = read_char_class_token(dash_i + 1, close);
             if (lc <= rc) {
               for (auto ch = static_cast<size_t>(lc); ch <= static_cast<size_t>(rc); ++ch) {
-                table[ch] = !negated;
+                table.set(static_cast<unsigned char>(ch), !negated);
                 if (ch == static_cast<size_t>(rc)) {
                   break;
                 }
@@ -183,7 +228,7 @@ private:
           }
         }
 
-        table[lc] = !negated;
+        table.set(lc, !negated);
         j = next_j;
       }
     }
@@ -235,14 +280,6 @@ private:
       data.next_branch[branch_start] = PAT.size();
     }
 
-    while (data.fixed_prefix_length < PAT.size()) {
-      auto const c = PAT.data()[data.fixed_prefix_length];
-      if (c == '*' || c == '?' || c == '[' || c == '(' || c == '\\') {
-        break;
-      }
-      ++data.fixed_prefix_length;
-    }
-
     return data;
   }
 
@@ -258,7 +295,7 @@ public:
   static constexpr auto branch_end = data.branch_end;
   static constexpr auto next_branch = data.next_branch;
   static constexpr auto has_alternatives_from = data.has_alternatives_from;
-  static constexpr auto fixed_prefix_length = data.fixed_prefix_length;
+  static constexpr auto fixed_prefix_length = compute_fixed_prefix_length();
 };
 
 /**

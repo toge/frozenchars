@@ -44,10 +44,10 @@ public:
   template <typename U = T>
     requires std::equality_comparable_with<T const&, U const&>
   [[nodiscard]] constexpr auto by_value(U const& value) const -> std::optional<std::string_view> {
-    for (auto it = this->begin(); it != this->end(); ++it) {
-      auto const& [key, mapped] = *it;
-      if (mapped == value) {
-        return key;
+    auto const& vals = this->values_ref();
+    for (std::size_t i = 0; i < vals.size(); ++i) {
+      if (vals[i] == value) {
+        return this->key_view_at(i);
       }
     }
     return std::nullopt;

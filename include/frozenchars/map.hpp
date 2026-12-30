@@ -999,6 +999,13 @@ public:
       return frozen_map{std::array<T, size()>{std::move(*values[I])...}};
     }(std::make_index_sequence<size()>{});
   }
+
+protected:
+  /// @brief 派生クラス向けに連続値配列への参照を返す（key_views_ ロード回避用）
+  [[nodiscard]] constexpr auto values_ref() const noexcept -> std::array<T, size()> const& { return values_; }
+  /// @brief 派生クラス向けに指定インデックスのキービューを返す
+  [[nodiscard]] static constexpr auto key_view_at(size_type index) noexcept -> std::string_view { return lookup_::key_views_[index]; }
+
 private:
   using lookup_ = detail::lookup_index<Keys...>;
 
