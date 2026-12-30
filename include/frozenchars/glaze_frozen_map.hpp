@@ -188,9 +188,7 @@ struct encoded_json_key_table {
   std::array<char, k_total_size> data{};
   std::array<std::size_t, k_key_count + 1> offsets{};
 
-  [[nodiscard]] constexpr auto view(std::size_t idx) const noexcept -> std::string_view {
-    return std::string_view{data.data() + offsets[idx], offsets[idx + 1] - offsets[idx]};
-  }
+  [[nodiscard]] constexpr auto view(std::size_t idx) const noexcept -> std::string_view { return std::string_view{data.data() + offsets[idx], offsets[idx + 1] - offsets[idx]}; }
 };
 
 /**

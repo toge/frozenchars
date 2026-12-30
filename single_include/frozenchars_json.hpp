@@ -15954,9 +15954,7 @@ public:
    * @param key 調べるキー
    * @return bool 存在すれば true
    */
-  [[nodiscard]] constexpr auto contains(std::string_view key) const noexcept -> bool {
-    return lookup_::find_first_pos(key) != size();
-  }
+  [[nodiscard]] constexpr auto contains(std::string_view key) const noexcept -> bool { return lookup_::find_first_pos(key) != size(); }
   /**
    * @brief 複数のキーが全て存在するかを一括判定する (consteval)
    * @details 空パックに対しては true (vacuous truth) を返す。
