@@ -14657,12 +14657,6 @@ template <FrozenString... Keys>
 } // namespace frozenchars::detail
 // ---- end frozenchars/detail/unique_keys.hpp ----
 
-#if defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))
-#include <nmmintrin.h>
-#elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
-#include <arm_acle.h>
-#endif
-
 namespace frozenchars {
 
 namespace detail {
@@ -14722,42 +14716,6 @@ static constexpr auto k_table = make_table();  // 生成済み CRC32C テーブ�
 constexpr auto update_byte(std::uint32_t crc, std::uint8_t byte) noexcept -> std::uint32_t {
   return (crc >> 8) ^ k_table[(crc ^ byte) & 0xFF];  // 下位 8 ビットでテーブルを索引
 }
-
-#if defined(__SSE4_2__) && (defined(__x86_64__) || defined(_M_X64))
-/// @brief SSE4.2 CRC32 命令 (64bit) を実行する
-[[nodiscard]] constexpr auto hw_crc64(std::uint32_t crc, std::uint64_t word) noexcept -> std::uint32_t {
-  return static_cast<std::uint32_t>(_mm_crc32_u64(crc, word));
-}
-/// @brief SSE4.2 CRC32 命令 (32bit) を実行する
-[[nodiscard]] constexpr auto hw_crc32(std::uint32_t crc, std::uint32_t word) noexcept -> std::uint32_t {
-  return _mm_crc32_u32(crc, word);
-}
-/// @brief SSE4.2 CRC32 命令 (16bit) を実行する
-[[nodiscard]] constexpr auto hw_crc16(std::uint32_t crc, std::uint16_t word) noexcept -> std::uint32_t {
-  return _mm_crc32_u16(crc, word);
-}
-/// @brief SSE4.2 CRC32 命令 (8bit) を実行する
-[[nodiscard]] constexpr auto hw_crc8(std::uint32_t crc, std::uint8_t byte) noexcept -> std::uint32_t {
-  return _mm_crc32_u8(crc, byte);
-}
-#elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
-/// @brief ARM CRC32 命令 (64bit) を実行する
-[[nodiscard]] constexpr auto hw_crc64(std::uint32_t crc, std::uint64_t word) noexcept -> std::uint32_t {
-  return __crc32cd(crc, word);
-}
-/// @brief ARM CRC32 命令 (32bit) を実行する
-[[nodiscard]] constexpr auto hw_crc32(std::uint32_t crc, std::uint32_t word) noexcept -> std::uint32_t {
-  return __crc32cw(crc, word);
-}
-/// @brief ARM CRC32 命令 (16bit) を実行する
-[[nodiscard]] constexpr auto hw_crc16(std::uint32_t crc, std::uint16_t word) noexcept -> std::uint32_t {
-  return __crc32ch(crc, word);
-}
-/// @brief ARM CRC32 命令 (8bit) を実行する
-[[nodiscard]] constexpr auto hw_crc8(std::uint32_t crc, std::uint8_t byte) noexcept -> std::uint32_t {
-  return __crc32cb(crc, byte);
-}
-#endif
 
 } // namespace crc32c
 
@@ -15214,7 +15172,7 @@ struct lookup_index {
     }
   }();
 
-  // 辞書順にソートしたキービュー（二分探索用）
+  // 辞書順にソートしたキービュー（frozen_map / frozen_set の keys() 返却用）
   static constexpr std::array<std::string_view, size()> sorted_key_views_ = [] {
     auto res = key_views_;
     std::ranges::sort(res);
@@ -15260,7 +15218,7 @@ struct lookup_index {
   static constexpr auto k_seed = metadata_.seed;        // ハッシュシード
   static constexpr auto lookup_table_ = metadata_.table;  // スロット → 要素インデックス
 
-  // 大規模（k_chd_threshold 超）: CHD 2 段ハッシュで O(1) を維持する
+  // 大規模（65 キー以上）: CHD 2 段ハッシュで O(1) を維持する
   static constexpr auto chd_bucket_count_ = need_chd_ ? detail::next_pow2(size()) : 1uz;
   static constexpr auto chd_table_size_ = need_chd_ ? detail::next_pow2(size() * 2) : 1uz; // 負荷率 1/2
   /**

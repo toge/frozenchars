@@ -55,8 +55,8 @@ TEST_CASE("frozen_map Optimization C: find_index_raw constexpr", "[frozen_map][o
   REQUIRE(result);
 }
 
-TEST_CASE("frozen_map Optimization D: binary search path for 65-256 keys", "[frozen_map][opt]") {
-  // 65〜256 キーはソート済みキーへの二分探索を使う経路の検証
+TEST_CASE("frozen_map Optimization D: CHD path for 65-256 keys", "[frozen_map][opt]") {
+  // 65 キー以上は 1 パス CHD 2 段ハッシュを使う経路の検証
   using Map = frozen_map<int,
     "key001"_fs, "key002"_fs, "key003"_fs, "key004"_fs, "key005"_fs,
     "key006"_fs, "key007"_fs, "key008"_fs, "key009"_fs, "key010"_fs,
@@ -104,7 +104,7 @@ TEST_CASE("frozen_map Optimization D: binary search path for 65-256 keys", "[fro
 }
 
 TEST_CASE("frozen_map Optimization E: CHD path for more than 256 keys", "[frozen_map][opt]") {
-  // 256 キー超は CHD 2 段ハッシュを使う経路の検証
+  // 256 キー超でも CHD 2 段ハッシュを使う経路の検証（境界は 64 キー超）
   using Map =
       frozen_map<
           int, "k000"_fs, "k001"_fs, "k002"_fs, "k003"_fs, "k004"_fs, "k005"_fs, "k006"_fs, "k007"_fs, "k008"_fs, "k009"_fs, "k010"_fs, "k011"_fs, "k012"_fs, "k013"_fs, "k014"_fs, "k015"_fs,
@@ -193,7 +193,7 @@ TEST_CASE("frozen_map long key length fallback (duplicate lengths)", "[frozen_ma
   STATIC_CHECK(!map.contains("a_very_long_non_existent_key_that_is_definitely_longer_than_all_registered_keys"));
 }
 
-TEST_CASE("frozen_map long key unique lengths with 65 keys falls back to binary search", "[frozen_map][opt]") {
+TEST_CASE("frozen_map long key unique lengths with 65 keys uses CHD", "[frozen_map][opt]") {
   using Map =
       frozen_map<int, "x"_fs, "xx"_fs, "xxx"_fs, "xxxx"_fs, "xxxxx"_fs, "xxxxxx"_fs, "xxxxxxx"_fs, "xxxxxxxx"_fs, "xxxxxxxxx"_fs, "xxxxxxxxxx"_fs, "xxxxxxxxxxx"_fs, "xxxxxxxxxxxx"_fs,
                  "xxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxx"_fs, "xxxxxxxxxxxxxxxxxxx"_fs,
