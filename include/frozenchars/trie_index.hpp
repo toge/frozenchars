@@ -43,6 +43,7 @@ struct trie_storage {
   std::array<trie_flat_node, NodeCount> nodes{};
   std::array<char, LabelSize> labels{};
   std::array<std::uint8_t, ChildCount> children{};
+  std::array<char, ChildCount> child_first_chars{};
 };
 
 /// @brief trie構築用のキーと値のペア
@@ -242,9 +243,9 @@ private:
                                          static_cast<std::size_t>(group_count)},
         storage, next_node, next_label_offset, next_child_offset
       );
-      storage.children[static_cast<std::size_t>(
-        static_cast<std::uint8_t>(node.first_child + static_cast<std::uint8_t>(g))
-      )] = static_cast<std::uint8_t>(child_node_index);
+      auto const child_slot = static_cast<std::size_t>(static_cast<std::uint8_t>(node.first_child + static_cast<std::uint8_t>(g)));
+      storage.children[child_slot] = static_cast<std::uint8_t>(child_node_index);
+      storage.child_first_chars[child_slot] = c;
     }
 
     return node_idx;
@@ -286,8 +287,10 @@ private:
       storage.nodes[i] = built.storage.nodes[i];
     for (auto i = 0uz; i < built.label_size; ++i)
       storage.labels[i] = built.storage.labels[i];
-    for (auto i = 0uz; i < built.child_count; ++i)
+    for (auto i = 0uz; i < built.child_count; ++i) {
       storage.children[i] = built.storage.children[i];
+      storage.child_first_chars[i] = built.storage.child_first_chars[i];
+    }
     return storage;
   }
 
@@ -297,6 +300,23 @@ public:
   static constexpr auto const& k_nodes = k_storage.nodes;
   static constexpr auto const& k_labels = k_storage.labels;
   static constexpr auto const& k_children = k_storage.children;
+  static constexpr auto const& k_child_first_chars = k_storage.child_first_chars;
+
+  /// @brief 最短キー長・最長キー長と長さビットマスク（O(1) 早期棄却用）
+  static constexpr std::size_t k_min_key_len = std::min({Keys.length...});
+  static constexpr std::size_t k_max_key_len = std::max({Keys.length...});
+  static constexpr bool k_use_length_mask = (k_max_key_len < 64uz) && (k_min_key_len != k_max_key_len);
+  static constexpr std::uint64_t k_valid_lengths_mask = []() noexcept -> std::uint64_t {
+    if constexpr (k_use_length_mask) {
+      std::uint64_t mask = 0;
+      for (auto const v : k_key_views_) {
+        mask |= std::uint64_t{1} << v.size();
+      }
+      return mask;
+    } else {
+      return 0;
+    }
+  }();
 
   /// @brief 子ノード数 > 8 のノードがある場合に LUT を使用する
   static constexpr bool k_use_child_lut = [] {
@@ -395,59 +415,104 @@ public:
    * @return 見つかったキーの値インデックス、見つからなければ NPOS
    */
   [[nodiscard]] static constexpr auto find(std::string_view key) noexcept -> std::size_t {
+    auto const len = key.size();
+    if constexpr (k_min_key_len == k_max_key_len) {
+      if (len != k_max_key_len) {
+        return NPOS;
+      }
+    } else {
+      if (len < k_min_key_len || len > k_max_key_len) {
+        return NPOS;
+      }
+      if constexpr (k_use_length_mask) {
+        if ((k_valid_lengths_mask & (std::uint64_t{1} << len)) == 0) {
+          return NPOS;
+        }
+      }
+    }
+
     auto pos = 0uz;
-    auto node_idx = 0;
+    auto node_idx = 0uz;
+
+    // ルートノードの共通接頭辞を照合する（label_length == 0 の場合はスキップ）
+    {
+      auto const& root = k_nodes[0];
+      auto const root_len = static_cast<std::size_t>(root.label_length);
+      if (root_len > 0) {
+        if (len < root_len || !compare_label_unchecked(key, 0, root.label_offset, root.label_length)) {
+          return NPOS;
+        }
+        pos = root_len;
+      }
+    }
 
     while (true) {
-      auto const& node = k_nodes[static_cast<std::size_t>(node_idx)];
+      auto const& node = k_nodes[node_idx];
 
-      // ラベルをキーの該当部分と比較（SIMD 最適化パス）
-      auto const remaining = key.size() - pos;
-      if (remaining < static_cast<std::size_t>(node.label_length)) {
-        return NPOS;
-      }
-      if (!compare_label_unchecked(key, pos, node.label_offset, node.label_length)) {
-        return NPOS;
-      }
-      pos += static_cast<std::size_t>(node.label_length);
-
-      if (pos == key.size()) {
-        return node.value_index >= 0
-          ? static_cast<std::size_t>(node.value_index)
-          : NPOS;
+      if (pos == len) {
+        return node.value_index >= 0 ? static_cast<std::size_t>(node.value_index) : NPOS;
       }
 
       if (node.child_count == 0) {
         return NPOS;
       }
 
-      // 子ノード探索: LUT（子数 > 8）or 線形走査
+      // 子ノード探索: LUT（子数 > 8）または連続先頭文字配列の線形走査
       auto const next_char = key[pos];
+      std::size_t next_node_idx = 0;
       if constexpr (k_use_child_lut) {
         if (node.child_count > 8) {
-          auto const row = static_cast<std::size_t>(k_child_lut_index[static_cast<std::size_t>(node_idx)]);
+          auto const row = static_cast<std::size_t>(k_child_lut_index[node_idx]);
           auto const child_idx = k_child_lut[row * 256 + static_cast<unsigned char>(next_char)];
-          if (child_idx != 0xFF) {
-            // pos は進めない: 子ノードのラベルは先頭文字を含むため、次周の compare_label で照合する
-            node_idx = static_cast<int>(child_idx);
-            continue;
+          if (child_idx == 0xFF) {
+            return NPOS;
           }
+          next_node_idx = static_cast<std::size_t>(child_idx);
+        } else {
+          auto const first = static_cast<std::size_t>(node.first_child);
+          auto const end = first + static_cast<std::size_t>(node.child_count);
+          bool found = false;
+          for (auto ci = first; ci < end; ++ci) {
+            if (k_child_first_chars[ci] == next_char) {
+              next_node_idx = static_cast<std::size_t>(k_children[ci]);
+              found = true;
+              break;
+            }
+          }
+          if (!found) {
+            return NPOS;
+          }
+        }
+      } else {
+        auto const first = static_cast<std::size_t>(node.first_child);
+        auto const end = first + static_cast<std::size_t>(node.child_count);
+        bool found = false;
+        for (auto ci = first; ci < end; ++ci) {
+          if (k_child_first_chars[ci] == next_char) {
+            next_node_idx = static_cast<std::size_t>(k_children[ci]);
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
           return NPOS;
         }
       }
-      auto const child_begin = k_children.data() + node.first_child;
-      auto const child_end = child_begin + node.child_count;
-      bool found = false;
-      for (auto it = child_begin; it != child_end; ++it) {
-        auto const& child = k_nodes[*it];
-        if (k_labels[child.label_offset] == next_char) {
-          node_idx = static_cast<int>(*it);
-          found = true;
-          break;
+
+      // 子ノードの先頭 1 文字は既に一致済みのため消費し、残りのラベルのみ比較する
+      ++pos;
+      node_idx = next_node_idx;
+      auto const& child = k_nodes[node_idx];
+      auto const rem_label = static_cast<std::size_t>(child.label_length) - 1uz;
+      if (rem_label > 0) {
+        if (len - pos < rem_label) {
+          return NPOS;
         }
+        if (!compare_label_unchecked(key, pos, static_cast<std::uint16_t>(child.label_offset + 1u), static_cast<std::uint8_t>(rem_label))) {
+          return NPOS;
+        }
+        pos += rem_label;
       }
-      if (!found)
-        return NPOS;
     }
   }
 };
