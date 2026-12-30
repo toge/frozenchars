@@ -31,7 +31,7 @@
 
 ### Deprecated
 
-- `json::crush` / `json::uncrush` / `json::compress` / `json::decompress` / `json::crush_compress`: JSON 圧縮・クラッシュ実装を [yase-json](https://github.com/toge/yase-json)（[v0.0.1](https://github.com/toge/yase-json/releases/tag/v0.0.1)）へ移管したため deprecated にした。0.11.0 で削除予定。移管先の対応 API は `yase_json::ct::try_crush` / `try_uncrush` / `try_compress` / `try_decompress`。
+- `json::crush` / `json::uncrush` / `json::compress` / `json::decompress` / `json::crush_compress`: JSON 圧縮・クラッシュ実装を [yase-json](https://github.com/toge/yase-json)（[v0.0.1](https://github.com/toge/yase-json/releases/tag/v0.0.1)）へ移管したため deprecated にした。0.11.0 で削除予定。移管先の対応 API はコンパイル時版が `yase_json::ct::crush` / `ct::uncrush` / `ct::compress` / `ct::decompress`、実行時版が `yase_json::try_crush` / `try_uncrush` / `try_compress` / `try_decompress`。`json::crush_compress` は `yase_json::ct::compress` と `yase_json::ct::crush` の組み合わせ、実行時版は `yase_json::pipeline::try_compress_and_crush` に対応する。
 
 ### Fixed
 
