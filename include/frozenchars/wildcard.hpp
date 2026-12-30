@@ -910,26 +910,111 @@ template <FrozenString PAT, bool Partial = false>
  */
 template <FrozenString PAT>
 [[nodiscard]] constexpr bool wildcard_match_simple_glob(std::string_view text) noexcept {
+  constexpr auto min_len = []() consteval {
+    auto n = 0uz;
+    for (auto i = 0uz; i < PAT.size(); ++i) {
+      if (PAT.data()[i] != '*') {
+        ++n;
+      }
+    }
+    return n;
+  }();
+  constexpr auto has_star = min_len != PAT.size();
+
+  if (text.size() < min_len) {
+    return false;
+  }
+
+  if constexpr (!has_star) {
+    if (text.size() != PAT.size()) {
+      return false;
+    }
+    for (auto i = 0uz; i < PAT.size(); ++i) {
+      if (PAT.data()[i] != '?' && PAT.data()[i] != text[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // 固定プレフィックス・サフィックスの O(1) 早期リジェクト
+  constexpr auto pref_len = []() consteval {
+    auto i = 0uz;
+    while (i < PAT.size() && PAT.data()[i] != '*' && PAT.data()[i] != '?') {
+      ++i;
+    }
+    return i;
+  }();
+  constexpr auto suff_start = []() consteval {
+    auto i = PAT.size();
+    while (i > pref_len && PAT.data()[i - 1] != '*' && PAT.data()[i - 1] != '?') {
+      --i;
+    }
+    return i;
+  }();
+  constexpr auto suff_len = PAT.size() - suff_start;
+
+  if constexpr (pref_len > 0) {
+    if (!text.starts_with(std::string_view{PAT.data(), pref_len})) {
+      return false;
+    }
+  }
+  if constexpr (suff_len > 0) {
+    if (!text.ends_with(std::string_view{PAT.data() + suff_start, suff_len})) {
+      return false;
+    }
+  }
+
+  constexpr auto middle_only_stars = []() consteval {
+    for (auto i = pref_len; i < suff_start; ++i) {
+      if (PAT.data()[i] != '*') {
+        return false;
+      }
+    }
+    return true;
+  }();
+  if constexpr (middle_only_stars) {
+    return true;
+  }
+
+  auto const middle = text.substr(pref_len, text.size() - pref_len - suff_len);
   auto ti = 0uz;
-  auto pi = 0uz;
+  auto pi = pref_len;
   auto star_pi = std::string_view::npos;
+  auto star_lit_end = 0uz;
   auto retry_ti = 0uz;
 
-  while (ti < text.size()) {
-    if (pi < PAT.size()) {
+  while (ti < middle.size()) {
+    if (pi < suff_start) {
       auto const c = PAT.data()[pi];
       if (c == '*') {
-        while (pi < PAT.size() && PAT.data()[pi] == '*') {
+        while (pi < suff_start && PAT.data()[pi] == '*') {
           ++pi;
         }
-        star_pi = pi;
-        retry_ti = ti;
-        if (pi == PAT.size()) {
+        if (pi == suff_start) {
           return true;
         }
+        auto lit_end = pi;
+        while (lit_end < suff_start && PAT.data()[lit_end] != '*' && PAT.data()[lit_end] != '?') {
+          ++lit_end;
+        }
+        star_pi = pi;
+        star_lit_end = lit_end;
+        if (lit_end > pi) {
+          auto const lit = std::string_view{PAT.data() + pi, lit_end - pi};
+          auto const found = middle.find(lit, ti);
+          if (found == std::string_view::npos) {
+            return false;
+          }
+          retry_ti = found;
+          ti = found + lit.size();
+          pi = lit_end;
+          continue;
+        }
+        retry_ti = ti;
         continue;
       }
-      if (c == '?' || c == text[ti]) {
+      if (c == '?' || c == middle[ti]) {
         ++ti;
         ++pi;
         continue;
@@ -937,6 +1022,17 @@ template <FrozenString PAT>
     }
 
     if (star_pi != std::string_view::npos) {
+      if (star_lit_end > star_pi) {
+        auto const lit = std::string_view{PAT.data() + star_pi, star_lit_end - star_pi};
+        auto const found = middle.find(lit, retry_ti + 1);
+        if (found == std::string_view::npos) {
+          return false;
+        }
+        retry_ti = found;
+        ti = found + lit.size();
+        pi = star_lit_end;
+        continue;
+      }
       pi = star_pi;
       ti = ++retry_ti;
       continue;
@@ -945,11 +1041,11 @@ template <FrozenString PAT>
     return false;
   }
 
-  while (pi < PAT.size() && PAT.data()[pi] == '*') {
+  while (pi < suff_start && PAT.data()[pi] == '*') {
     ++pi;
   }
 
-  return pi == PAT.size();
+  return pi == suff_start;
 }
 
 /**
