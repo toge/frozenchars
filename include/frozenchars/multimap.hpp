@@ -62,6 +62,205 @@ struct multimap_index {
     return order;
   }();
 
+  using pos_t = std::conditional_t<(size() <= 255), std::uint8_t, std::conditional_t<(size() <= 65535), std::uint16_t, std::uint32_t>>;
+
+  // 各ソート位置から同一キーグループの終端位置（排他的）への O(1) テーブル
+  static constexpr std::array<pos_t, size()> group_end_ = [] {
+    std::array<pos_t, size()> ends{};
+    ends[size() - 1] = static_cast<pos_t>(size());
+    for (std::size_t i = size() - 1; i > 0; --i) {
+      if (sorted_key_views_[i - 1] == sorted_key_views_[i]) {
+        ends[i - 1] = ends[i];
+      } else {
+        ends[i - 1] = static_cast<pos_t>(i);
+      }
+    }
+    return ends;
+  }();
+
+  // 一意キー数と一意キー配列・先頭ソート位置
+  static constexpr std::size_t k_unique_count_ = [] {
+    std::size_t count = 1;
+    for (std::size_t i = 1; i < size(); ++i) {
+      if (sorted_key_views_[i] != sorted_key_views_[i - 1]) {
+        ++count;
+      }
+    }
+    return count;
+  }();
+
+  using unique_index_t = index_type_t<k_unique_count_>;
+
+  static constexpr std::array<std::string_view, k_unique_count_> unique_key_views_ = [] {
+    std::array<std::string_view, k_unique_count_> res{};
+    res[0] = sorted_key_views_[0];
+    std::size_t u = 1;
+    for (std::size_t i = 1; i < size(); ++i) {
+      if (sorted_key_views_[i] != sorted_key_views_[i - 1]) {
+        res[u++] = sorted_key_views_[i];
+      }
+    }
+    return res;
+  }();
+
+  static constexpr std::array<pos_t, k_unique_count_> unique_first_pos_ = [] {
+    std::array<pos_t, k_unique_count_> res{};
+    res[0] = 0;
+    std::size_t u = 1;
+    for (std::size_t i = 1; i < size(); ++i) {
+      if (sorted_key_views_[i] != sorted_key_views_[i - 1]) {
+        res[u++] = static_cast<pos_t>(i);
+      }
+    }
+    return res;
+  }();
+
+  static constexpr std::size_t k_min_key_len_ = std::min({Keys.length...});
+  static constexpr std::size_t k_max_key_len_ = std::max({Keys.length...});
+  static constexpr bool all_same_length_ = (k_min_key_len_ == k_max_key_len_);
+
+  static constexpr bool all_lengths_unique_ = [] {
+    std::array<std::size_t, k_unique_count_> lens{};
+    for (std::size_t i = 0; i < k_unique_count_; ++i) {
+      lens[i] = unique_key_views_[i].size();
+    }
+    std::ranges::sort(lens);
+    return std::ranges::adjacent_find(lens) == lens.end();
+  }();
+
+  static constexpr std::size_t k_length_table_limit = 64uz;
+  static constexpr std::size_t k_lookup_threshold = 64uz;
+  static constexpr bool use_single_key_ = (k_unique_count_ == 1uz);
+  static constexpr bool use_length_to_index_ = !use_single_key_ && all_lengths_unique_ && (k_max_key_len_ < k_length_table_limit);
+  static constexpr bool use_length_mask_ = !use_single_key_ && !all_lengths_unique_ && !all_same_length_ && (k_max_key_len_ < k_length_table_limit);
+  static constexpr bool use_lookup_table_ = !use_single_key_ && !use_length_to_index_ && (k_unique_count_ <= k_lookup_threshold);
+  static constexpr bool use_chd_ = !use_single_key_ && !use_length_to_index_ && (k_unique_count_ > k_lookup_threshold);
+  static constexpr std::size_t table_size_ = use_lookup_table_ ? next_pow2(k_unique_count_ * 16) : 1uz;
+  static constexpr std::size_t mask_ = table_size_ - 1;
+
+  static constexpr std::uint64_t valid_lengths_mask_ = []() noexcept -> std::uint64_t {
+    if constexpr (use_length_mask_) {
+      std::uint64_t mask = 0;
+      for (auto const key : unique_key_views_) {
+        mask |= std::uint64_t{1} << key.size();
+      }
+      return mask;
+    } else {
+      return 0;
+    }
+  }();
+
+  static constexpr auto length_to_index_ = []() noexcept {
+    if constexpr (use_length_to_index_) {
+      std::array<unique_index_t, k_max_key_len_ + 1> table{};
+      table.fill(static_cast<unique_index_t>(-1));
+      for (std::size_t i = 0; i < k_unique_count_; ++i) {
+        table[unique_key_views_[i].size()] = static_cast<unique_index_t>(i);
+      }
+      return table;
+    } else {
+      return std::array<unique_index_t, 1>{};
+    }
+  }();
+
+  template <std::size_t TableSize>
+  [[nodiscard]] static consteval auto build_lookup_metadata() noexcept -> lookup_seed_result<TableSize, k_unique_count_> {
+    using result_t = lookup_seed_result<TableSize, k_unique_count_>;
+    constexpr auto mask = TableSize - 1;
+    constexpr auto kSeedLimit = 1'000'000u;
+    constexpr auto kWordCount = (TableSize + 63uz) / 64uz;
+    for (auto seed = 0u; seed < kSeedLimit; ++seed) {
+      std::array<std::uint64_t, kWordCount> used{};
+      std::array<std::uint32_t, k_unique_count_> slots{};
+      auto collision = false;
+      for (auto i = 0uz; i < k_unique_count_; ++i) {
+        auto const slot = static_cast<std::size_t>(hash_impl(unique_key_views_[i], seed) & mask);
+        auto const word_bit = 1ull << (slot & 63uz);
+        auto& word = used[slot / 64uz];
+        if ((word & word_bit) != 0) {
+          collision = true;
+          break;
+        }
+        word |= word_bit;
+        slots[i] = static_cast<std::uint32_t>(slot);
+      }
+      if (!collision) {
+        std::array<unique_index_t, TableSize> table{};
+        table.fill(static_cast<unique_index_t>(-1));
+        for (auto i = 0uz; i < k_unique_count_; ++i) {
+          table[slots[i]] = static_cast<unique_index_t>(i);
+        }
+        return result_t{seed, table};
+      }
+    }
+    FROZENCHARS_CONSTEVAL_FAIL("frozen_multimap: failed to find collision-free hash seed");
+  }
+
+  static constexpr auto lookup_meta_ = []() {
+    if constexpr (use_lookup_table_) {
+      return build_lookup_metadata<table_size_>();
+    } else {
+      return lookup_seed_result<1, k_unique_count_>{0, {static_cast<unique_index_t>(-1)}};
+    }
+  }();
+
+  static constexpr std::size_t chd_bucket_count_ = use_chd_ ? next_pow2(k_unique_count_) : 1uz;
+  static constexpr std::size_t chd_table_size_ = use_chd_ ? next_pow2(k_unique_count_ * 2) : 1uz;
+  static constexpr auto chd_ = []() {
+    if constexpr (use_chd_) {
+      return build_chd<chd_bucket_count_, chd_table_size_>(unique_key_views_);
+    } else {
+      return chd_result<1, 1, k_unique_count_>{};
+    }
+  }();
+
+  [[nodiscard]] static constexpr auto length_is_valid(std::size_t len) noexcept -> bool {
+    if constexpr (all_same_length_) {
+      return len == k_max_key_len_;
+    } else {
+      if (len < k_min_key_len_ || len > k_max_key_len_) {
+        return false;
+      }
+      if constexpr (use_length_mask_) {
+        return (valid_lengths_mask_ & (std::uint64_t{1} << len)) != 0;
+      }
+      return true;
+    }
+  }
+
+  // 一意キーに対する O(1) 等値検索（見つかった場合は最初のソート位置、未検出は size()）
+  [[nodiscard]] static constexpr auto find_first_pos(std::string_view key) noexcept -> std::size_t {
+    auto const len = key.size();
+    if (!length_is_valid(len)) {
+      return size();
+    }
+    if constexpr (use_single_key_) {
+      return unique_key_views_[0] == key ? 0uz : size();
+    } else if constexpr (use_length_to_index_) {
+      auto const u = length_to_index_[len];
+      if (u == static_cast<unique_index_t>(-1)) {
+        return size();
+      }
+      auto const uidx = static_cast<std::size_t>(u);
+      return unique_key_views_[uidx] == key ? static_cast<std::size_t>(unique_first_pos_[uidx]) : size();
+    } else if constexpr (use_lookup_table_) {
+      auto const slot = static_cast<std::size_t>(hash_impl(key, lookup_meta_.seed) & mask_);
+      auto const u = lookup_meta_.table[slot];
+      if (u == static_cast<unique_index_t>(-1)) {
+        return size();
+      }
+      auto const uidx = static_cast<std::size_t>(u);
+      return unique_key_views_[uidx] == key ? static_cast<std::size_t>(unique_first_pos_[uidx]) : size();
+    } else {
+      auto const u = chd_find(chd_, key);
+      if (u == static_cast<unique_index_t>(-1)) {
+        return size();
+      }
+      auto const uidx = static_cast<std::size_t>(u);
+      return unique_key_views_[uidx] == key ? static_cast<std::size_t>(unique_first_pos_[uidx]) : size();
+    }
+  }
+
   // key 以上の最初のソート位置
   [[nodiscard]] static constexpr auto first_pos(std::string_view key) noexcept -> std::size_t {
     return static_cast<std::size_t>(std::ranges::lower_bound(sorted_key_views_, key) - sorted_key_views_.begin());
@@ -70,12 +269,12 @@ struct multimap_index {
   [[nodiscard]] static constexpr auto last_pos(std::string_view key) noexcept -> std::size_t {
     return static_cast<std::size_t>(std::ranges::upper_bound(sorted_key_views_, key) - sorted_key_views_.begin());
   }
-  // first から始まる key の範囲の終端（first が key でなければ first をそのまま返す）
+  // first から始まる key の範囲の終端（O(1) テーブル参照、first が key でなければ first をそのまま返す）
   [[nodiscard]] static constexpr auto last_pos_from(std::string_view key, std::size_t first) noexcept -> std::size_t {
-    if (first >= size() || sorted_key_views_[first] != key)
+    if (first >= size() || sorted_key_views_[first] != key) {
       return first;
-    auto const begin = sorted_key_views_.begin() + static_cast<std::ptrdiff_t>(first + 1);
-    return static_cast<std::size_t>(std::ranges::upper_bound(begin, sorted_key_views_.end(), key) - sorted_key_views_.begin());
+    }
+    return static_cast<std::size_t>(group_end_[first]);
   }
 };
 
@@ -150,8 +349,8 @@ public:
    * @return size_type キーに対応する要素数
    */
   [[nodiscard]] constexpr auto count(std::string_view key) const noexcept -> size_type {
-    auto const first = lookup_::first_pos(key);
-    return lookup_::last_pos_from(key, first) - first;
+    auto const first = lookup_::find_first_pos(key);
+    return first < size() ? static_cast<size_type>(lookup_::group_end_[first]) - first : 0uz;
   }
   /**
    * @brief キーが存在するかを判定する
@@ -160,7 +359,7 @@ public:
    * @return bool 存在すれば true
    */
   [[nodiscard]] constexpr auto contains(std::string_view key) const noexcept -> bool {
-    return std::ranges::binary_search(lookup_::sorted_key_views_, key);
+    return lookup_::find_first_pos(key) != size();
   }
   /**
    * @brief 複数のキーが全て存在するかを一括判定する (consteval)
@@ -177,8 +376,8 @@ public:
    * @return iterator 見つかった要素、未検出は end()
    */
   [[nodiscard]] constexpr auto find(std::string_view key) noexcept -> iterator {
-    auto const pos = lookup_::first_pos(key);
-    return pos < size() && lookup_::sorted_key_views_[pos] == key ? iterator{{this}, pos} : end();
+    auto const pos = lookup_::find_first_pos(key);
+    return pos < size() ? iterator{{this}, pos} : end();
   }
   /**
    * @brief キーに対応する最初の要素を探索する（const 版）
@@ -187,8 +386,8 @@ public:
    * @return const_iterator 見つかった要素、未検出は end()
    */
   [[nodiscard]] constexpr auto find(std::string_view key) const noexcept -> const_iterator {
-    auto const pos = lookup_::first_pos(key);
-    return pos < size() && lookup_::sorted_key_views_[pos] == key ? const_iterator{{this}, pos} : end();
+    auto const pos = lookup_::find_first_pos(key);
+    return pos < size() ? const_iterator{{this}, pos} : end();
   }
   /**
    * @brief キー以上の最初の要素を探索する
@@ -227,9 +426,12 @@ public:
    * @return std::pair<iterator, iterator> 要素範囲
    */
   [[nodiscard]] constexpr auto equal_range(std::string_view key) noexcept -> std::pair<iterator, iterator> {
-    auto const first = lookup_::first_pos(key);
-    auto const last = lookup_::last_pos_from(key, first);
-    return {iterator{{this}, first}, iterator{{this}, last}};
+    auto const first = lookup_::find_first_pos(key);
+    if (first < size()) {
+      return {iterator{{this}, first}, iterator{{this}, static_cast<size_type>(lookup_::group_end_[first])}};
+    }
+    auto const lb = lookup_::first_pos(key);
+    return {iterator{{this}, lb}, iterator{{this}, lb}};
   }
   /**
    * @brief キーに対応する要素範囲 [first, last) を返す（const 版）
@@ -237,11 +439,13 @@ public:
    * @param key 探索するキー
    * @return std::pair<const_iterator, const_iterator> 要素範囲
    */
-  [[nodiscard]] constexpr auto equal_range(std::string_view key) const noexcept
-      -> std::pair<const_iterator, const_iterator> {
-    auto const first = lookup_::first_pos(key);
-    auto const last = lookup_::last_pos_from(key, first);
-    return {const_iterator{{this}, first}, const_iterator{{this}, last}};
+  [[nodiscard]] constexpr auto equal_range(std::string_view key) const noexcept -> std::pair<const_iterator, const_iterator> {
+    auto const first = lookup_::find_first_pos(key);
+    if (first < size()) {
+      return {const_iterator{{this}, first}, const_iterator{{this}, static_cast<size_type>(lookup_::group_end_[first])}};
+    }
+    auto const lb = lookup_::first_pos(key);
+    return {const_iterator{{this}, lb}, const_iterator{{this}, lb}};
   }
   /**
    * @brief キーに対応する最初の値への参照を取得する（未検出は expected で報告）
@@ -251,10 +455,9 @@ public:
    * @param key 探索するキー
    * @return std::expected<std::reference_wrapper<T>, std::errc> 最初の値への参照。未検出は std::errc::invalid_argument
    */
-  [[nodiscard]] constexpr auto at(std::string_view key) noexcept
-    -> std::expected<std::reference_wrapper<T>, std::errc> {
-    auto const pos = lookup_::first_pos(key);
-    if (pos < size() && lookup_::sorted_key_views_[pos] == key) [[likely]] {
+  [[nodiscard]] constexpr auto at(std::string_view key) noexcept -> std::expected<std::reference_wrapper<T>, std::errc> {
+    auto const pos = lookup_::find_first_pos(key);
+    if (pos < size()) [[likely]] {
       return std::ref(values_[static_cast<size_type>(lookup_::sorted_indices_[pos])]);
     }
     return std::unexpected(std::errc::invalid_argument);
@@ -265,10 +468,9 @@ public:
    * @param key 探索するキー
    * @return std::expected<std::reference_wrapper<T const>, std::errc> 最初の値への参照。未検出は std::errc::invalid_argument
    */
-  [[nodiscard]] constexpr auto at(std::string_view key) const noexcept
-    -> std::expected<std::reference_wrapper<T const>, std::errc> {
-    auto const pos = lookup_::first_pos(key);
-    if (pos < size() && lookup_::sorted_key_views_[pos] == key) [[likely]] {
+  [[nodiscard]] constexpr auto at(std::string_view key) const noexcept -> std::expected<std::reference_wrapper<T const>, std::errc> {
+    auto const pos = lookup_::find_first_pos(key);
+    if (pos < size()) [[likely]] {
       return std::cref(values_[static_cast<size_type>(lookup_::sorted_indices_[pos])]);
     }
     return std::unexpected(std::errc::invalid_argument);
