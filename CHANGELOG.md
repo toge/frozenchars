@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- `perf(string_ops): levenshtein_distance と suggest に Ukkonen バンド DP・cutoff=1 O(1) 経路・Myers ビット並列化を導入する（#294）` — 共通接頭辞・接尾辞トリムを `detail::trim_common_affixes` に共通化し、`detail::levenshtein_distance_impl*` でも実施。`cutoff == 1` はトリム後の長さのみで即時判定する。cutoff 付き DP は `detail::levenshtein_banded_dp` の 1 行 in-place Ukkonen バンド DP（帯幅 `<= cutoff + 1`）に変更し、cutoff が長さ以上なら非カットオフ経路へ委譲する。非カットオフ版は `b_trimmed.size() <= 64` かつ積が 128 以上（cutoff 版は `a_t.size() * (cutoff + 1) >= 256`）のとき `detail::levenshtein_myers_u64` の 64bit ビット並列アルゴリズムを使う。`detail::levenshtein_distance_impl*` の 2 行ゼロ初期化配列を 1 行バッファに統合し、`<cstdint>` を追加した。
+
 ## [0.10.4] - 2026-12-30
 
 ### Changed

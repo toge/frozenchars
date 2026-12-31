@@ -3351,9 +3351,11 @@ template <size_t N>
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace frozenchars {
@@ -5895,6 +5897,141 @@ namespace detail {
 inline constexpr std::size_t k_levenshtein_stack_cap = 2048uz;
 
 /**
+ * @brief 2 つの文字列の共通接頭辞・共通接尾辞を除去する
+ *
+ * 編集距離を変えずに DP の対象を短縮する。
+ *
+ * @param a 一方の文字列
+ * @param b もう一方の文字列
+ * @return std::pair<std::string_view, std::string_view> 共通部分を除いた文字列
+ */
+[[nodiscard]] constexpr auto trim_common_affixes(std::string_view a, std::string_view b) noexcept -> std::pair<std::string_view, std::string_view> {
+  while (!a.empty() && !b.empty() && a.front() == b.front()) {
+    a.remove_prefix(1);
+    b.remove_prefix(1);
+  }
+  while (!a.empty() && !b.empty() && a.back() == b.back()) {
+    a.remove_suffix(1);
+    b.remove_suffix(1);
+  }
+  return {a, b};
+}
+
+/**
+ * @brief Myers のビット並列アルゴリズムで編集距離を計算する
+ *
+ * @param a 一方の文字列
+ * @param b もう一方の文字列（長さ 64 以下）
+ * @return std::size_t 編集距離
+ */
+[[nodiscard]] constexpr auto levenshtein_myers_u64(std::string_view const a, std::string_view const b) noexcept -> std::size_t {
+  auto const m = b.size();
+  if (m == 0) {
+    return a.size();
+  }
+  auto peq = std::array<std::uint64_t, 256>{};
+  for (auto i = 0uz; i < m; ++i) {
+    peq[static_cast<unsigned char>(b[i])] |= std::uint64_t{1} << i;
+  }
+  auto pv = ~std::uint64_t{0};
+  auto mv = std::uint64_t{0};
+  auto score = m;
+  auto const high_bit = std::uint64_t{1} << (m - 1);
+  for (char const ch : a) {
+    auto const eq = peq[static_cast<unsigned char>(ch)];
+    auto const xv = eq | mv;
+    auto const xh = (((eq & pv) + pv) ^ pv) | eq;
+    auto const ph = mv | ~(xh | pv);
+    auto const mh = pv & xh;
+    if ((ph & high_bit) != 0) {
+      ++score;
+    }
+    if ((mh & high_bit) != 0) {
+      --score;
+    }
+    auto const ph_shifted = (ph << 1) | std::uint64_t{1};
+    auto const mh_shifted = mh << 1;
+    pv = mh_shifted | ~(xv | ph_shifted);
+    mv = ph_shifted & xv;
+  }
+  return score;
+}
+
+/**
+ * @brief 1 行バッファの in-place DP で編集距離を計算する
+ *
+ * @param a 一方の文字列
+ * @param b もう一方の文字列
+ * @param row 長さ b.size()+1 以上の作業領域
+ * @return std::size_t 編集距離
+ */
+[[nodiscard]] constexpr auto levenshtein_full_dp(std::string_view const a, std::string_view const b, std::size_t* const row) noexcept -> std::size_t {
+  for (auto j = 0uz; j <= b.size(); ++j) {
+    row[j] = j;
+  }
+  for (auto i = 1uz; i <= a.size(); ++i) {
+    auto prev_diag = row[0];
+    row[0] = i;
+    auto const ai = a[i - 1];
+    for (auto j = 1uz; j <= b.size(); ++j) {
+      auto const up = row[j];
+      auto const cost = (ai == b[j - 1]) ? 0uz : 1uz;
+      row[j] = std::min(std::min(up + 1, row[j - 1] + 1), prev_diag + cost);
+      prev_diag = up;
+    }
+  }
+  return row[b.size()];
+}
+
+/**
+ * @brief Ukkonen のバンド DP で cutoff 以内の編集距離を計算する
+ *
+ * 前提: a.size() >= b.size()、|a.size()-b.size()| <= cutoff、row は長さ b.size()+1 以上。
+ * cutoff 超過時は cutoff+1 を返す。
+ *
+ * @param a 一方の文字列
+ * @param b もう一方の文字列
+ * @param cutoff 許容する最大距離
+ * @param row 長さ b.size()+1 以上の作業領域
+ * @return std::size_t 編集距離（cutoff 超過時は cutoff+1）
+ */
+[[nodiscard]] constexpr auto levenshtein_banded_dp(std::string_view const a, std::string_view const b, std::size_t const cutoff, std::size_t* const row) noexcept -> std::size_t {
+  auto const n = a.size();
+  auto const m = b.size();
+  auto const d = n - m;
+  auto const slack = (cutoff - d) / 2;
+  auto const inf = cutoff + 1;
+  for (auto j = 0uz; j <= std::min(m, slack); ++j) {
+    row[j] = j;
+  }
+  for (auto i = 1uz; i <= n; ++i) {
+    auto const j_lo = (i > d + slack) ? (i - d - slack) : 1uz;
+    auto const j_hi = std::min(m, i + slack);
+    if (i + slack <= m) {
+      row[j_hi] = inf;
+    }
+    auto prev_diag = (j_lo == 1) ? row[0] : row[j_lo - 1];
+    row[j_lo - 1] = (j_lo == 1) ? i : inf;
+    auto row_min = (j_lo == 1) ? i : inf;
+    auto const ai = a[i - 1];
+    for (auto j = j_lo; j <= j_hi; ++j) {
+      auto const up = row[j];
+      auto const cost = (ai == b[j - 1]) ? 0uz : 1uz;
+      auto const val = std::min(std::min(up + 1, row[j - 1] + 1), prev_diag + cost);
+      prev_diag = up;
+      row[j] = val;
+      if (val < row_min) {
+        row_min = val;
+      }
+    }
+    if (row_min > cutoff) {
+      return inf;
+    }
+  }
+  return row[m] > cutoff ? inf : row[m];
+}
+
+/**
  * @brief 2 つの文字列の編集距離（レーベンシュタイン距離）を DP で計算する
  *
  * @tparam Cap 1 行分のバッファ容量（max(長さa, 長さb) + 1 以上）
@@ -5904,22 +6041,24 @@ inline constexpr std::size_t k_levenshtein_stack_cap = 2048uz;
  */
 template <std::size_t Cap>
 [[nodiscard]] constexpr auto levenshtein_distance_impl(std::string_view const a, std::string_view const b) noexcept -> std::size_t {
-  auto buf1 = std::array<std::size_t, Cap>{};
-  auto buf2 = std::array<std::size_t, Cap>{};
-  auto* prev = &buf1;
-  auto* curr = &buf2;
-  for (auto j = 0uz; j <= b.size(); ++j) {
-    (*prev)[j] = j;
+  if (a == b) {
+    return 0;
   }
-  for (auto i = 1uz; i <= a.size(); ++i) {
-    (*curr)[0] = i;
-    for (auto j = 1uz; j <= b.size(); ++j) {
-      auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
-      (*curr)[j] = std::min((*curr)[j - 1] + 1, std::min((*prev)[j] + 1, (*prev)[j - 1] + cost));
-    }
-    std::swap(prev, curr);
+  auto [a_trimmed, b_trimmed] = trim_common_affixes(a, b);
+  if (a_trimmed.empty()) {
+    return b_trimmed.size();
   }
-  return (*prev)[b.size()];
+  if (b_trimmed.empty()) {
+    return a_trimmed.size();
+  }
+  if (a_trimmed.size() < b_trimmed.size()) {
+    std::swap(a_trimmed, b_trimmed);
+  }
+  if (b_trimmed.size() <= 64 && a_trimmed.size() >= (127uz / b_trimmed.size()) + 1uz) {
+    return levenshtein_myers_u64(a_trimmed, b_trimmed);
+  }
+  std::array<std::size_t, Cap> row;
+  return levenshtein_full_dp(a_trimmed, b_trimmed, row.data());
 }
 
 /**
@@ -5944,28 +6083,34 @@ template <std::size_t Cap>
   if (len_diff > cutoff) {
     return cutoff + 1;
   }
-  auto buf1 = std::array<std::size_t, Cap>{};
-  auto buf2 = std::array<std::size_t, Cap>{};
-  auto* prev = &buf1;
-  auto* curr = &buf2;
-  for (auto j = 0uz; j <= b.size(); ++j) {
-    (*prev)[j] = j;
+  if (a == b) {
+    return 0;
   }
-  for (auto i = 1uz; i <= a.size(); ++i) {
-    (*curr)[0] = i;
-    auto row_min = (*curr)[0];
-    for (auto j = 1uz; j <= b.size(); ++j) {
-      auto const cost = (a[i - 1] == b[j - 1]) ? 0uz : 1uz;
-      (*curr)[j] = std::min((*curr)[j - 1] + 1, std::min((*prev)[j] + 1, (*prev)[j - 1] + cost));
-      row_min = std::min(row_min, (*curr)[j]);
-    }
-    if (row_min > cutoff) {
-      return cutoff + 1;
-    }
-    std::swap(prev, curr);
+  if (cutoff == 0) {
+    return 1;
   }
-  auto const result = (*prev)[b.size()];
-  return result > cutoff ? cutoff + 1 : result;
+  auto [a_trimmed, b_trimmed] = trim_common_affixes(a, b);
+  if (a_trimmed.empty()) {
+    return b_trimmed.size();
+  }
+  if (b_trimmed.empty()) {
+    return a_trimmed.size();
+  }
+  if (a_trimmed.size() < b_trimmed.size()) {
+    std::swap(a_trimmed, b_trimmed);
+  }
+  if (cutoff == 1) {
+    return (a_trimmed.size() <= 1 && b_trimmed.size() <= 1) ? 1uz : cutoff + 1;
+  }
+  if (cutoff >= a_trimmed.size()) {
+    return levenshtein_distance_impl<Cap>(a_trimmed, b_trimmed);
+  }
+  if (b_trimmed.size() <= 64 && a_trimmed.size() >= (255uz / (cutoff + 1)) + 1uz) {
+    auto const distance = levenshtein_myers_u64(a_trimmed, b_trimmed);
+    return distance > cutoff ? cutoff + 1 : distance;
+  }
+  std::array<std::size_t, Cap> row;
+  return levenshtein_banded_dp(a_trimmed, b_trimmed, cutoff, row.data());
 }
 
 /**
@@ -6035,16 +6180,7 @@ template <std::size_t N, std::size_t M>
   if (a == b) {
     return 0;
   }
-  auto a_trimmed = a;
-  auto b_trimmed = b;
-  while (!a_trimmed.empty() && !b_trimmed.empty() && a_trimmed.front() == b_trimmed.front()) {
-    a_trimmed.remove_prefix(1);
-    b_trimmed.remove_prefix(1);
-  }
-  while (!a_trimmed.empty() && !b_trimmed.empty() && a_trimmed.back() == b_trimmed.back()) {
-    a_trimmed.remove_suffix(1);
-    b_trimmed.remove_suffix(1);
-  }
+  auto [a_trimmed, b_trimmed] = detail::trim_common_affixes(a, b);
   if (a_trimmed.empty()) {
     return b_trimmed.size();
   }
@@ -6054,30 +6190,18 @@ template <std::size_t N, std::size_t M>
   if (a_trimmed.size() < b_trimmed.size()) {
     std::swap(a_trimmed, b_trimmed);
   }
+  if (b_trimmed.size() <= 64 && a_trimmed.size() >= (127uz / b_trimmed.size()) + 1uz) {
+    return detail::levenshtein_myers_u64(a_trimmed, b_trimmed);
+  }
   constexpr auto STACK_LIMIT = 64uz;
   std::array<std::size_t, STACK_LIMIT> stack_buf;
   auto heap_buf = std::vector<std::size_t>{};
-  std::size_t* row = nullptr;
-  if (b_trimmed.size() + 1 <= STACK_LIMIT) {
-    row = stack_buf.data();
-  } else {
+  auto* row = stack_buf.data();
+  if (b_trimmed.size() + 1 > STACK_LIMIT) {
     heap_buf.resize(b_trimmed.size() + 1);
     row = heap_buf.data();
   }
-  for (auto j = 0uz; j <= b_trimmed.size(); ++j) {
-    row[j] = j;
-  }
-  for (auto i = 1uz; i <= a_trimmed.size(); ++i) {
-    auto prev_diag = row[0];
-    row[0] = i;
-    for (auto j = 1uz; j <= b_trimmed.size(); ++j) {
-      auto const temp = row[j];
-      auto const cost = (a_trimmed[i - 1] == b_trimmed[j - 1]) ? 0uz : 1uz;
-      row[j] = std::min({row[j] + 1, row[j - 1] + 1, prev_diag + cost});
-      prev_diag = temp;
-    }
-  }
-  return row[b_trimmed.size()];
+  return detail::levenshtein_full_dp(a_trimmed, b_trimmed, row);
 }
 
 /**
@@ -6105,17 +6229,7 @@ template <std::size_t N, std::size_t M>
   if (cutoff == 0) {
     return 1;
   }
-  auto a_trimmed = a;
-  auto b_trimmed = b;
-  while (!a_trimmed.empty() && !b_trimmed.empty() && a_trimmed.front() == b_trimmed.front()) {
-    a_trimmed.remove_prefix(1);
-    b_trimmed.remove_prefix(1);
-  }
-  while (!a_trimmed.empty() && !b_trimmed.empty() && a_trimmed.back() == b_trimmed.back()) {
-    a_trimmed.remove_suffix(1);
-    b_trimmed.remove_suffix(1);
-  }
-  auto const clamp_cutoff = [cutoff](std::size_t const distance) { return distance > cutoff ? cutoff + 1 : distance; };
+  auto [a_trimmed, b_trimmed] = detail::trim_common_affixes(a, b);
   if (a_trimmed.empty()) {
     return b_trimmed.size();
   }
@@ -6125,35 +6239,25 @@ template <std::size_t N, std::size_t M>
   if (a_trimmed.size() < b_trimmed.size()) {
     std::swap(a_trimmed, b_trimmed);
   }
+  if (cutoff == 1) {
+    return (a_trimmed.size() <= 1 && b_trimmed.size() <= 1) ? 1uz : cutoff + 1;
+  }
+  if (cutoff >= a_trimmed.size()) {
+    return levenshtein_distance(a_trimmed, b_trimmed);
+  }
+  if (b_trimmed.size() <= 64 && a_trimmed.size() >= (255uz / (cutoff + 1)) + 1uz) {
+    auto const distance = detail::levenshtein_myers_u64(a_trimmed, b_trimmed);
+    return distance > cutoff ? cutoff + 1 : distance;
+  }
   constexpr auto STACK_LIMIT = 64uz;
   std::array<std::size_t, STACK_LIMIT> stack_buf;
   auto heap_buf = std::vector<std::size_t>{};
-  std::size_t* row = nullptr;
-  if (b_trimmed.size() + 1 <= STACK_LIMIT) {
-    row = stack_buf.data();
-  } else {
+  auto* row = stack_buf.data();
+  if (b_trimmed.size() + 1 > STACK_LIMIT) {
     heap_buf.resize(b_trimmed.size() + 1);
     row = heap_buf.data();
   }
-  for (auto j = 0uz; j <= b_trimmed.size(); ++j) {
-    row[j] = j;
-  }
-  for (auto i = 1uz; i <= a_trimmed.size(); ++i) {
-    auto prev_diag = row[0];
-    row[0] = i;
-    auto row_min = row[0];
-    for (auto j = 1uz; j <= b_trimmed.size(); ++j) {
-      auto const temp = row[j];
-      auto const cost = (a_trimmed[i - 1] == b_trimmed[j - 1]) ? 0uz : 1uz;
-      row[j] = std::min({row[j] + 1, row[j - 1] + 1, prev_diag + cost});
-      prev_diag = temp;
-      row_min = std::min(row_min, row[j]);
-    }
-    if (row_min > cutoff) {
-      return cutoff + 1;
-    }
-  }
-  return clamp_cutoff(row[b_trimmed.size()]);
+  return detail::levenshtein_banded_dp(a_trimmed, b_trimmed, cutoff, row);
 }
 
 /**
