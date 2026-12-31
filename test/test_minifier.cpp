@@ -395,8 +395,8 @@ TEST_CASE("minify_html - Mustache/injamm テンプレートタグ保護", "[mini
   // 前後に空白（改行）を含むタグ: 内部に空白混入せずタグが完全に残る
   auto constexpr tpl = minify_html(
     "\n{{#items}}\n  <tr><td>{{id}}</td></tr>\n{{/items}}\n"_fs);
-  static_assert(tpl.sv() == "{{#items}}<tr><td>{{id}}{{/items}}");
-  REQUIRE(tpl.sv() == "{{#items}}<tr><td>{{id}}{{/items}}");
+  static_assert(tpl.sv() == "{{#items}}<tr><td>{{id}}</tr>{{/items}}");
+  REQUIRE(tpl.sv() == "{{#items}}<tr><td>{{id}}</tr>{{/items}}");
 
   // 属性値内・テキスト内の {{}} が保持される
   auto constexpr attr = minify_html(
@@ -420,6 +420,31 @@ TEST_CASE("minify_js - 回帰: プロパティ名キーワード直後の演算�
   STATIC_CHECK(minify_js("const x = obj.return / a / b;").sv() == "const x=obj.return/a/b");
   STATIC_CHECK(minify_js("obj.if(x) / 2").sv() == "obj.if(x)/2");
   STATIC_CHECK(minify_js("obj.else ; }").sv() == "obj.else}");
+}
+
+TEST_CASE("minify_js - 回帰: export default 直後と非 ASCII 識別子直後の正規表現", "[minifier][regression]") {
+  STATIC_CHECK(minify_js("export default /a  b/g;").sv() == "export default/a  b/g");
+  STATIC_CHECK(minify_js("const café = 10; const x = café / 2; const y = 4 / 2;").sv() == "const café=10;const x=café/2;const y=4/2");
+}
+
+TEST_CASE("minify_html - 回帰: 省略可能終了タグの後続トークン検証", "[minifier][regression]") {
+  STATIC_CHECK(frozenchars::minify_html("<div><li>a</li>text</div>", minify_markup_opt::remove_end_tags).sv() == "<div><li>a</li>text</div>");
+  STATIC_CHECK(frozenchars::minify_html("<div><li>a</li><!-- c -->text</div>", minify_markup_opt::remove_end_tags).sv() == "<div><li>a</li>text</div>");
+  STATIC_CHECK(frozenchars::minify_html("<ul><li>a</li><li>b</li></ul>", minify_markup_opt::remove_end_tags).sv() == "<ul><li>a<li>b</ul>");
+  STATIC_CHECK(frozenchars::minify_html("<a><p>hello</p></a>", minify_markup_opt::remove_end_tags).sv() == "<a><p>hello</p></a>");
+  STATIC_CHECK(frozenchars::minify_html("<a><p>x</p></></a>", minify_markup_opt::remove_end_tags).sv() == "<a><p>x</p></></a>");
+  STATIC_CHECK(frozenchars::minify_html("<div><p>hello</p></div>", minify_markup_opt::remove_end_tags).sv() == "<div><p>hello</div>");
+}
+
+TEST_CASE("minify_sql - 回帰: DML/DDL の AS と識別子内の $", "[minifier][regression]") {
+  STATIC_CHECK(frozenchars::minify_sql("PREPARE p AS UPDATE t SET x = 1", minify_sql_opt::remove_as).sv() == "PREPARE p AS UPDATE t SET x=1");
+  STATIC_CHECK(frozenchars::minify_sql("SELECT a AS b FROM t", minify_sql_opt::remove_as).sv() == "SELECT a b FROM t");
+  STATIC_CHECK(frozenchars::minify_sql("SELECT a$b$c ,  d$b$e FROM t").sv() == "SELECT a$b$c,d$b$e FROM t");
+}
+
+TEST_CASE("minify_yaml - 回帰: シーケンス内マッピングのブロックスカラー後の兄弟キー", "[minifier][regression]") {
+  STATIC_CHECK(frozenchars::minify_yaml("- key: |\n    body\n  next: 1 # comment\n").sv() == "- key: |\n    body\n  next: 1\n");
+  STATIC_CHECK(frozenchars::minify_yaml("- !str |\n  # keep\n").sv() == "- !str |\n  # keep\n");
 }
 
 TEST_CASE("minify_js - 回帰: 改行後のオブジェクトリテラル直後の正規表現", "[minifier][regression]") {
