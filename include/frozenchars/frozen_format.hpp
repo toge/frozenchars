@@ -1127,6 +1127,9 @@ template <FrozenString Fmt, size_t Capacity = 4096, typename... Args>
   auto result = FrozenString<Capacity>{};
   size_t pos = 0;
   size_t field_idx = 0;
+  // 浮動小数点数の作業バッファは書式文字列中の最大精度に追従させる
+  // （固定長にすると {:.200f} のような大きな精度でバッファ外へ書き込む）
+  constexpr size_t work_size = detail::max_precision_in(Fmt.buffer.data(), len) + 64uz;
 
   for (size_t i = 0; i < len; ++i) {
     if (Fmt.buffer[i] == '{') {
@@ -1139,9 +1142,6 @@ template <FrozenString Fmt, size_t Capacity = 4096, typename... Args>
         ++i;
         while (i < len && Fmt.buffer[i] != '}') ++i;
         auto spec = detail::parse_spec(Fmt.buffer.data(), len, start, i);
-        // 浮動小数点数の作業バッファは書式文字列中の最大精度に追従させる
-        //（固定長にすると {:.200f} のような大きな精度でバッファ外へ書き込む）
-        constexpr size_t work_size = detail::max_precision_in(Fmt.buffer.data(), len) + 64uz;
 
         [&]<size_t... Is>(std::index_sequence<Is...>) {
           ((field_idx == Is ? (pos += detail::format_field<work_size>(result.buffer, pos, std::get<Is>(tup), spec, Capacity - 1), 0) : 0), ...);

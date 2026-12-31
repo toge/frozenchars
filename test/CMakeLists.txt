@@ -529,6 +529,12 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME frozen_multimap_unknown_key
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_multimap_unknown_key.cpp
+  EXPECTED_TEXT "frozen_multimap unknown or excess duplicate key"
+)
+
+add_compile_fail_test(
   NAME base64_decode_invalid_padding
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/base64_decode_invalid_padding.cpp
   EXPECTED_TEXT "frozenchars: base64_decode: invalid Base64 input"

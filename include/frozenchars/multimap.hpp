@@ -633,8 +633,8 @@ private:
     auto values = std::array<std::optional<T>, size()>{};
     auto next_in_group = std::array<size_type, size()>{};
     for (auto& entry : entries) {
-      auto const group_begin = lookup_::first_pos(entry.key);
-      if (group_begin == size() || lookup_::sorted_key_views_[group_begin] != entry.key) {
+      auto const group_begin = lookup_::find_first_pos(entry.key);
+      if (group_begin == size()) {
         if constexpr (RejectInvalid)
           return std::unexpected(std::errc::invalid_argument);
         else
@@ -642,7 +642,7 @@ private:
       }
       auto const offset = next_in_group[group_begin];
       auto const group_pos = group_begin + offset;
-      if (group_pos >= size() || lookup_::sorted_key_views_[group_pos] != entry.key) {
+      if (group_pos >= static_cast<size_type>(lookup_::group_end_[group_begin])) {
         if constexpr (RejectInvalid)
           return std::unexpected(std::errc::invalid_argument);
         else
@@ -664,7 +664,11 @@ private:
    * @return std::array<T, size()> 宣言順の値配列
    */
   static constexpr auto reorder_entries(std::array<frozen_map_entry<T>, size()> entries) -> std::array<T, size()> {
-    auto placed = *place_entries<false>(std::move(entries));
+    auto res = place_entries<true>(std::move(entries));
+    if (!res) {
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_multimap unknown or excess duplicate key");
+    }
+    auto& placed = *res;
     for (auto const& slot : placed) {
       if (!slot.has_value()) {
         FROZENCHARS_CONSTEVAL_FAIL("frozen_multimap missing key");

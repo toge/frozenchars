@@ -549,18 +549,28 @@ template <auto Str>
  */
 template <size_t N>
 [[nodiscard]] auto consteval base64_decode(FrozenString<N> const& str) noexcept {
-  (void)detail::count_base64_decoded_size(str);
   auto res = FrozenString<N>{}; // デコード後は必ず元のサイズ以下になる
   auto const s = str.sv();
   auto offset = 0uz;
   auto count = 0uz;
   std::uint32_t buffer = 0;
+  auto valid = 0uz;
+  auto pad_count = 0uz;
+  auto padded = false;
 
   for (auto const c : s) {
-    if (c == '=') break;
+    if (c == '=') {
+      padded = true;
+      ++pad_count;
+      continue;
+    }
     auto const val = detail::base64_char_to_value(c);
     if (val == 255) continue;
+    if (padded) {
+      FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (data after padding)");
+    }
 
+    ++valid;
     buffer = (buffer << 6) | val;
     count++;
 
@@ -571,6 +581,14 @@ template <size_t N>
       count = 0;
       buffer = 0;
     }
+  }
+
+  if (padded && valid < 2) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (padding exceeds data)");
+  }
+  auto const rest = valid % 4;
+  if (padded && !((rest == 2 && pad_count == 2) || (rest == 3 && pad_count == 1))) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (invalid padding)");
   }
 
   if (count == 2) {
@@ -1459,7 +1477,7 @@ template <size_t N>
         if (seq_len != 0) {
           std::uint32_t codepoint = 0;
           size_t consumed = 0;
-          (void)detail::utf8_decode_at(str.sv(), i, consumed, codepoint);
+          detail::utf8_decode_with_length(str.sv(), i, seq_len, consumed, codepoint);
           if (codepoint <= 0xFFFF) {
             emit('u');
             emit_hex_digits(codepoint, 4);

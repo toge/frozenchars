@@ -603,6 +603,7 @@ template <FrozenString PAT>
 inline constexpr bool wildcard_needs_memo_v = []() consteval {
   auto star_count = 0uz;
   auto has_paren = false;
+  auto paren_count = 0uz;
   for (auto i = 0uz; i < PAT.size(); ++i) {
     auto const c = PAT.data()[i];
     if (c == '\\' && i + 1 < PAT.size()) {
@@ -624,10 +625,11 @@ inline constexpr bool wildcard_needs_memo_v = []() consteval {
     } else if (c == '(') {
       if (find_matching_close_paren<PAT>(i) < PAT.size()) {
         has_paren = true;
+        ++paren_count;
       }
     }
   }
-  return star_count >= 2 || (star_count >= 1 && has_paren);
+  return star_count >= 2 || (star_count >= 1 && has_paren) || paren_count >= 2;
 }();
 
 /**

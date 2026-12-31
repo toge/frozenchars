@@ -671,6 +671,14 @@ TEST_CASE("wildcard: suffix patterns use memoization for backtracking") {
   REQUIRE_FALSE(wildcard_match<pattern>(std::string(48, 'a') + "z"));
 }
 
+TEST_CASE("wildcard: alternatives without star use memoization") {
+  constexpr auto pattern = "(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)z"_fs;
+  STATIC_CHECK(detail::wildcard_needs_memo_v<pattern>);
+  STATIC_CHECK(!wildcard_match<pattern>("aaaaaaaaaaaaaaaa"_fs));
+  STATIC_CHECK(wildcard_match<pattern>("aaaaaaaaz"_fs));
+  STATIC_CHECK(wildcard_match<pattern>("aaaaaaaaaaaaaaaaz"_fs));
+}
+
 TEST_CASE("wildcard_find_all: alternatives") {
   auto expected = std::array{"ab", "cd"};
   auto i = 0;

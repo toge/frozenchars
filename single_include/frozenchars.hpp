@@ -13119,18 +13119,28 @@ template <auto Str>
  */
 template <size_t N>
 [[nodiscard]] auto consteval base64_decode(FrozenString<N> const& str) noexcept {
-  (void)detail::count_base64_decoded_size(str);
   auto res = FrozenString<N>{}; // デコード後は必ず元のサイズ以下になる
   auto const s = str.sv();
   auto offset = 0uz;
   auto count = 0uz;
   std::uint32_t buffer = 0;
+  auto valid = 0uz;
+  auto pad_count = 0uz;
+  auto padded = false;
 
   for (auto const c : s) {
-    if (c == '=') break;
+    if (c == '=') {
+      padded = true;
+      ++pad_count;
+      continue;
+    }
     auto const val = detail::base64_char_to_value(c);
     if (val == 255) continue;
+    if (padded) {
+      FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (data after padding)");
+    }
 
+    ++valid;
     buffer = (buffer << 6) | val;
     count++;
 
@@ -13141,6 +13151,14 @@ template <size_t N>
       count = 0;
       buffer = 0;
     }
+  }
+
+  if (padded && valid < 2) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (padding exceeds data)");
+  }
+  auto const rest = valid % 4;
+  if (padded && !((rest == 2 && pad_count == 2) || (rest == 3 && pad_count == 1))) {
+    FROZENCHARS_CONSTEVAL_FAIL("frozenchars: base64_decode: invalid Base64 input (invalid padding)");
   }
 
   if (count == 2) {
@@ -14029,7 +14047,7 @@ template <size_t N>
         if (seq_len != 0) {
           std::uint32_t codepoint = 0;
           size_t consumed = 0;
-          (void)detail::utf8_decode_at(str.sv(), i, consumed, codepoint);
+          detail::utf8_decode_with_length(str.sv(), i, seq_len, consumed, codepoint);
           if (codepoint <= 0xFFFF) {
             emit('u');
             emit_hex_digits(codepoint, 4);
@@ -16875,8 +16893,8 @@ private:
     auto values = std::array<std::optional<T>, size()>{};
     auto next_in_group = std::array<size_type, size()>{};
     for (auto& entry : entries) {
-      auto const group_begin = lookup_::first_pos(entry.key);
-      if (group_begin == size() || lookup_::sorted_key_views_[group_begin] != entry.key) {
+      auto const group_begin = lookup_::find_first_pos(entry.key);
+      if (group_begin == size()) {
         if constexpr (RejectInvalid)
           return std::unexpected(std::errc::invalid_argument);
         else
@@ -16884,7 +16902,7 @@ private:
       }
       auto const offset = next_in_group[group_begin];
       auto const group_pos = group_begin + offset;
-      if (group_pos >= size() || lookup_::sorted_key_views_[group_pos] != entry.key) {
+      if (group_pos >= static_cast<size_type>(lookup_::group_end_[group_begin])) {
         if constexpr (RejectInvalid)
           return std::unexpected(std::errc::invalid_argument);
         else
@@ -16906,7 +16924,11 @@ private:
    * @return std::array<T, size()> 宣言順の値配列
    */
   static constexpr auto reorder_entries(std::array<frozen_map_entry<T>, size()> entries) -> std::array<T, size()> {
-    auto placed = *place_entries<false>(std::move(entries));
+    auto res = place_entries<true>(std::move(entries));
+    if (!res) {
+      FROZENCHARS_CONSTEVAL_FAIL("frozen_multimap unknown or excess duplicate key");
+    }
+    auto& placed = *res;
     for (auto const& slot : placed) {
       if (!slot.has_value()) {
         FROZENCHARS_CONSTEVAL_FAIL("frozen_multimap missing key");
@@ -19426,6 +19448,7 @@ template <FrozenString PAT>
 inline constexpr bool wildcard_needs_memo_v = []() consteval {
   auto star_count = 0uz;
   auto has_paren = false;
+  auto paren_count = 0uz;
   for (auto i = 0uz; i < PAT.size(); ++i) {
     auto const c = PAT.data()[i];
     if (c == '\\' && i + 1 < PAT.size()) {
@@ -19447,10 +19470,11 @@ inline constexpr bool wildcard_needs_memo_v = []() consteval {
     } else if (c == '(') {
       if (find_matching_close_paren<PAT>(i) < PAT.size()) {
         has_paren = true;
+        ++paren_count;
       }
     }
   }
-  return star_count >= 2 || (star_count >= 1 && has_paren);
+  return star_count >= 2 || (star_count >= 1 && has_paren) || paren_count >= 2;
 }();
 
 /**
@@ -21770,6 +21794,9 @@ template <FrozenString Fmt, size_t Capacity = 4096, typename... Args>
   auto result = FrozenString<Capacity>{};
   size_t pos = 0;
   size_t field_idx = 0;
+  // 浮動小数点数の作業バッファは書式文字列中の最大精度に追従させる
+  // （固定長にすると {:.200f} のような大きな精度でバッファ外へ書き込む）
+  constexpr size_t work_size = detail::max_precision_in(Fmt.buffer.data(), len) + 64uz;
 
   for (size_t i = 0; i < len; ++i) {
     if (Fmt.buffer[i] == '{') {
@@ -21782,9 +21809,6 @@ template <FrozenString Fmt, size_t Capacity = 4096, typename... Args>
         ++i;
         while (i < len && Fmt.buffer[i] != '}') ++i;
         auto spec = detail::parse_spec(Fmt.buffer.data(), len, start, i);
-        // 浮動小数点数の作業バッファは書式文字列中の最大精度に追従させる
-        //（固定長にすると {:.200f} のような大きな精度でバッファ外へ書き込む）
-        constexpr size_t work_size = detail::max_precision_in(Fmt.buffer.data(), len) + 64uz;
 
         [&]<size_t... Is>(std::index_sequence<Is...>) {
           ((field_idx == Is ? (pos += detail::format_field<work_size>(result.buffer, pos, std::get<Is>(tup), spec, Capacity - 1), 0) : 0), ...);
