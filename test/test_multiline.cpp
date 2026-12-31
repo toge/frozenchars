@@ -59,6 +59,24 @@ TEST_CASE("multiline edge cases: newline, empty comment seq, CRLF") {
   REQUIRE(ltrimmed_crlf.sv() == "a\r\nb\r\n");
 }
 
+TEST_CASE("multiline edge cases: CRLF empty lines") {
+  auto constexpr removed = remove_empty_lines("a\r\n\r\nb"_fs);
+  static_assert(removed.sv() == "a\r\nb");
+  REQUIRE(removed.sv() == "a\r\nb");
+
+  auto constexpr leading = remove_leading_empty_lines("\r\na"_fs);
+  static_assert(leading.sv() == "a");
+  REQUIRE(leading.sv() == "a");
+
+  auto constexpr trailing = remove_trailing_empty_lines("a\r\n\r\n"_fs);
+  static_assert(trailing.sv() == "a\r\n");
+  REQUIRE(trailing.sv() == "a\r\n");
+
+  auto constexpr collapsed = collapse_empty_lines("a\r\n\r\n\r\nb"_fs);
+  static_assert(collapsed.sv() == "a\r\n\r\nb");
+  REQUIRE(collapsed.sv() == "a\r\n\r\nb");
+}
+
 TEST_CASE("remove_leading_spaces") {
   auto constexpr src = "  line1\n    line2\n  line3"_fs;
   auto constexpr res = remove_leading_spaces(src, 2);

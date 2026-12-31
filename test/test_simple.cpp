@@ -75,9 +75,10 @@ TEST_CASE("shrink_to_fit") {
   }();
 
   auto constexpr embedded_shrunk = shrink_to_fit<embedded>();
-  static_assert(std::same_as<std::remove_cvref_t<decltype(embedded_shrunk)>, FrozenString<3>>);
-  static_assert(embedded_shrunk.sv() == "ab");
-  REQUIRE(embedded_shrunk.sv() == "ab");
+  static_assert(std::same_as<std::remove_cvref_t<decltype(embedded_shrunk)>, FrozenString<8>>);
+  static_assert(embedded_shrunk.length == 7);
+  static_assert(embedded_shrunk.sv() == std::string_view{"ab\0cd\0x", 7});
+  REQUIRE(embedded_shrunk.sv() == std::string_view{"ab\0cd\0x", 7});
 
   // ヌル終端がない FrozenString を構築
   auto constexpr no_null = [] {

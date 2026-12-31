@@ -205,6 +205,7 @@ template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = 
  * @brief 文字列を区切り判定関数で分割し数値配列へ変換する（実行時引数版）
  */
 template <ParseNumberTarget Int = int, size_t N, typename Pred>
+  requires std::predicate<Pred, char>
 [[nodiscard]] auto consteval split_numbers(FrozenString<N> const& str, Pred is_delimiter) {
   using Result = std::remove_cv_t<Int>;
   auto res = std::array<Result, N>{};
@@ -243,7 +244,7 @@ template <ParseNumberTarget Int, size_t N>
  * @brief 文字列リテラルを区切り判定関数で分割し数値配列へ変換する
  */
 template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = int, size_t N>
-[[nodiscard]] auto consteval split_numbers(char const (&str)[N]) noexcept {
+[[nodiscard]] auto consteval split_numbers(char const (&str)[N]) {
   return split_numbers<IsDelimiter, Int>(FrozenString{str});
 }
 
@@ -251,7 +252,7 @@ template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = 
  * @brief 文字列リテラルを空白区切りで分割し指定数値型配列へ変換する
  */
 template <ParseNumberTarget Int, size_t N>
-[[nodiscard]] auto consteval split_numbers(char const (&str)[N]) noexcept {
+[[nodiscard]] auto consteval split_numbers(char const (&str)[N]) {
   return split_numbers<detail::is_any_whitespace, Int>(FrozenString{str});
 }
 
