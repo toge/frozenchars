@@ -22223,9 +22223,13 @@ template <FrozenString S>
                 auto constexpr om = detail::decode_two_digits(S.buffer[23], S.buffer[24]);
                 static_assert(oh <= 23 && om <= 59, "chrono: invalid timezone offset format");
                 if constexpr (oh <= 23 && om <= 59) {
-                  auto const time = detail::parse_hms(S.data() + 11, 8);
-                  auto const offset = detail::parse_tz_offset(S.data() + 19, 6);
-                  return sys_days{date} + time - offset;
+                  auto constexpr time = detail::parse_hms(S.data() + 11, 8);
+                  auto constexpr offset = detail::parse_tz_offset(S.data() + 19, 6);
+                  auto constexpr min_tp = sys_seconds{sys_days{year{0} / January / 1}};
+                  auto constexpr max_tp = sys_seconds{sys_days{year{9999} / December / 31}} + days{1};
+                  auto constexpr result = sys_days{date} + time - offset;
+                  static_assert(result >= min_tp && result < max_tp, "chrono: UTC year out of range 0..9999");
+                  return result;
                 }
               }
             } else {

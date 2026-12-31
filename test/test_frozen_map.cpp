@@ -346,6 +346,37 @@ TEST_CASE("frozen_map glaze write_json opening-only handled keeps depth", "[froz
   REQUIRE(ctx.depth == 1);
 }
 
+TEST_CASE("frozen_map glaze write_json closing-handled keeps depth and formatting", "[frozen_map][glaze]") {
+  using Map = frozen_map<int, "a"_fs>;
+  auto map = make_frozen_map<int, "a"_fs>(std::pair{"a", 1});
+  constexpr auto CLOSING_ONLY = [] {
+    auto opts = glz::opts{.prettify = true};
+    opts.internal = static_cast<std::uint32_t>(glz::opts_internal::closing_handled);
+    return opts;
+  }();
+  glz::context ctx{};
+  ctx.depth = 1;
+  std::array<char, 128> buf{};
+  size_t ix = 0;
+  glz::to<glz::JSON, Map>::op<CLOSING_ONLY>(map, ctx, buf, ix);
+  REQUIRE(ctx.error == glz::error_code::none);
+  REQUIRE(ctx.depth == 1);
+  // closing_handled なので閉じ '}' 前の改行・インデントは出力されない
+  REQUIRE(std::string_view(buf.data(), ix).back() != '\n');
+  REQUIRE(!std::string_view(buf.data(), ix).ends_with("}"));
+  REQUIRE(std::string_view(buf.data(), ix).ends_with("1"));
+
+  constexpr auto OPENING_ONLY = glz::opening_handled<glz::opts{.prettify = true}>();
+  glz::context open_ctx{};
+  open_ctx.depth = 1;
+  std::array<char, 128> open_buf{};
+  size_t open_ix = 0;
+  glz::to<glz::JSON, Map>::op<OPENING_ONLY>(map, open_ctx, open_buf, open_ix);
+  REQUIRE(open_ctx.error == glz::error_code::none);
+  REQUIRE(open_ctx.depth == 1);
+  REQUIRE(std::string_view(open_buf.data(), open_ix).ends_with("\n }"));
+}
+
 TEST_CASE("frozen_map glaze write_json honors skip_null_members", "[frozen_map][glaze]") {
   auto map = make_frozen_map<std::optional<int>, "a"_fs, "b"_fs>(std::pair{"a", std::optional<int>{1}}, std::pair{"b", std::optional<int>{}});
 

@@ -504,6 +504,8 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
     }
     if constexpr (adjust_depth) {
       ctx.depth -= check_indentation_width(Opts);
+    }
+    if constexpr (Opts.prettify && !check_closing_handled(Opts)) {
       if (!first) {
         if (!ensure_space(ctx, b, ix + 1 + ctx.depth)) [[unlikely]] {
           return;

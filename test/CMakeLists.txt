@@ -1049,6 +1049,14 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME chrono_parse_iso_datetime_utc_year_out_of_range
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/chrono_parse_iso_datetime_utc_year_out_of_range.cpp
+  EXPECTED_TEXT "chrono: UTC year out of range 0..9999"
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function is not a constant expression"
+)
+
+add_compile_fail_test(
   NAME chrono_parse_date_macro_bad_format
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/chrono_parse_date_macro_bad_format.cpp
   EXPECTED_TEXT "chrono: invalid __DATE__ format"
