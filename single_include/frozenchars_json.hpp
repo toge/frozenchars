@@ -8817,7 +8817,24 @@ auto constexpr can_omit_p_end_tag(char const* buf, size_t len, size_t pos) noexc
   }
   if (pos >= len) return true;
   if (buf[pos] != '<') return false;
-  if (pos + 1 < len && buf[pos + 1] == '/') return true;
+  if (pos + 1 < len && buf[pos + 1] == '/') {
+    auto end_start = pos + 2;
+    auto end_end = end_start;
+    while (end_end < len && buf[end_end] != '>' && buf[end_end] != '/' && !is_markup_space(buf[end_end]))
+      ++end_end;
+    auto const end_name = buf + end_start;
+    auto const end_len = end_end - end_start;
+    constexpr std::string_view disallowed[] = {"a", "audio", "del", "ins", "map", "noscript", "video"};
+    for (auto const d : disallowed) {
+      if (tag_equal_ci(end_name, end_len, d.data(), d.size()))
+        return false;
+    }
+    for (auto k = 0uz; k < end_len; ++k) {
+      if (end_name[k] == '-')
+        return false;
+    }
+    return true;
+  }
   auto name_end = pos + 1;
   while (name_end < len && buf[name_end] != '>' && buf[name_end] != '/' && !is_markup_space(buf[name_end])) ++name_end;
   auto const name     = buf + pos + 1;
@@ -8921,7 +8938,11 @@ constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out,
   // 省略可能な終了タグはオプション指定時に除去 (</p> は後続がブロック要素/親の終了のときのみ)
   if (!is_xml && has_flag(options, minify_markup_opt::remove_end_tags) && is_optional_end_tag(buf + tag_start, tag_len)) {
     auto const is_p = tag_len == 1 && (buf[tag_start] | 0x20) == 'p';
-    if (!is_p || can_omit_p_end_tag(buf, len, scan)) {
+    auto next_pos = scan;
+    while (next_pos < len && is_markup_space(buf[next_pos]))
+      ++next_pos;
+    auto const followed_by_tag_or_eof = next_pos >= len || buf[next_pos] == '<';
+    if (is_p ? can_omit_p_end_tag(buf, len, scan) : followed_by_tag_or_eof) {
       i = scan;
       return true;
     }
@@ -9480,7 +9501,9 @@ FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_leading_brace_is_object(char co
       return false;
     return true;
   } else {
-    auto const is_word = [](char ch) noexcept { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$'; };
+    auto const is_word = [](char ch) noexcept {
+      return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$' || static_cast<unsigned char>(ch) >= 0x80;
+    };
     if (!is_word(input[j]))
       return false;
     while (j < len && is_word(input[j]))
@@ -9540,7 +9563,9 @@ FROZENCHARS_DETAIL_JS_NOINLINE constexpr auto js_brace_kind(char const* output, 
   if (j >= 2 && output[j - 2] == '=' && output[j - 1] == '>') {
     return 0;
   }
-  auto const is_word = [](char ch) noexcept { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$'; };
+  auto const is_word = [](char ch) noexcept {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$' || static_cast<unsigned char>(ch) >= 0x80;
+  };
   if (!is_word(output[j - 1])) {
     auto const prev = output[j - 1];
     // 後置 ++/-- の後の改行は ASI で式が終わるためブロック
@@ -9603,7 +9628,9 @@ constexpr auto js_regex_can_start(char const* output, size_t offset, bool after_
   if (offset >= 2 && output[offset - 1] == output[offset - 2] && (output[offset - 1] == '+' || output[offset - 1] == '-')) {
     return false;
   }
-  auto const is_word = [](char ch) noexcept { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$'; };
+  auto const is_word = [](char ch) noexcept {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$' || static_cast<unsigned char>(ch) >= 0x80;
+  };
   auto start = offset;
   while (start > 0 && is_word(output[start - 1]))
     --start;
@@ -9619,7 +9646,7 @@ constexpr auto js_regex_can_start(char const* output, size_t offset, bool after_
   }
   // 式の先頭に来るキーワードの直後は正規表現リテラル
   auto const word = std::string_view{output + start, offset - start};
-  constexpr std::string_view keywords[] = {"return", "typeof", "case", "in", "of", "new", "delete", "void", "throw", "else", "do", "yield", "await"};
+  constexpr std::string_view keywords[] = {"return", "typeof", "case", "in", "of", "new", "delete", "void", "throw", "else", "do", "yield", "await", "default"};
   for (auto const kw : keywords) {
     if (word == kw)
       return true;
@@ -11211,7 +11238,8 @@ template <size_t N>
         }
         return p == indicator_output;
       }();
-      block_parent_indent = is_root_block ? std::ptrdiff_t{-1} : static_cast<std::ptrdiff_t>(effective_indent);
+      auto const parent_indent = (!quote_closed_on_line && indicator_input > ls + line_content_indent) ? line_content_indent : effective_indent;
+      block_parent_indent = is_root_block ? std::ptrdiff_t{-1} : static_cast<std::ptrdiff_t>(parent_indent);
       plain_scalar_open = false;
     } else {
       auto only_indicators = true;
@@ -11433,8 +11461,9 @@ constexpr auto sql_optimize_keyword(char const* input, size_t len, size_t& i, si
       ++next_end;
     }
     // CREATE VIEW v AS SELECT ... や CREATE TYPE ... AS ENUM / PROCEDURE ... AS BEGIN 等の文レベルの AS は残す
-    constexpr std::string_view statement_keywords[] = {"SELECT", "WITH",     "VALUES",   "TABLE", "ENUM",   "BEGIN", "RETURN", "RETURNS", "MATERIALIZED", "NOT",
-                                                       "OBJECT", "EXTERNAL", "IDENTITY", "RANGE", "VARRAY", "RULE",  "ON",     "DECLARE", "SET"};
+    constexpr std::string_view statement_keywords[] = {"SELECT", "WITH",     "VALUES",   "TABLE",  "ENUM",   "BEGIN", "RETURN", "RETURNS", "MATERIALIZED", "NOT",
+                                                       "OBJECT", "EXTERNAL", "IDENTITY", "RANGE",  "VARRAY", "RULE",  "ON",     "DECLARE", "SET",          "INSERT",
+                                                       "UPDATE", "DELETE",   "MERGE",    "CREATE", "DROP",   "ALTER", "EXEC",   "EXECUTE", "DO",           "CALL"};
     bool statement_follows = false;
     for (auto const keyword : statement_keywords) {
       if (sql_word_equal_ci(input, peek, next_end - peek, keyword)) {
@@ -11677,7 +11706,7 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
 
     if (c == '$') {
       auto tag_end = i + 1;
-      if (tag_end < len && (input[tag_end] == '$' || detail::is_sql_id_start(input[tag_end]))) {
+      if ((i == 0 || !detail::is_sql_id_char(input[i - 1])) && tag_end < len && (input[tag_end] == '$' || detail::is_sql_id_start(input[tag_end]))) {
         while (tag_end < len && input[tag_end] != '$' && detail::is_sql_id_char(input[tag_end])) {
           ++tag_end;
         }
