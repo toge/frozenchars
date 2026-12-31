@@ -808,6 +808,30 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME join_lines_nttp_size_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/join_lines_nttp_size_overflow.cpp
+  EXPECTED_TEXT "join_lines: output capacity overflows size_t"
+)
+
+add_compile_fail_test(
+  NAME prefix_lines_size_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/prefix_lines_size_overflow.cpp
+  EXPECTED_TEXT "prefix_lines: output capacity overflows size_t"
+)
+
+add_compile_fail_test(
+  NAME postfix_lines_size_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/postfix_lines_size_overflow.cpp
+  EXPECTED_TEXT "postfix_lines: output capacity overflows size_t"
+)
+
+add_compile_fail_test(
+  NAME surround_lines_size_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/surround_lines_size_overflow.cpp
+  EXPECTED_TEXT "surround_lines: output capacity overflows size_t"
+)
+
+add_compile_fail_test(
   NAME to_sv_missing_arg
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/to_sv_missing_arg.cpp
   EXPECTED_TEXT "format"

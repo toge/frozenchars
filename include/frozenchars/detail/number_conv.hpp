@@ -7,9 +7,14 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <version>
 #if __STDC_HOSTED__ == 1 && defined(__has_include) && __has_include(<charconv>)
 #include <charconv>
+#if defined(__cpp_lib_constexpr_charconv) && __cpp_lib_constexpr_charconv >= 202207L
 #define FROZENCHARS_DETAIL_HAS_CHARCONV 1
+#else
+#define FROZENCHARS_DETAIL_HAS_CHARCONV 0
+#endif
 #else
 #define FROZENCHARS_DETAIL_HAS_CHARCONV 0
 #endif

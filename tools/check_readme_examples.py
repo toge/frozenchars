@@ -36,8 +36,6 @@ def extract_blocks(text: str):
             continue
         m_fence = re.match(r"^\s*(`{3,}|~{3,})(.*)$", lines[i])
         if not m_fence:
-            if skipping and "check: skip" in lines[i]:
-                pass
             i += 1
             continue
         fence = m_fence.group(1)
