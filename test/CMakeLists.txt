@@ -529,6 +529,15 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME frozen_multimap_unknown_key
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/frozen_multimap_unknown_key.cpp
+  EXPECTED_TEXT "frozen_multimap unknown or excess duplicate key"
+  # MSVC は構造化診断でソース行を引用しないため、メッセージ文字列が現れない
+  EXPECTED_TEXTS "expression did not evaluate to a constant"
+                 "call to immediate function is not a constant expression"
+)
+
+add_compile_fail_test(
   NAME base64_decode_invalid_padding
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/base64_decode_invalid_padding.cpp
   EXPECTED_TEXT "frozenchars: base64_decode: invalid Base64 input"
