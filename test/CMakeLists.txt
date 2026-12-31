@@ -802,6 +802,12 @@ add_compile_fail_test(
 )
 
 add_compile_fail_test(
+  NAME join_lines_size_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/join_lines_size_overflow.cpp
+  EXPECTED_TEXT "join_lines: output capacity overflows size_t"
+)
+
+add_compile_fail_test(
   NAME to_sv_missing_arg
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/to_sv_missing_arg.cpp
   EXPECTED_TEXT "format"
@@ -1227,6 +1233,12 @@ add_compile_fail_test(
   NAME string_ops_indent_size_overflow
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_indent_size_overflow.cpp
   EXPECTED_TEXT "indent: result size overflows size_t"
+)
+
+add_compile_fail_test(
+  NAME string_ops_replace_size_overflow
+  SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/string_ops_replace_size_overflow.cpp
+  EXPECTED_TEXT "replace: result size overflows size_t"
 )
 
 add_compile_fail_test(

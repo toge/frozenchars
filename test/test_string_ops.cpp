@@ -228,6 +228,8 @@ TEST_CASE("indent<Width>(str)", "[string_ops]") {
   STATIC_CHECK(("abc"_fs | ops::indent<2>).sv() == "\t\tabc"_fs);
   // カスタムインデント文字
   STATIC_CHECK(("a\nb"_fs | ops::indent<1, ' '>).sv() == " a\n b"_fs);
+  // CRLF の空行にはインデントを付与しない
+  STATIC_CHECK(indent<2, ' '>("a\r\n\r\nb"_fs).sv() == "  a\r\n\r\n  b");
   // 2048 バイト下限を設けず必要なサイズだけ確保する
   auto constexpr indented = indent<2, ' '>("hi"_fs);
   static_assert(indented.buffer.size() == 10);
@@ -248,6 +250,8 @@ TEST_CASE("dedent(str)", "[string_ops]") {
   STATIC_CHECK(dedent("  \tfoo\n  bar"_fs).sv() == "\tfoo\nbar");
   // 空白のみの行は共通プレフィクス計算から除外し、行自体は共通分だけ削除
   STATIC_CHECK(dedent("  foo\n \n  bar"_fs).sv() == "foo\n\nbar");
+  // CRLF の空行は非空行と扱わない
+  STATIC_CHECK(dedent("    a\r\n\r\n    b"_fs).sv() == "a\r\n\r\nb");
 }
 
 TEST_CASE("replace_all NTTP preserves embedded NUL", "[string_ops]") {

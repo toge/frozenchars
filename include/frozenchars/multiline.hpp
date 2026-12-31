@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <limits>
 #include <string_view>
 
 #include "string.hpp"
@@ -438,6 +439,7 @@ template <size_t N>
   if (sep.size() > MAX_SEP_LEN) {
     FROZENCHARS_CONSTEVAL_FAIL("join_lines: separator exceeds MAX_SEP_LEN (32). Use join_lines<Sep>(str) for longer separators.");
   }
+  static_assert(N <= (std::numeric_limits<size_t>::max() - 1) / (MAX_SEP_LEN + 1), "join_lines: output capacity overflows size_t");
   constexpr auto OUT_CAP = N + (N * MAX_SEP_LEN) + 1;
   auto res = FrozenString<OUT_CAP>{};
   auto offset = 0uz;
@@ -566,7 +568,8 @@ template <size_t N>
     while (i < str.length && str.buffer[i] != '\n') {
       ++i;
     }
-    if (i > line_start) {
+    auto const content_end = detail::line_content_end(str, line_start, i);
+    if (content_end > line_start) {
       for (auto j = line_start; j < i; ++j) {
         res.buffer[offset++] = str.buffer[j];
       }
@@ -612,7 +615,8 @@ template <size_t N>
       ++i;
     }
     auto const line_end = i;
-    auto const is_empty_line = line_start == line_end;
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    auto const is_empty_line = line_start == content_end;
     auto const can_remove = n == 0 || removed < n;
 
     if (!is_empty_line || !can_remove) {
@@ -667,13 +671,15 @@ template <size_t N>
       break;
     }
 
+    auto const has_cr = cut >= 2 && str.buffer[cut - 2] == '\r';
+    auto const prev_end = has_cr ? cut - 2 : cut - 1;
     // 1つ前も改行であるか、または文字列の先頭であれば、この改行は空行を形成している
-    if (cut > 1 && str.buffer[cut - 2] != '\n') {
+    if (prev_end > 0 && str.buffer[prev_end - 1] != '\n') {
       break;
     }
 
     ++removed;
-    --cut;
+    cut = prev_end;
   }
 
   auto res = FrozenString<N>{};
@@ -715,7 +721,8 @@ template <size_t N>
     }
     auto const line_end = i;
     auto const has_newline = i < str.length && str.buffer[i] == '\n';
-    auto const is_empty_line = line_start == line_end;
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    auto const is_empty_line = line_start == content_end;
 
     if (!is_empty_line) {
       for (auto j = line_start; j < line_end; ++j) {
@@ -730,6 +737,9 @@ template <size_t N>
     }
 
     if (!previous_line_empty && has_newline) {
+      if (line_end > line_start && str.buffer[line_end - 1] == '\r') {
+        res.buffer[offset++] = '\r';
+      }
       res.buffer[offset++] = '\n';
     }
     if (has_newline) {
