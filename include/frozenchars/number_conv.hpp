@@ -383,14 +383,6 @@ template <typename T, size_t N>
         if (c >= '0' && c <= '9') digit = c - '0';
         else if (base == 16 && c >= 'a' && c <= 'f') digit = 10 + (c - 'a');
         else if (base == 16 && c >= 'A' && c <= 'F') digit = 10 + (c - 'A');
-        else if (base == 2 && (c == '0' || c == '1')) digit = c - '0';
-        else if (base == 8 && c >= '0' && c <= '7') digit = c - '0';
-        else {
-          return std::unexpected(std::errc::invalid_argument);
-        }
-        if (digit < 0 || digit >= base) {
-          return std::unexpected(std::errc::invalid_argument);
-        }
         if (acc > (std::numeric_limits<unsigned long long>::max() - static_cast<unsigned long long>(digit)) / static_cast<unsigned long long>(base)) {
           return std::unexpected(std::errc::result_out_of_range);
         }

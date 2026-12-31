@@ -1650,7 +1650,7 @@ template <typename T>
 
   // double の正確な値 M * 2^exp2 を求め、value * 10^p = M * 5^p * 2^(exp2 + p) を
   // 固定長の多倍長整数で計算する。2 進の指数部が負なら 2 のべき乗で割って
-  // 最近接切り上げ（四捨五入）し、10^p 倍した整数から小数を直接取り出す。
+  // 最近接偶数丸めし、10^p 倍した整数から小数を直接取り出す。
   // これにより 2^-54 の差や高精度側で double の ULP に丸めを潰される問題を避ける。
   auto const bits = std::bit_cast<std::uint64_t>(value);
   auto const exp_bits = static_cast<int>((bits >> 52) & 0x7FFU);
@@ -1701,7 +1701,25 @@ template <typename T>
     auto const round_bit = k - 1;
     bool round_up = false;
     if (round_bit < static_cast<int>(limbs.size() * 32)) {
-      round_up = ((limbs[static_cast<size_t>(round_bit) / 32] >> (round_bit % 32)) & 1U) != 0;
+      auto const r_idx = static_cast<size_t>(round_bit);
+      auto const r_word = r_idx / 32;
+      auto const r_off = r_idx % 32;
+      bool const half = ((limbs[r_word] >> r_off) & 1U) != 0;
+      if (half) {
+        bool sticky = false;
+        for (size_t w = 0; w < r_word && !sticky; ++w) {
+          sticky = limbs[w] != 0;
+        }
+        if (!sticky && r_off != 0) {
+          sticky = (limbs[r_word] & ((1U << r_off) - 1U)) != 0;
+        }
+        bool odd = false;
+        auto const k_idx = static_cast<size_t>(k);
+        if (k_idx < limbs.size() * 32) {
+          odd = ((limbs[k_idx / 32] >> (k_idx % 32)) & 1U) != 0;
+        }
+        round_up = sticky || odd;
+      }
     }
     auto const word_shift = static_cast<unsigned>(k / 32);
     auto const bit_shift = static_cast<unsigned>(k % 32);
@@ -2241,7 +2259,7 @@ template <FloatingPoint T>
 template <typename T>
   requires(std::is_convertible_v<T, std::string_view> && !std::is_pointer_v<std::remove_cvref_t<T>> && !std::is_array_v<std::remove_cvref_t<T>> && !detail::is_frozen_string_v<T> &&
            !Integral<std::remove_cvref_t<T>> && !FloatingPoint<std::remove_cvref_t<T>> && !std::same_as<std::remove_cvref_t<T>, Hex> && !std::same_as<std::remove_cvref_t<T>, Precision>)
-[[nodiscard]] auto constexpr freeze(T const& arg) noexcept {
+[[nodiscard]] auto constexpr freeze(T const& arg) noexcept(std::is_nothrow_convertible_v<T const&, std::string_view>) {
   auto const s = std::string_view{arg};
   return detail::freeze_from_sv(s);
 }
@@ -2262,6 +2280,9 @@ template <size_t N, size_t Count>
 constexpr auto const& freeze(std::array<FrozenString<N>, Count> const& arr) noexcept {
   return arr;
 }
+
+template <size_t N, size_t Count>
+constexpr auto const& freeze(std::array<FrozenString<N>, Count> const&&) noexcept = delete;
 
 } // namespace frozenchars
 // ---- end frozenchars/freeze.hpp ----
@@ -2647,14 +2668,6 @@ template <typename T, size_t N>
         if (c >= '0' && c <= '9') digit = c - '0';
         else if (base == 16 && c >= 'a' && c <= 'f') digit = 10 + (c - 'a');
         else if (base == 16 && c >= 'A' && c <= 'F') digit = 10 + (c - 'A');
-        else if (base == 2 && (c == '0' || c == '1')) digit = c - '0';
-        else if (base == 8 && c >= '0' && c <= '7') digit = c - '0';
-        else {
-          return std::unexpected(std::errc::invalid_argument);
-        }
-        if (digit < 0 || digit >= base) {
-          return std::unexpected(std::errc::invalid_argument);
-        }
         if (acc > (std::numeric_limits<unsigned long long>::max() - static_cast<unsigned long long>(digit)) / static_cast<unsigned long long>(base)) {
           return std::unexpected(std::errc::result_out_of_range);
         }
@@ -21895,9 +21908,9 @@ namespace frozenchars::detail {
   }
   // 大文字小文字を無視するため先頭3文字を 0x20 で小文字化して比較する
 
-  auto const c0 = static_cast<unsigned>(s[0]) | 0x20u;
-  auto const c1 = static_cast<unsigned>(s[1]) | 0x20u;
-  auto const c2 = static_cast<unsigned>(s[2]) | 0x20u;
+  auto const c0 = static_cast<unsigned>(static_cast<unsigned char>(s[0])) | 0x20u;
+  auto const c1 = static_cast<unsigned>(static_cast<unsigned char>(s[1])) | 0x20u;
+  auto const c2 = static_cast<unsigned>(static_cast<unsigned char>(s[2])) | 0x20u;
   if (c0 == 'j' && c1 == 'a' && c2 == 'n') return 1;
   if (c0 == 'f' && c1 == 'e' && c2 == 'b') return 2;
   if (c0 == 'm' && c1 == 'a' && c2 == 'r') return 3;

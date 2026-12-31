@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <type_traits>
+#include <utility>
 
 #include "frozenchars/concepts.hpp"
 #include "frozenchars/freeze.hpp"
@@ -17,6 +18,17 @@
 
 using namespace frozenchars;
 using namespace frozenchars::literals;
+
+namespace {
+struct nothrow_string_view {
+  constexpr operator std::string_view() const noexcept { return "x"; }
+};
+struct throwing_string_view {
+  operator std::string_view() const noexcept(false) { return "x"; }
+};
+static_assert(noexcept(freeze(std::declval<nothrow_string_view const&>())));
+static_assert(!noexcept(freeze(std::declval<throwing_string_view const&>())));
+} // namespace
 
 // AGENTS.md 規約: "_fs" リテラル戻り値型は FrozenString<文字数+1> (終端 '\0' を含む)
 TEST_CASE("_fs literal returns FrozenString<length+1>", "[literals][concepts]") {
@@ -53,7 +65,13 @@ TEST_CASE("Hex/Bin/Oct/Precision freeze yields expected string", "[freeze][conce
   STATIC_CHECK(freeze(Precision{2.999, 2}).sv() == "3.00");
   STATIC_CHECK(freeze(Precision{-0.996, 2}).sv() == "-1.00");
   STATIC_CHECK(freeze(Precision{-0.0, 2}).sv() == "-0.00");
-  STATIC_CHECK(freeze(Precision{2.5, 0}).sv() == "3");
+  STATIC_CHECK(freeze(Precision{2.5, 0}).sv() == "2");
+  STATIC_CHECK(freeze(Precision{1.5, 0}).sv() == "2");
+  STATIC_CHECK(freeze(Precision{3.5, 0}).sv() == "4");
+  STATIC_CHECK(freeze(Precision{0.125, 2}).sv() == "0.12");
+  STATIC_CHECK(freeze(Precision{0.375, 2}).sv() == "0.38");
+  // ちょうど半分より大きい値は sticky ビットにより切り上げる
+  STATIC_CHECK(freeze(Precision{std::bit_cast<double>(std::uint64_t{0x4004000000000001}), 0}).sv() == "3");
   STATIC_CHECK(freeze(Precision{1.5, 20}).sv() == "1.50000000000000000000");
   STATIC_CHECK(freeze(Precision{1.5, 26}).sv() == "1.50000000000000000000000000");
   // 0.5 の直前（0.5 - 2^-54）は正確な値が 0.5 未満なので 0 に丸める
