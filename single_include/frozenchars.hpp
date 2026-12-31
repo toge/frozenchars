@@ -19823,6 +19823,9 @@ template <FrozenString PAT, typename Memo>
 
     if (cont != nullptr) {
       auto const next = cont;
+      if (memo != nullptr && next->next == nullptr) {
+        return wildcard_match_impl<PAT>(text, ti, next->pi, next->pi_end, partial, memo, match_start, nullptr);
+      }
       pi = next->pi;
       pi_end = next->pi_end;
       cont = next->next;

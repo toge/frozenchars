@@ -677,6 +677,12 @@ TEST_CASE("wildcard: alternatives without star use memoization") {
   STATIC_CHECK(!wildcard_match<pattern>("aaaaaaaaaaaaaaaa"_fs));
   STATIC_CHECK(wildcard_match<pattern>("aaaaaaaaz"_fs));
   STATIC_CHECK(wildcard_match<pattern>("aaaaaaaaaaaaaaaaz"_fs));
+
+  // 後続サフィックス付きの長い括弧列でもメモ化が効くことを確認する
+  constexpr auto pattern20 = "(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)z"_fs;
+  STATIC_CHECK(detail::wildcard_needs_memo_v<pattern20>);
+  STATIC_CHECK(!wildcard_match<pattern20>("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"_fs));
+  STATIC_CHECK(wildcard_match<pattern20>("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaz"_fs));
 }
 
 TEST_CASE("wildcard_find_all: alternatives") {
