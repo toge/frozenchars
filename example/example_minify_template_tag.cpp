@@ -31,7 +31,7 @@ int main() {
     // ケース1: 前後に改行/空白を含むタグ。内部に空白が混入せず完全な形で残る
     constexpr auto in  = "\n{{#items}}\n  <tr><td>{{id}}</td></tr>\n{{/items}}\n"_fs;
     constexpr auto got = minify_html(in);
-    constexpr auto want = "{{#items}}<tr><td>{{id}}{{/items}}"_fs;
+    constexpr auto want = "{{#items}}<tr><td>{{id}}</tr>{{/items}}"_fs;
     static_assert(got.sv() == want.sv());
     all_ok &= expect("ケース1: 改行前後のタグ", got.sv(), want.sv());
   }
