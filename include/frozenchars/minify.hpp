@@ -279,6 +279,8 @@ auto constexpr can_omit_p_end_tag(char const* buf, size_t len, size_t pos) noexc
       ++end_end;
     auto const end_name = buf + end_start;
     auto const end_len = end_end - end_start;
+    if (end_len == 0)
+      return false;
     constexpr std::string_view disallowed[] = {"a", "audio", "del", "ins", "map", "noscript", "video"};
     for (auto const d : disallowed) {
       if (tag_equal_ci(end_name, end_len, d.data(), d.size()))
@@ -394,8 +396,13 @@ constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out,
   if (!is_xml && has_flag(options, minify_markup_opt::remove_end_tags) && is_optional_end_tag(buf + tag_start, tag_len)) {
     auto const is_p = tag_len == 1 && (buf[tag_start] | 0x20) == 'p';
     auto next_pos = scan;
-    while (next_pos < len && is_markup_space(buf[next_pos]))
-      ++next_pos;
+    while (true) {
+      while (next_pos < len && is_markup_space(buf[next_pos]))
+        ++next_pos;
+      if (skip_markup_comment(buf, len, next_pos))
+        continue;
+      break;
+    }
     auto const followed_by_tag_or_eof = next_pos >= len || buf[next_pos] == '<';
     if (is_p ? can_omit_p_end_tag(buf, len, scan) : followed_by_tag_or_eof) {
       i = scan;
@@ -2693,7 +2700,29 @@ template <size_t N>
         }
         return p == indicator_output;
       }();
-      auto const parent_indent = (!quote_closed_on_line && indicator_input > ls + line_content_indent) ? line_content_indent : effective_indent;
+      auto const has_prefix_content = [&]() noexcept -> bool {
+        auto p = ls + line_content_indent;
+        while (p < indicator_input) {
+          auto const ch = str.buffer[p];
+          if (ch != '!' && ch != '&')
+            return true;
+          if (ch == '!' && p + 1 < indicator_input && str.buffer[p + 1] == '<') {
+            p += 2;
+            while (p < indicator_input && str.buffer[p] != '>')
+              ++p;
+            if (p >= indicator_input)
+              return true;
+            ++p;
+          } else {
+            while (p < indicator_input && !is_blank(str.buffer[p]))
+              ++p;
+          }
+          while (p < indicator_input && is_blank(str.buffer[p]))
+            ++p;
+        }
+        return false;
+      }();
+      auto const parent_indent = (!quote_closed_on_line && has_prefix_content) ? line_content_indent : effective_indent;
       block_parent_indent = is_root_block ? std::ptrdiff_t{-1} : static_cast<std::ptrdiff_t>(parent_indent);
       plain_scalar_open = false;
     } else {

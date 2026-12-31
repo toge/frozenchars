@@ -429,8 +429,10 @@ TEST_CASE("minify_js - 回帰: export default 直後と非 ASCII 識別子直後
 
 TEST_CASE("minify_html - 回帰: 省略可能終了タグの後続トークン検証", "[minifier][regression]") {
   STATIC_CHECK(frozenchars::minify_html("<div><li>a</li>text</div>", minify_markup_opt::remove_end_tags).sv() == "<div><li>a</li>text</div>");
+  STATIC_CHECK(frozenchars::minify_html("<div><li>a</li><!-- c -->text</div>", minify_markup_opt::remove_end_tags).sv() == "<div><li>a</li>text</div>");
   STATIC_CHECK(frozenchars::minify_html("<ul><li>a</li><li>b</li></ul>", minify_markup_opt::remove_end_tags).sv() == "<ul><li>a<li>b</ul>");
   STATIC_CHECK(frozenchars::minify_html("<a><p>hello</p></a>", minify_markup_opt::remove_end_tags).sv() == "<a><p>hello</p></a>");
+  STATIC_CHECK(frozenchars::minify_html("<a><p>x</p></></a>", minify_markup_opt::remove_end_tags).sv() == "<a><p>x</p></></a>");
   STATIC_CHECK(frozenchars::minify_html("<div><p>hello</p></div>", minify_markup_opt::remove_end_tags).sv() == "<div><p>hello</div>");
 }
 
@@ -442,6 +444,7 @@ TEST_CASE("minify_sql - 回帰: DML/DDL の AS と識別子内の $", "[minifier
 
 TEST_CASE("minify_yaml - 回帰: シーケンス内マッピングのブロックスカラー後の兄弟キー", "[minifier][regression]") {
   STATIC_CHECK(frozenchars::minify_yaml("- key: |\n    body\n  next: 1 # comment\n").sv() == "- key: |\n    body\n  next: 1\n");
+  STATIC_CHECK(frozenchars::minify_yaml("- !str |\n  # keep\n").sv() == "- !str |\n  # keep\n");
 }
 
 TEST_CASE("minify_js - 回帰: 改行後のオブジェクトリテラル直後の正規表現", "[minifier][regression]") {
