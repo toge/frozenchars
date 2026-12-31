@@ -488,7 +488,7 @@ template <size_t N>
  */
 template <FrozenString Sep, size_t N>
 [[nodiscard]] auto consteval join_lines(FrozenString<N> const& str) noexcept {
-  static_assert(Sep.length == 0 || N <= (std::numeric_limits<size_t>::max() - 1) / (Sep.length + 1), "join_lines: output capacity overflows size_t");
+  static_assert(N <= (std::numeric_limits<size_t>::max() - 1) / (Sep.length + 1), "join_lines: output capacity overflows size_t");
   constexpr auto OUT_CAP = N + (N * Sep.length) + 1;
   auto res = FrozenString<OUT_CAP>{};
   auto offset = 0uz;
@@ -775,7 +775,7 @@ template <size_t N, size_t M>
 [[nodiscard]] auto consteval prefix_lines(FrozenString<N> const& str, FrozenString<M> const& prefix) noexcept {
   // 最大必要サイズの見積もり
   // 各文字が改行の場合、全文字の前にprefixが付く可能性がある
-  static_assert(M == 0 || N <= std::numeric_limits<size_t>::max() / (M + 1), "prefix_lines: output capacity overflows size_t");
+  static_assert(M < std::numeric_limits<size_t>::max() && N <= std::numeric_limits<size_t>::max() / (M + 1), "prefix_lines: output capacity overflows size_t");
   constexpr auto OUT_CAP = N + (N * M);
   auto res = FrozenString<OUT_CAP>{};
   auto offset = 0uz;
@@ -834,7 +834,7 @@ template <size_t N, size_t M>
  */
 template <size_t N, size_t M>
 [[nodiscard]] auto consteval postfix_lines(FrozenString<N> const& str, FrozenString<M> const& postfix) noexcept {
-  static_assert(M == 0 || N <= std::numeric_limits<size_t>::max() / (M + 1), "postfix_lines: output capacity overflows size_t");
+  static_assert(M < std::numeric_limits<size_t>::max() && N <= std::numeric_limits<size_t>::max() / (M + 1), "postfix_lines: output capacity overflows size_t");
   constexpr auto OUT_CAP = N + (N * M);
   auto res = FrozenString<OUT_CAP>{};
   auto offset = 0uz;
@@ -893,7 +893,8 @@ template <size_t N, size_t M>
  */
 template <size_t N, size_t M1, size_t M2>
 [[nodiscard]] auto consteval surround_lines(FrozenString<N> const& str, FrozenString<M1> const& prefix, FrozenString<M2> const& postfix) noexcept {
-  static_assert(M1 <= std::numeric_limits<size_t>::max() - M2 && ((M1 + M2) == 0 || N <= std::numeric_limits<size_t>::max() / (M1 + M2 + 1)), "surround_lines: output capacity overflows size_t");
+  static_assert(M1 < std::numeric_limits<size_t>::max() && M2 < std::numeric_limits<size_t>::max() - M1 && N <= std::numeric_limits<size_t>::max() / (M1 + M2 + 1),
+                "surround_lines: output capacity overflows size_t");
   constexpr auto OUT_CAP = N + (N * (M1 + M2));
   auto res = FrozenString<OUT_CAP>{};
   auto offset = 0uz;
