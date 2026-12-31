@@ -4017,7 +4017,7 @@ template <auto Str, auto From, auto To>
  * @return auto 生成した文字列
  */
 template <FrozenString From, FrozenString To, size_t N>
-[[nodiscard]] consteval auto replace(FrozenString<N> const& str) noexcept -> FrozenString<N + To.size() + 1> {
+[[nodiscard]] consteval auto replace(FrozenString<N> const& str) noexcept {
   static_assert(N <= std::numeric_limits<size_t>::max() - 1 && To.size() <= std::numeric_limits<size_t>::max() - 1 - N, "replace: result size overflows size_t");
   constexpr auto NEW_SIZE = N + To.size() + 1;
   auto           res      = FrozenString<NEW_SIZE>{};
