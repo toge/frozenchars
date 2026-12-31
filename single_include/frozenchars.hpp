@@ -13820,7 +13820,7 @@ template <auto Str>
 /**
  * @brief UTF-8 文字列を Unicode 符号点配列に変換する（エラー検出付き）
  *
- * `is_valid_utf8` で事前検証し、結果を `ok` に格納する。不正な場合でも
+ * 検証と復号を 1 パスで行い、結果を `ok` に格納する。不正な場合でも
  * フェイルソフト則で配列は埋められるが `ok` は false になる。厳密に失敗させたい
  * 場合は戻り値ではなく `ok` を確認するか、NTTP 版 `utf8_to_codepoints_strict` を使う。
  *
@@ -13833,8 +13833,41 @@ template <auto Str>
 template <size_t N>
 [[nodiscard]] constexpr auto try_utf8_to_codepoints(
     FrozenString<N> const& str, size_t& count, bool& ok) noexcept -> std::array<char32_t, N> {
-  ok = is_valid_utf8(str);
-  return utf8_to_codepoints(str, count);
+  auto codepoints = std::array<char32_t, N>{};
+  count = 0;
+  ok = true;
+  auto const sv = str.sv();
+  auto i = 0uz;
+  while (i < sv.size()) {
+    auto const first = static_cast<unsigned char>(sv[i]);
+    if (first < 0x80) {
+      codepoints[count++] = static_cast<char32_t>(first);
+      ++i;
+      continue;
+    }
+    auto const length = detail::utf8_sequence_length(sv, i);
+    if (length == 2) {
+      auto const second = static_cast<unsigned char>(sv[i + 1]);
+      codepoints[count++] = static_cast<char32_t>(((first & 0x1F) << 6) | (second & 0x3F));
+      i += 2;
+    } else if (length == 3) {
+      auto const second = static_cast<unsigned char>(sv[i + 1]);
+      auto const third = static_cast<unsigned char>(sv[i + 2]);
+      codepoints[count++] = static_cast<char32_t>(((first & 0x0F) << 12) | ((second & 0x3F) << 6) | (third & 0x3F));
+      i += 3;
+    } else if (length == 4) {
+      auto const second = static_cast<unsigned char>(sv[i + 1]);
+      auto const third = static_cast<unsigned char>(sv[i + 2]);
+      auto const fourth = static_cast<unsigned char>(sv[i + 3]);
+      codepoints[count++] = static_cast<char32_t>(((first & 0x07) << 18) | ((second & 0x3F) << 12) | ((third & 0x3F) << 6) | (fourth & 0x3F));
+      i += 4;
+    } else {
+      ok = false;
+      codepoints[count++] = static_cast<char32_t>(first);
+      ++i;
+    }
+  }
+  return codepoints;
 }
 
 /**
