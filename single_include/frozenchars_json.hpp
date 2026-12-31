@@ -6150,12 +6150,12 @@ template <std::size_t Cap>
   if (len_diff > cutoff) {
     return cutoff + 1;
   }
+  if (cutoff == 0) {
+    return a == b ? 0uz : 1uz;
+  }
   auto const inputs = prepare_levenshtein_inputs(a, b);
   if (inputs.trivial) {
     return inputs.trivial_distance;
-  }
-  if (cutoff == 0) {
-    return 1;
   }
   if (cutoff == 1) {
     return (inputs.a.size() <= 1 && inputs.b.size() <= 1) ? 1uz : cutoff + 1;
@@ -6284,12 +6284,12 @@ template <std::size_t N, std::size_t M>
   if (len_diff > cutoff) {
     return cutoff + 1;
   }
+  if (cutoff == 0) {
+    return a == b ? 0uz : 1uz;
+  }
   auto const inputs = detail::prepare_levenshtein_inputs(a, b);
   if (inputs.trivial) {
     return inputs.trivial_distance;
-  }
-  if (cutoff == 0) {
-    return 1;
   }
   if (cutoff == 1) {
     return (inputs.a.size() <= 1 && inputs.b.size() <= 1) ? 1uz : cutoff + 1;
