@@ -1263,6 +1263,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
             put(cc);
             if (cc == '\n' || cc == '\r') {
               frame.saw_newline = true;
+              frame.after_object_brace = false;
             }
             if (i < len && cc == '*' && input[i] == '/') {
               put(input[i++]);
@@ -1307,6 +1308,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           put(c);
           if (c == '\n' || c == '\r') {
             frame.saw_newline = true;
+            frame.after_object_brace = false;
           }
           ++i;
           continue;
@@ -1439,6 +1441,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
       auto const prev = output[offset - 1];
       if (pending_newline && !js_newline_droppable(prev, c)) {
         put('\n');
+        after_object_brace = false;
       } else if (js_needs_space(prev, c)) {
         put(' ');
       }
@@ -3124,6 +3127,26 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
       --paren_depth;
     }
     last_word_cast = false;
+
+    if (c == '$') {
+      auto tag_end = i + 1;
+      if (tag_end < len && (input[tag_end] == '$' || detail::is_sql_id_start(input[tag_end]))) {
+        while (tag_end < len && input[tag_end] != '$' && detail::is_sql_id_char(input[tag_end])) {
+          ++tag_end;
+        }
+        if (tag_end < len && input[tag_end] == '$') {
+          auto const delim = std::string_view{input + i, tag_end - i + 1};
+          auto const close = std::string_view{input, len}.find(delim, tag_end + 1);
+          auto const copy_end = close == std::string_view::npos ? len : close + delim.size();
+          for (; i < copy_end; ++i) {
+            if (offset < output_capacity) {
+              output[offset++] = input[i];
+            }
+          }
+          continue;
+        }
+      }
+    }
 
     if (c == '\'') {
       in_single = true;
