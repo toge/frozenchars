@@ -311,8 +311,8 @@ TEST_CASE("encoding: try_utf8_to_codepoints", "[encoding]") {
     constexpr auto mixed = [] {
       size_t c = 0;
       bool ok = false;
-      auto a = try_utf8_to_codepoints("Aあ😀"_fs, c, ok);
-      return ok && c == 3 && a[0] == U'A' && a[1] == U'\u3042' && a[2] == U'\U0001F600';
+      auto a = try_utf8_to_codepoints("Aéあ😀"_fs, c, ok);
+      return ok && c == 4 && a[0] == U'A' && a[1] == U'\u00E9' && a[2] == U'\u3042' && a[3] == U'\U0001F600';
     }();
     STATIC_CHECK(mixed);
   }

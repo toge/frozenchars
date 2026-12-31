@@ -14,27 +14,20 @@
 namespace frozenchars::detail {
 
 /**
- * @brief 指定位置から UTF-8 シーケンスを 1 符号点に復号する
+ * @brief 検証済みの UTF-8 シーケンス長に従って 1 符号点を復号する
  *
- * 継続バイトが不正な場合は先頭バイトのみを 1 符号点として扱う（フェイルソフト）。
+ * length が 2〜4 のときは対応ビットを組み立て、それ以外（ASCII/不正）は
+ * 先頭バイトをそのまま 1 符号点として扱う（フェイルソフト）。
  *
  * @param str 復号元の文字列
  * @param pos 復号開始位置（バイト単位）
+ * @param length utf8_sequence_length が返したシーケンス長
  * @param consumed 消費したバイト数（出力）
  * @param codepoint 復号した符号点（出力）
- * @return bool pos が範囲内なら true
  */
-constexpr auto utf8_decode_at(std::string_view str, size_t pos, size_t& consumed, std::uint32_t& codepoint) noexcept -> bool {
-  if (pos >= str.size()) {
-    return false;
-  }
-
+constexpr auto utf8_decode_with_length(std::string_view const str, size_t const pos, size_t const length, size_t& consumed, std::uint32_t& codepoint) noexcept -> void {
   auto const first = static_cast<unsigned char>(str[pos]);
-  auto const length = utf8_sequence_length(str, pos);
-  if (length == 1) {
-    codepoint = first;
-    consumed = 1;
-  } else if (length == 2) {
+  if (length == 2) {
     auto const second = static_cast<unsigned char>(str[pos + 1]);
     codepoint = ((first & 0x1F) << 6) | (second & 0x3F);
     consumed = 2;
@@ -53,6 +46,26 @@ constexpr auto utf8_decode_at(std::string_view str, size_t pos, size_t& consumed
     codepoint = first;
     consumed = 1;
   }
+}
+
+/**
+ * @brief 指定位置から UTF-8 シーケンスを 1 符号点に復号する
+ *
+ * 継続バイトが不正な場合は先頭バイトのみを 1 符号点として扱う（フェイルソフト）。
+ *
+ * @param str 復号元の文字列
+ * @param pos 復号開始位置（バイト単位）
+ * @param consumed 消費したバイト数（出力）
+ * @param codepoint 復号した符号点（出力）
+ * @return bool pos が範囲内なら true
+ */
+constexpr auto utf8_decode_at(std::string_view str, size_t pos, size_t& consumed, std::uint32_t& codepoint) noexcept -> bool {
+  if (pos >= str.size()) {
+    return false;
+  }
+
+  auto const length = utf8_sequence_length(str, pos);
+  utf8_decode_with_length(str, pos, length, consumed, codepoint);
   return true;
 }
 
@@ -1194,6 +1207,10 @@ template <auto Str>
  * @param str 対象文字列
  * @return std::array<char32_t, N> 符号点配列（未使用要素は U+0000）
  */
+// utf8_to_codepoints から try_utf8_to_codepoints へ委譲するための前方宣言
+template <size_t N>
+[[nodiscard]] constexpr auto try_utf8_to_codepoints(FrozenString<N> const& str, size_t& count, bool& ok) noexcept -> std::array<char32_t, N>;
+
 /**
  * @brief UTF-8 文字列を Unicode 符号点配列に変換する（符号点数も取得する版）
  *
@@ -1205,17 +1222,8 @@ template <auto Str>
 template <size_t N>
 [[nodiscard]] constexpr auto utf8_to_codepoints(FrozenString<N> const& str, size_t& count) noexcept
     -> std::array<char32_t, N> {
-  auto codepoints = std::array<char32_t, N>{};
-  count = 0;
-  auto i = 0uz;
-  while (i < str.length) {
-    size_t consumed = 0;
-    std::uint32_t cp = 0;
-    (void)detail::utf8_decode_at(str.sv(), i, consumed, cp);
-    codepoints[count++] = static_cast<char32_t>(cp);
-    i += consumed;
-  }
-  return codepoints;
+  bool ok = true;
+  return try_utf8_to_codepoints(str, count, ok);
 }
 
 /**
@@ -1289,26 +1297,14 @@ template <size_t N>
       continue;
     }
     auto const length = detail::utf8_sequence_length(sv, i);
-    if (length == 2) {
-      auto const second = static_cast<unsigned char>(sv[i + 1]);
-      codepoints[count++] = static_cast<char32_t>(((first & 0x1F) << 6) | (second & 0x3F));
-      i += 2;
-    } else if (length == 3) {
-      auto const second = static_cast<unsigned char>(sv[i + 1]);
-      auto const third = static_cast<unsigned char>(sv[i + 2]);
-      codepoints[count++] = static_cast<char32_t>(((first & 0x0F) << 12) | ((second & 0x3F) << 6) | (third & 0x3F));
-      i += 3;
-    } else if (length == 4) {
-      auto const second = static_cast<unsigned char>(sv[i + 1]);
-      auto const third = static_cast<unsigned char>(sv[i + 2]);
-      auto const fourth = static_cast<unsigned char>(sv[i + 3]);
-      codepoints[count++] = static_cast<char32_t>(((first & 0x07) << 18) | ((second & 0x3F) << 12) | ((third & 0x3F) << 6) | (fourth & 0x3F));
-      i += 4;
-    } else {
+    size_t consumed = 0;
+    std::uint32_t codepoint = 0;
+    detail::utf8_decode_with_length(sv, i, length, consumed, codepoint);
+    if (length == 0) {
       ok = false;
-      codepoints[count++] = static_cast<char32_t>(first);
-      ++i;
     }
+    codepoints[count++] = static_cast<char32_t>(codepoint);
+    i += consumed;
   }
   return codepoints;
 }
