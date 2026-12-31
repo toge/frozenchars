@@ -449,6 +449,10 @@ TEST_CASE("minify_markup - 回帰: Mustache 保護区間の小容量境界", "[m
   std::array<char, 64> full{};
   auto const full_len = minify_markup(input, full.data(), full.size(), options);
   REQUIRE(std::string_view(full.data(), full_len) == "<span>{{cat}}</span>");
+  // 開き "{{" の途中で容量が尽きても、出力は完全出力の先頭 7 バイトと一致する
+  std::array<char, 64> partial{};
+  auto const partial_len = minify_markup(input, partial.data(), 7, options);
+  REQUIRE(std::string_view(partial.data(), partial_len) == "<span>{");
   for (std::size_t cap = 1; cap <= full_len + 1; ++cap) {
     std::array<char, 64> buf{};
     buf.fill('\x7f');

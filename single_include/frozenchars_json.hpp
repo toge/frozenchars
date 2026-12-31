@@ -10293,8 +10293,10 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
       pending_space_multiline = false;
       // {{ から最初に現れる }} までをそのまま出力する
       auto j = i;
-      if (offset + 1 < output_capacity) {
+      if (offset < output_capacity) {
         output[offset++] = '{';
+      }
+      if (offset < output_capacity) {
         output[offset++] = '{';
       }
       j += 2;
