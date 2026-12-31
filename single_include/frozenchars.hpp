@@ -19593,7 +19593,6 @@ struct wildcard_fail_bitset {
   static constexpr size_t k_stride = PAT.size() + 1uz;
   static constexpr size_t k_text_cap = (2048uz / k_stride) > 64uz ? 2048uz / k_stride : 64uz;
   static constexpr size_t k_word_count = (k_stride * k_text_cap + 63uz) / 64uz;
-  size_t target_pi_end = PAT.size();
   std::array<std::uint64_t, k_word_count> failed_bits{};
 
   /**
@@ -19610,11 +19609,10 @@ struct wildcard_fail_bitset {
    *
    * @param ti テキスト位置
    * @param pi パターン位置
-   * @param pi_end パターン範囲の終端
    * @return std::optional<match_result> 失敗が記録済みなら失敗結果
    */
-  [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end) const noexcept -> std::optional<match_result> {
-    if (pi_end != target_pi_end || ti >= k_text_cap) {
+  [[nodiscard]] constexpr auto get(size_t ti, size_t pi) const noexcept -> std::optional<match_result> {
+    if (ti >= k_text_cap) {
       return std::nullopt;
     }
     auto const idx = index(ti, pi);
@@ -19629,11 +19627,10 @@ struct wildcard_fail_bitset {
    *
    * @param ti テキスト位置
    * @param pi パターン位置
-   * @param pi_end パターン範囲の終端
    * @param result 記録するマッチ結果
    */
-  constexpr void store(size_t ti, size_t pi, size_t pi_end, match_result result) noexcept {
-    if (result.matched || pi_end != target_pi_end || ti >= k_text_cap) {
+  constexpr void store(size_t ti, size_t pi, match_result result) noexcept {
+    if (result.matched || ti >= k_text_cap) {
       return;
     }
     auto const idx = index(ti, pi);
@@ -19663,8 +19660,6 @@ struct wildcard_memo {
   static constexpr std::uint32_t k_failed = 1u;
   static constexpr std::uint32_t k_success_bias = 2u;
   static constexpr size_t k_max_pos = static_cast<size_t>(std::numeric_limits<std::uint32_t>::max()) - k_success_bias;
-  /// メモ化対象のパターン範囲の終端（wildcard_match_top で設定する）
-  size_t target_pi_end = PAT.size();
   /// 0 = 未計算, 1 = 失敗, 2 以上 = 成功時の終了位置 + 2
   std::array<std::uint32_t, k_stride * k_text_cap> states{};
 
@@ -19681,11 +19676,10 @@ struct wildcard_memo {
    * @brief 状態に対応する記録済みの結果を取得する
    * @param ti テキスト位置
    * @param pi パターン位置
-   * @param pi_end パターン範囲の終端（target_pi_end 以外では記録しない）
    * @return 記録済みなら結果。未計算または記録対象外なら nullopt
    */
-  [[nodiscard]] constexpr auto get(size_t ti, size_t pi, size_t pi_end) const noexcept -> std::optional<match_result> {
-    if (pi_end != target_pi_end || ti >= k_text_cap) {
+  [[nodiscard]] constexpr auto get(size_t ti, size_t pi) const noexcept -> std::optional<match_result> {
+    if (ti >= k_text_cap) {
       return std::nullopt;
     }
     auto const value = states[index(ti, pi)];
@@ -19701,8 +19695,8 @@ struct wildcard_memo {
   /**
    * @brief 状態に対応する結果を記録する
    */
-  constexpr void store(size_t ti, size_t pi, size_t pi_end, match_result result) noexcept {
-    if (pi_end != target_pi_end || ti >= k_text_cap) {
+  constexpr void store(size_t ti, size_t pi, match_result result) noexcept {
+    if (ti >= k_text_cap) {
       return;
     }
     if (result.matched) {
@@ -19966,15 +19960,15 @@ template <FrozenString PAT, typename Memo>
 template <FrozenString PAT, typename Memo = wildcard_memo<PAT>>
 [[nodiscard]] constexpr match_result wildcard_match_impl(std::string_view text, size_t ti, size_t pi, size_t pi_end, bool partial = false, Memo* memo = nullptr, size_t match_start = 0,
                                                          match_continuation const* cont = nullptr) noexcept {
-  auto const use_memo = memo != nullptr && cont == nullptr;
+  auto const use_memo = memo != nullptr;
   if (use_memo) {
-    if (auto const cached = memo->get(ti, pi, pi_end)) {
+    if (auto const cached = memo->get(ti, pi)) {
       return *cached;
     }
   }
   auto const result = wildcard_match_uncached<PAT>(text, ti, pi, pi_end, partial, memo, match_start, cont);
   if (use_memo) {
-    memo->store(ti, pi, pi_end, result);
+    memo->store(ti, pi, result);
   }
   return result;
 }
@@ -19986,12 +19980,10 @@ template <FrozenString PAT, bool Partial = false>
 [[nodiscard]] constexpr match_result wildcard_match_top(std::string_view text, size_t ti, size_t pi, size_t pi_end, size_t match_start) noexcept {
   if constexpr (wildcard_needs_memo_v<PAT>) {
     if constexpr (Partial) {
-      auto memo = wildcard_memo<PAT>{};
-      memo.target_pi_end = pi_end;
+      wildcard_memo<PAT> memo;
       return wildcard_match_impl<PAT>(text, ti, pi, pi_end, true, &memo, match_start);
     } else {
-      auto memo = wildcard_fail_bitset<PAT>{};
-      memo.target_pi_end = pi_end;
+      wildcard_fail_bitset<PAT> memo;
       return wildcard_match_impl<PAT>(text, ti, pi, pi_end, false, &memo, match_start);
     }
   } else {
