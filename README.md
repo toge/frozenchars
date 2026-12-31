@@ -46,7 +46,7 @@
 - [`reverse`（文字列反転）](#reverse文字列反転)
 - [`count_substring`（部分文字列出現回数）](#count_substring部分文字列出現回数)
 - [`partition`（区切り文字で3分割）](#partition区切り文字で3分割)
-- [`shrink_to_fit`（最初の終端位置に合わせて縮小）](#shrink_to_fit最初の終端位置に合わせて縮小)
+- [`shrink_to_fit`（文字列長に合わせて縮小）](#shrink_to_fit文字列長に合わせて縮小)
 - [`split`（区切りで分割）](#split区切りで分割)
 - [`split_numbers`（区切りで数値列へ変換）](#split_numbers区切りで数値列へ変換)
 - [`capitalize`（先頭大文字化）](#capitalize先頭大文字化)
@@ -679,11 +679,11 @@ static_assert(std::get<0>("a=b=c"_fs | ops::partition<"=">).sv() == "a");
 static_assert(std::get<2>("a=b=c"_fs | ops::partition<"=">).sv() == "b=c");
 ```
 
-## `shrink_to_fit`（最初の終端位置に合わせて縮小）
+## `shrink_to_fit`（文字列長に合わせて縮小）
 
-`shrink_to_fit<Str>()` は、`FrozenString` 値 `Str` の `buffer` を先頭から走査し、
-最初の `'\0'` までを含む最小サイズの `FrozenString` を返します。
-`'\0'` が無い場合は `length + 1` サイズへ縮小します。
+`shrink_to_fit<Str>()` は、`FrozenString` 値 `Str` の `length` に合わせて
+`length + 1` サイズの `FrozenString` を返します。`buffer` を先頭から走査して
+最初の `'\0'` を探すことはなく、埋め込み `'\0'` も含めて `length` 文字を保持します。
 
 ```cpp
 #include "frozenchars.hpp"
@@ -691,14 +691,17 @@ using namespace frozenchars;
 using namespace frozenchars::literals;
 
 auto constexpr raw = [] {
-  auto s = FrozenString<6>{};
-  s.buffer = {'a', 'b', 'c', '\0', 'x', 'x'};
+  auto s = FrozenString<8>{};
+  s.buffer = {'a', 'b', 'c', '\0', 'x', 'x', 'x', 'x'};
   s.length = 5;
   return s;
 }();
 
 auto constexpr shrunk = shrink_to_fit<raw>();
-static_assert(shrunk.sv() == "abc");
+static_assert(shrunk.buffer.size() == 6);
+static_assert(shrunk.length == 5);
+static_assert(shrunk.sv().size() == 5);
+static_assert(shrunk.buffer[3] == '\0');
 ```
 
 ## `split`（区切りで分割）
