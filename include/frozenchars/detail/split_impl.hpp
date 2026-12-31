@@ -38,6 +38,7 @@ template <auto IsDelimiter, size_t N>
  * @brief 文字列を区切り判定関数で分割したときのトークン数を数える（実行時引数版）
  */
 template <size_t N, typename Pred>
+  requires std::predicate<Pred, char>
 [[nodiscard]] auto consteval split_count_impl(FrozenString<N> const& str, Pred is_delimiter) noexcept -> size_t {
   auto count = 0uz;
   auto in_token = false;

@@ -3480,14 +3480,7 @@ template <LineBreak From, LineBreak To, size_t N>
 template <auto Str>
   requires detail::is_frozen_string_v<decltype(Str)>
 [[nodiscard]] auto consteval shrink_to_fit() noexcept {
-  auto constexpr fit_len = [] {
-    for (auto i = 0uz; i < Str.buffer.size(); ++i) {
-      if (Str.buffer[i] == '\0') {
-        return i;
-      }
-    }
-    return Str.length;
-  }();
+  auto constexpr fit_len = Str.length;
 
   auto result = FrozenString<fit_len + 1>{};
   for (auto i = 0uz; i < fit_len; ++i) {
@@ -4026,6 +4019,7 @@ template <auto Str, auto From, auto To>
  */
 template <FrozenString From, FrozenString To, size_t N>
 [[nodiscard]] consteval auto replace(FrozenString<N> const& str) noexcept -> FrozenString<N + To.size() + 1> {
+  static_assert(N <= std::numeric_limits<size_t>::max() - 1 && To.size() <= std::numeric_limits<size_t>::max() - 1 - N, "replace: result size overflows size_t");
   constexpr auto NEW_SIZE = N + To.size() + 1;
   auto           res      = FrozenString<NEW_SIZE>{};
 
@@ -4163,8 +4157,10 @@ template <FrozenString From, FrozenString To, size_t N>
   // 両ケースを max で統一する。
   constexpr auto S                 = (N > 1uz) ? N - 1uz : 0uz;
   constexpr auto MAX_MATCHES       = S / From.length;
+  static_assert(To.length == 0 || MAX_MATCHES <= (std::numeric_limits<size_t>::max() - (S % From.length)) / To.length, "replace_all: result size overflows size_t");
   constexpr auto MAX_OUT_ALL_MATCH = MAX_MATCHES * To.length + S % From.length;
   constexpr auto MAX_OUT           = std::max(S, MAX_OUT_ALL_MATCH);
+  static_assert(MAX_OUT < std::numeric_limits<size_t>::max(), "replace_all: result size overflows size_t");
   constexpr auto MAX_REPLACE_SIZE  = std::max(MAX_OUT + 1uz, 1uz);
   auto           res              = FrozenString<MAX_REPLACE_SIZE>{};
 
@@ -5776,7 +5772,8 @@ template <size_t IndentWidth, char IndentChar = '\t', size_t N>
     while (i < str.length && str.buffer[i] != '\n')
       ++i;
     auto line_end = i;
-    auto is_empty = (line_end == line_start);
+    auto content_end = (line_end > line_start && str.buffer[line_end - 1] == '\r') ? line_end - 1 : line_end;
+    auto is_empty = (content_end == line_start);
     if (!is_empty) {
       for (auto k = 0uz; k < IndentWidth; ++k) {
         res.buffer[offset++] = IndentChar;
@@ -5830,7 +5827,7 @@ template <size_t N>
     while (i < str.length && (str.buffer[i] == ' ' || str.buffer[i] == '\t')) {
       ++i;
     }
-    if (i < str.length && str.buffer[i] != '\n') {
+    if (i < str.length && str.buffer[i] != '\n' && !(str.buffer[i] == '\r' && (i + 1 >= str.length || str.buffer[i + 1] == '\n'))) {
       auto const ws = i - line_pos;
       if (!has_ref) {
         has_ref = true;
@@ -6724,6 +6721,7 @@ template <auto IsDelimiter, size_t N>
  * @brief 文字列を区切り判定関数で分割したときのトークン数を数える（実行時引数版）
  */
 template <size_t N, typename Pred>
+  requires std::predicate<Pred, char>
 [[nodiscard]] auto consteval split_count_impl(FrozenString<N> const& str, Pred is_delimiter) noexcept -> size_t {
   auto count = 0uz;
   auto in_token = false;
@@ -6961,6 +6959,7 @@ template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = 
  * @brief 文字列を区切り判定関数で分割し数値配列へ変換する（実行時引数版）
  */
 template <ParseNumberTarget Int = int, size_t N, typename Pred>
+  requires std::predicate<Pred, char>
 [[nodiscard]] auto consteval split_numbers(FrozenString<N> const& str, Pred is_delimiter) {
   using Result = std::remove_cv_t<Int>;
   auto res = std::array<Result, N>{};
@@ -6999,7 +6998,7 @@ template <ParseNumberTarget Int, size_t N>
  * @brief 文字列リテラルを区切り判定関数で分割し数値配列へ変換する
  */
 template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = int, size_t N>
-[[nodiscard]] auto consteval split_numbers(char const (&str)[N]) noexcept {
+[[nodiscard]] auto consteval split_numbers(char const (&str)[N]) {
   return split_numbers<IsDelimiter, Int>(FrozenString{str});
 }
 
@@ -7007,7 +7006,7 @@ template <auto IsDelimiter = detail::is_any_whitespace, ParseNumberTarget Int = 
  * @brief 文字列リテラルを空白区切りで分割し指定数値型配列へ変換する
  */
 template <ParseNumberTarget Int, size_t N>
-[[nodiscard]] auto consteval split_numbers(char const (&str)[N]) noexcept {
+[[nodiscard]] auto consteval split_numbers(char const (&str)[N]) {
   return split_numbers<detail::is_any_whitespace, Int>(FrozenString{str});
 }
 
@@ -7040,6 +7039,7 @@ template <size_t Count, size_t N>
 // ---- begin frozenchars/multiline.hpp ----
 
 #include <cstddef>
+#include <limits>
 #include <string_view>
 
 
@@ -7474,6 +7474,7 @@ template <size_t N>
   if (sep.size() > MAX_SEP_LEN) {
     FROZENCHARS_CONSTEVAL_FAIL("join_lines: separator exceeds MAX_SEP_LEN (32). Use join_lines<Sep>(str) for longer separators.");
   }
+  static_assert(N <= (std::numeric_limits<size_t>::max() - 1) / (MAX_SEP_LEN + 1), "join_lines: output capacity overflows size_t");
   constexpr auto OUT_CAP = N + (N * MAX_SEP_LEN) + 1;
   auto res = FrozenString<OUT_CAP>{};
   auto offset = 0uz;

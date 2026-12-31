@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <limits>
 #include <string_view>
 
 #include "string.hpp"
@@ -438,6 +439,7 @@ template <size_t N>
   if (sep.size() > MAX_SEP_LEN) {
     FROZENCHARS_CONSTEVAL_FAIL("join_lines: separator exceeds MAX_SEP_LEN (32). Use join_lines<Sep>(str) for longer separators.");
   }
+  static_assert(N <= (std::numeric_limits<size_t>::max() - 1) / (MAX_SEP_LEN + 1), "join_lines: output capacity overflows size_t");
   constexpr auto OUT_CAP = N + (N * MAX_SEP_LEN) + 1;
   auto res = FrozenString<OUT_CAP>{};
   auto offset = 0uz;
