@@ -7602,7 +7602,8 @@ template <size_t N>
     while (i < str.length && str.buffer[i] != '\n') {
       ++i;
     }
-    if (i > line_start) {
+    auto const content_end = detail::line_content_end(str, line_start, i);
+    if (content_end > line_start) {
       for (auto j = line_start; j < i; ++j) {
         res.buffer[offset++] = str.buffer[j];
       }
@@ -7648,7 +7649,8 @@ template <size_t N>
       ++i;
     }
     auto const line_end = i;
-    auto const is_empty_line = line_start == line_end;
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    auto const is_empty_line = line_start == content_end;
     auto const can_remove = n == 0 || removed < n;
 
     if (!is_empty_line || !can_remove) {
@@ -7703,13 +7705,15 @@ template <size_t N>
       break;
     }
 
+    auto const has_cr = cut >= 2 && str.buffer[cut - 2] == '\r';
+    auto const prev_end = has_cr ? cut - 2 : cut - 1;
     // 1つ前も改行であるか、または文字列の先頭であれば、この改行は空行を形成している
-    if (cut > 1 && str.buffer[cut - 2] != '\n') {
+    if (prev_end > 0 && str.buffer[prev_end - 1] != '\n') {
       break;
     }
 
     ++removed;
-    --cut;
+    cut = prev_end;
   }
 
   auto res = FrozenString<N>{};
@@ -7751,7 +7755,8 @@ template <size_t N>
     }
     auto const line_end = i;
     auto const has_newline = i < str.length && str.buffer[i] == '\n';
-    auto const is_empty_line = line_start == line_end;
+    auto const content_end = detail::line_content_end(str, line_start, line_end);
+    auto const is_empty_line = line_start == content_end;
 
     if (!is_empty_line) {
       for (auto j = line_start; j < line_end; ++j) {
@@ -7766,6 +7771,9 @@ template <size_t N>
     }
 
     if (!previous_line_empty && has_newline) {
+      if (line_end > line_start && str.buffer[line_end - 1] == '\r') {
+        res.buffer[offset++] = '\r';
+      }
       res.buffer[offset++] = '\n';
     }
     if (has_newline) {
