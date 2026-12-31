@@ -356,7 +356,7 @@ constexpr auto emit_close_tag(char const* buf, size_t len, size_t& i, char* out,
   }
   auto tag_start = i + 2;
   auto tag_end   = tag_start;
-  while (tag_end < len && buf[tag_end] != '>' && !is_markup_space(buf[tag_end])) {
+  while (tag_end < len && buf[tag_end] != '>' && buf[tag_end] != '/' && !is_markup_space(buf[tag_end])) {
     ++tag_end;
   }
   // タグ全体の終端 '>'（を含む）までスキャン
@@ -648,7 +648,8 @@ constexpr auto find_close_tag(char const* buf, size_t len, size_t i, std::string
   for (; i + 1 < len; ++i) {
     if (buf[i] != '<' || buf[i + 1] != '/') continue;
     auto name_end = i + 2;
-    while (name_end < len && buf[name_end] != '>' && !is_markup_space(buf[name_end])) ++name_end;
+    while (name_end < len && buf[name_end] != '>' && buf[name_end] != '/' && !is_markup_space(buf[name_end]))
+      ++name_end;
     if (tag_equal_ci(buf + i + 2, name_end - (i + 2), name.data(), name.size())) return i;
   }
   return len;
@@ -862,6 +863,9 @@ constexpr auto js_output_ends_with_word(char const* output, size_t offset, std::
     return true;
   }
   auto const before = output[offset - word.size() - 1];
+  if (before == '.') {
+    return false;
+  }
   return !js_needs_space(before, 'a');
 }
 
@@ -1065,6 +1069,9 @@ constexpr auto js_regex_can_start(char const* output, size_t offset, bool after_
     auto const prev = output[offset - 1];
     return prev != ')' && prev != ']' && prev != '"' && prev != '\'' && prev != '`';
   }
+  if (start > 0 && output[start - 1] == '.') {
+    return false;
+  }
   // 式の先頭に来るキーワードの直後は正規表現リテラル
   auto const word = std::string_view{output + start, offset - start};
   constexpr std::string_view keywords[] = {"return", "typeof", "case", "in", "of", "new", "delete", "void", "throw", "else", "do", "yield", "await"};
@@ -1256,6 +1263,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
             put(cc);
             if (cc == '\n' || cc == '\r') {
               frame.saw_newline = true;
+              frame.after_object_brace = false;
             }
             if (i < len && cc == '*' && input[i] == '/') {
               put(input[i++]);
@@ -1300,6 +1308,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
           put(c);
           if (c == '\n' || c == '\r') {
             frame.saw_newline = true;
+            frame.after_object_brace = false;
           }
           ++i;
           continue;
@@ -1432,6 +1441,7 @@ constexpr auto minify_js(char const* input, size_t len, char* output, size_t out
       auto const prev = output[offset - 1];
       if (pending_newline && !js_newline_droppable(prev, c)) {
         put('\n');
+        after_object_brace = false;
       } else if (js_needs_space(prev, c)) {
         put(' ');
       }
@@ -1582,7 +1592,7 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
       return false;
     }
     auto const after = input[pos + 7];
-    return after == '>' || is_markup_space(after);
+    return after == '>' || after == '/' || is_markup_space(after);
   };
 
   // 入力全体を1文字ずつ走査し、コメント除去・空白正規化・属性最適化を施しながら出力バッファに詰める
@@ -1747,8 +1757,10 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
       pending_space_multiline = false;
       // {{ から最初に現れる }} までをそのまま出力する
       auto j = i;
-      if (offset + 1 < output_capacity) {
+      if (offset < output_capacity) {
         output[offset++] = '{';
+      }
+      if (offset < output_capacity) {
         output[offset++] = '{';
       }
       j += 2;
@@ -1758,9 +1770,13 @@ constexpr auto minify_markup_len(char const* input, std::size_t len, char* outpu
         }
         ++j;
       }
-      if (j + 1 < len && offset + 1 < output_capacity) {
-        output[offset++] = '}';
-        output[offset++] = '}';
+      if (j + 1 < len) {
+        if (offset < output_capacity) {
+          output[offset++] = '}';
+        }
+        if (offset < output_capacity) {
+          output[offset++] = '}';
+        }
         j += 2;
       }
       i = j;
@@ -3113,6 +3129,26 @@ constexpr auto minify_sql(char const* input, char* output, std::size_t output_ca
       --paren_depth;
     }
     last_word_cast = false;
+
+    if (c == '$') {
+      auto tag_end = i + 1;
+      if (tag_end < len && (input[tag_end] == '$' || detail::is_sql_id_start(input[tag_end]))) {
+        while (tag_end < len && input[tag_end] != '$' && detail::is_sql_id_char(input[tag_end])) {
+          ++tag_end;
+        }
+        if (tag_end < len && input[tag_end] == '$') {
+          auto const delim = std::string_view{input + i, tag_end - i + 1};
+          auto const close = std::string_view{input, len}.find(delim, tag_end + 1);
+          auto const copy_end = close == std::string_view::npos ? len : close + delim.size();
+          for (; i < copy_end; ++i) {
+            if (offset < output_capacity) {
+              output[offset++] = input[i];
+            }
+          }
+          continue;
+        }
+      }
+    }
 
     if (c == '\'') {
       in_single = true;

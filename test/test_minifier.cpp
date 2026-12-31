@@ -415,6 +415,56 @@ TEST_CASE("minify_html - Mustache/injamm テンプレートタグ保護", "[mini
   REQUIRE(spaced.sv() == "a {{ x }} b");
 }
 
+TEST_CASE("minify_js - 回帰: プロパティ名キーワード直後の演算子", "[minifier][regression]") {
+  STATIC_CHECK(minify_js("const x = obj.return / 2; // c").sv() == "const x=obj.return/2");
+  STATIC_CHECK(minify_js("const x = obj.return / a / b;").sv() == "const x=obj.return/a/b");
+  STATIC_CHECK(minify_js("obj.if(x) / 2").sv() == "obj.if(x)/2");
+  STATIC_CHECK(minify_js("obj.else ; }").sv() == "obj.else}");
+}
+
+TEST_CASE("minify_js - 回帰: 改行後のオブジェクトリテラル直後の正規表現", "[minifier][regression]") {
+  STATIC_CHECK(minify_js("const x = { a: 1 }\n/a b/.test(s)").sv() == "const x={a:1}\n/a b/.test(s)");
+  STATIC_CHECK(minify_js("const x = { a: 1 }\n/a // b/.test(s)").sv() == "const x={a:1}\n/a // b/.test(s)");
+  STATIC_CHECK(minify_js("const y = `${({ a: 1 })\n/a b/.test(s)}`;").sv() == "const y=`${({ a: 1 })\n/a b/.test(s)}`");
+}
+
+TEST_CASE("minify_sql - 回帰: PostgreSQL ドル引用符文字列", "[minifier][regression]") {
+  STATIC_CHECK(frozenchars::minify_sql("SELECT $$hello   world$$;").sv() == "SELECT $$hello   world$$;");
+  STATIC_CHECK(frozenchars::minify_sql("SELECT $tag$ a  -- b\n$tag$, 2;").sv() == "SELECT $tag$ a  -- b\n$tag$,2;");
+  STATIC_CHECK(frozenchars::minify_sql("CREATE FUNCTION f() RETURNS text AS $$ SELECT 'a' -- not comment\n$$ LANGUAGE sql;").sv() ==
+               "CREATE FUNCTION f() RETURNS text AS $$ SELECT 'a' -- not comment\n$$ LANGUAGE sql;");
+  // タグ不一致・未終端は従来どおり末尾までを解釈する
+  STATIC_CHECK(frozenchars::minify_sql("SELECT $tag$ x $other$;").sv() == "SELECT $tag$ x $other$;");
+}
+
+TEST_CASE("minify_html - 回帰: 終了タグ名終端のスラッシュ", "[minifier][regression]") {
+  STATIC_CHECK(frozenchars::minify_html("<style type=\"text/css\">a{ color: red; }</style/><div class=\"a\">  x  </div>").sv() == "<style>a{color:red}</style/><div class=a>x</div>");
+  STATIC_CHECK(frozenchars::minify_html("<p>x</p/><p>y</p>", minify_markup_opt::remove_end_tags).sv() == "<p>x<p>y");
+}
+
+TEST_CASE("minify_markup - 回帰: Mustache 保護区間の小容量境界", "[minifier][regression]") {
+  using frozenchars::detail::minify_markup;
+  auto constexpr options = minify_markup_opt::remove_quotes | minify_markup_opt::remove_end_tags;
+  auto const* input = "<span>{{cat}}</span>";
+  std::array<char, 64> full{};
+  auto const full_len = minify_markup(input, full.data(), full.size(), options);
+  REQUIRE(std::string_view(full.data(), full_len) == "<span>{{cat}}</span>");
+  // 開き "{{" の途中で容量が尽きても、出力は完全出力の先頭 7 バイトと一致する
+  std::array<char, 64> partial{};
+  auto const partial_len = minify_markup(input, partial.data(), 7, options);
+  REQUIRE(std::string_view(partial.data(), partial_len) == "<span>{");
+  for (std::size_t cap = 1; cap <= full_len + 1; ++cap) {
+    std::array<char, 64> buf{};
+    buf.fill('\x7f');
+    auto const len = minify_markup(input, buf.data(), cap, options);
+    INFO("cap=" << cap << " len=" << len);
+    REQUIRE(len <= cap);
+    for (std::size_t j = cap; j < buf.size(); ++j) {
+      REQUIRE(buf[j] == '\x7f');
+    }
+  }
+}
+
 TEST_CASE("minify_html - <script> 内 JS 行コメント除去", "[minifier]")
 {
   auto constexpr r = minify_html(
