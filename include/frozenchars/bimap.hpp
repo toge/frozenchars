@@ -43,7 +43,7 @@ public:
    */
   template <typename U = T>
     requires std::equality_comparable_with<T const&, U const&>
-  [[nodiscard]] constexpr auto by_value(U const& value) const -> std::optional<std::string_view> {
+  [[nodiscard]] constexpr auto by_value(U const& value) const noexcept(noexcept(static_cast<bool>(std::declval<T const&>() == std::declval<U const&>()))) -> std::optional<std::string_view> {
     auto const& vals = this->values_ref();
     for (std::size_t i = 0; i < vals.size(); ++i) {
       if (vals[i] == value) {
@@ -62,7 +62,7 @@ public:
    */
   template <typename U = T>
     requires std::equality_comparable_with<T const&, U const&>
-  [[nodiscard]] constexpr auto contains_value(U const& value) const -> bool {
+  [[nodiscard]] constexpr auto contains_value(U const& value) const noexcept(noexcept(static_cast<bool>(std::declval<T const&>() == std::declval<U const&>()))) -> bool {
     return by_value(value).has_value();
   }
 

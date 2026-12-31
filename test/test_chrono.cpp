@@ -106,6 +106,11 @@ TEST_CASE("parse_iso_datetime - invalid values are rejected") {
   REQUIRE(parse_iso_datetime("2026-07-04T14:30:00 00:00"_fs).error() == std::errc::invalid_argument);
   REQUIRE(parse_iso_datetime("2026-07-04T14:30:00+00-00"_fs).error() == std::errc::invalid_argument);
   REQUIRE(parse_iso_datetime("2026-07-04T14:30:00+0:000"_fs).error() == std::errc::invalid_argument);
+  // UTC 変換後に年 0..9999 の範囲外となるオフセット付き日時は拒否する
+  REQUIRE(parse_iso_datetime("0000-01-01T00:00:00+23:59"_fs).error() == std::errc::invalid_argument);
+  REQUIRE(parse_iso_datetime("9999-12-31T23:59:59-23:59"_fs).error() == std::errc::invalid_argument);
+  STATIC_CHECK(*parse_iso_datetime("0000-01-01T00:00:00Z"_fs) == sys_seconds{sys_days{year{0} / 1 / 1}});
+  STATIC_CHECK(*parse_iso_datetime("9999-12-31T23:59:59Z"_fs) == sys_seconds{sys_days{year{9999} / 12 / 31}} + hours{23} + minutes{59} + seconds{59});
 }
 
 TEST_CASE("parse_iso_datetime - malformed capacity is rejected before access") {

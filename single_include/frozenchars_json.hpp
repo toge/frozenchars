@@ -2257,7 +2257,7 @@ template <FloatingPoint T>
  * @return 変換結果の FrozenString
  */
 template <typename T>
-  requires(std::is_convertible_v<T, std::string_view> && !std::is_pointer_v<std::remove_cvref_t<T>> && !std::is_array_v<std::remove_cvref_t<T>> && !detail::is_frozen_string_v<T> &&
+  requires(std::is_convertible_v<T const&, std::string_view> && !std::is_pointer_v<std::remove_cvref_t<T>> && !std::is_array_v<std::remove_cvref_t<T>> && !detail::is_frozen_string_v<T> &&
            !Integral<std::remove_cvref_t<T>> && !FloatingPoint<std::remove_cvref_t<T>> && !std::same_as<std::remove_cvref_t<T>, Hex> && !std::same_as<std::remove_cvref_t<T>, Precision>)
 [[nodiscard]] auto constexpr freeze(T const& arg) noexcept(std::is_nothrow_convertible_v<T const&, std::string_view>) {
   auto const s = std::string_view{arg};
@@ -16259,7 +16259,7 @@ public:
    */
   template <typename U = T>
     requires std::equality_comparable_with<T const&, U const&>
-  [[nodiscard]] constexpr auto by_value(U const& value) const -> std::optional<std::string_view> {
+  [[nodiscard]] constexpr auto by_value(U const& value) const noexcept(noexcept(static_cast<bool>(std::declval<T const&>() == std::declval<U const&>()))) -> std::optional<std::string_view> {
     auto const& vals = this->values_ref();
     for (std::size_t i = 0; i < vals.size(); ++i) {
       if (vals[i] == value) {
@@ -16278,7 +16278,7 @@ public:
    */
   template <typename U = T>
     requires std::equality_comparable_with<T const&, U const&>
-  [[nodiscard]] constexpr auto contains_value(U const& value) const -> bool {
+  [[nodiscard]] constexpr auto contains_value(U const& value) const noexcept(noexcept(static_cast<bool>(std::declval<T const&>() == std::declval<U const&>()))) -> bool {
     return by_value(value).has_value();
   }
 
@@ -22273,9 +22273,13 @@ template <FrozenString S>
                 auto constexpr om = detail::decode_two_digits(S.buffer[23], S.buffer[24]);
                 static_assert(oh <= 23 && om <= 59, "chrono: invalid timezone offset format");
                 if constexpr (oh <= 23 && om <= 59) {
-                  auto const time = detail::parse_hms(S.data() + 11, 8);
-                  auto const offset = detail::parse_tz_offset(S.data() + 19, 6);
-                  return sys_days{date} + time - offset;
+                  auto constexpr time = detail::parse_hms(S.data() + 11, 8);
+                  auto constexpr offset = detail::parse_tz_offset(S.data() + 19, 6);
+                  auto constexpr min_tp = sys_seconds{sys_days{year{0} / January / 1}};
+                  auto constexpr max_tp = sys_seconds{sys_days{year{9999} / December / 31}} + days{1};
+                  auto constexpr result = sys_days{date} + time - offset;
+                  static_assert(result >= min_tp && result < max_tp, "chrono: UTC year out of range 0..9999");
+                  return result;
                 }
               }
             } else {
@@ -22341,7 +22345,12 @@ template <size_t N>
   if (s.length == 25) {
     offset = detail::parse_tz_offset(s.data() + 19, 6);
   }
-  return sys_days{date} + time - offset;
+  auto const result = sys_days{date} + time - offset;
+  auto constexpr min_tp = sys_seconds{sys_days{year{0} / January / 1}};
+  auto constexpr max_tp = sys_seconds{sys_days{year{9999} / December / 31}} + days{1};
+  if (result < min_tp || result >= max_tp)
+    return std::unexpected(std::errc::invalid_argument);
+  return result;
 }
 
 /**

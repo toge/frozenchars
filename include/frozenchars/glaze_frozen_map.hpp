@@ -456,7 +456,8 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
       }
       dump('{', b, ix);
     }
-    if constexpr (Opts.prettify && !check_opening_handled(Opts)) {
+    constexpr bool adjust_depth = Opts.prettify && !check_opening_handled(Opts);
+    if constexpr (adjust_depth) {
       ctx.depth += check_indentation_width(Opts);
     }
     static constexpr auto k_encoded_keys = frozenchars::detail::make_encoded_json_keys<Opts.prettify, Keys...>();
@@ -501,8 +502,10 @@ struct to<JSON, frozenchars::frozen_map<T, Keys...>> {
         return;
       }
     }
-    if constexpr (Opts.prettify && !check_closing_handled(Opts)) {
+    if constexpr (adjust_depth) {
       ctx.depth -= check_indentation_width(Opts);
+    }
+    if constexpr (Opts.prettify && !check_closing_handled(Opts)) {
       if (!first) {
         if (!ensure_space(ctx, b, ix + 1 + ctx.depth)) [[unlikely]] {
           return;
