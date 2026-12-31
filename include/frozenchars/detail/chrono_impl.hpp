@@ -43,9 +43,9 @@ namespace frozenchars::detail {
   }
   // 大文字小文字を無視するため先頭3文字を 0x20 で小文字化して比較する
 
-  auto const c0 = static_cast<unsigned>(s[0]) | 0x20u;
-  auto const c1 = static_cast<unsigned>(s[1]) | 0x20u;
-  auto const c2 = static_cast<unsigned>(s[2]) | 0x20u;
+  auto const c0 = static_cast<unsigned>(static_cast<unsigned char>(s[0])) | 0x20u;
+  auto const c1 = static_cast<unsigned>(static_cast<unsigned char>(s[1])) | 0x20u;
+  auto const c2 = static_cast<unsigned>(static_cast<unsigned char>(s[2])) | 0x20u;
   if (c0 == 'j' && c1 == 'a' && c2 == 'n') return 1;
   if (c0 == 'f' && c1 == 'e' && c2 == 'b') return 2;
   if (c0 == 'm' && c1 == 'a' && c2 == 'r') return 3;
