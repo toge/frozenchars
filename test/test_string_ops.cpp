@@ -291,6 +291,56 @@ TEST_CASE("lcp", "[string_ops]") {
   STATIC_CHECK(lcp<>().sv() == "");
 }
 
+TEST_CASE("levenshtein_distance fast paths", "[string_ops]") {
+  // cutoff == 1 の O(1) 判定
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"axc"}, 1) == 1);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"ab"}, 1) == 1);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"ab"}, std::string_view{"ba"}, 1) == 2);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"a"}, std::string_view{"b"}, 1) == 1);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"cat"}, std::string_view{"dog"}, 1) == 2);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"abc"}, std::string_view{"abcdef"}, 1) == 2);
+
+  // Myers 経路（b <= 64 かつ a*b >= 128、cutoff 版は a*(cutoff+1) >= 256）
+  constexpr auto twenty_a = std::string_view{"aaaaaaaaaaaaaaaaaaaa"};
+  constexpr auto twenty_b = std::string_view{"bbbbbbbbbbbbbbbbbbbb"};
+  STATIC_CHECK(levenshtein_distance(twenty_a, twenty_b) == 20);
+  STATIC_CHECK(levenshtein_distance(twenty_a, twenty_b, 2) == 3);
+  STATIC_CHECK(levenshtein_distance(repeat_char<64, 'a'>().sv(), repeat_char<64, 'b'>().sv(), 4) == 5);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabcd"},
+                                    std::string_view{"baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabce"}, 4) == 2);
+  STATIC_CHECK(levenshtein_distance(repeat_char<130, 'a'>().sv(), std::string_view{"b"}) == 130);
+  STATIC_CHECK(levenshtein_distance(repeat_char<65, 'a'>().sv(), repeat_char<65, 'b'>().sv()) == 65);
+
+  // バンド DP 経路（cutoff が小さく Myers 閾値未満）
+  STATIC_CHECK(levenshtein_distance(std::string_view{"xabcdefghijklmno"}, std::string_view{"yabcdefghijklmnp"}, 2) == 2);
+  STATIC_CHECK(levenshtein_distance(std::string_view{"xabcdefghijklmno"}, std::string_view{"yabcdefzghijklmnp"}, 2) == 3);
+  STATIC_CHECK(levenshtein_distance(repeat_char<64, 'a'>().sv(), repeat_char<64, 'b'>().sv(), 2) == 3);
+  constexpr auto long_a = std::string_view{"prefix_abcdefghij_suffix"};
+  constexpr auto long_b = std::string_view{"prefix_abxyefghij_suffix"};
+  STATIC_CHECK(levenshtein_distance(long_a, long_b, 2) == 2);
+  STATIC_CHECK(levenshtein_distance(long_a, long_b, 1) == 2);
+  STATIC_CHECK(levenshtein_distance(long_a, long_b, 3) == 2);
+  STATIC_CHECK(levenshtein_distance(repeat_char<80, 'a'>().sv(), repeat_char<82, 'a'>().sv(), 2) == 2);
+
+  // Mixed NTTP/runtime の Myers・cutoff 経路
+  STATIC_CHECK(levenshtein_distance<"aaaaaaaaaaaaaaaaaaaa"_fs>(std::string_view{"bbbbbbbbbbbbbbbbbbbb"}) == 20);
+  STATIC_CHECK(levenshtein_distance<"aaaaaaaaaaaaaaaaaaaa"_fs>(std::string_view{"bbbbbbbbbbbbbbbbbbbb"}, 2) == 3);
+  STATIC_CHECK(levenshtein_distance<"aaaaaaaaaaaaaaaaaaaa"_fs>(std::string_view{"bbbbbbbbbbbbbbbbbbbb"}, 16) == 17);
+}
+
+TEST_CASE("levenshtein detail helpers", "[string_ops]") {
+  STATIC_CHECK(detail::levenshtein_myers_u64("kitten", "sitting") == 3);
+  STATIC_CHECK(detail::levenshtein_myers_u64("aaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbb", 2) == 3);
+  STATIC_CHECK([] {
+    std::array<std::size_t, 7> row{};
+    return detail::levenshtein_banded_dp("sitting", "kitten", 3, row.data());
+  }() == 3);
+  STATIC_CHECK([] {
+    auto const [a, b] = detail::trim_common_affixes("prefix_foo_suffix", "prefix_bar_suffix");
+    return a == "foo" && b == "bar";
+  }());
+}
+
 TEST_CASE("levenshtein_distance mixed NTTP/runtime overload", "[string_ops]") {
   STATIC_CHECK(levenshtein_distance<"kitten"_fs>("sitting") == 3);
   STATIC_CHECK(levenshtein_distance<"kitten"_fs>("kitten") == 0);
