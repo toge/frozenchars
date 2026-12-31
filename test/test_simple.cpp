@@ -21,6 +21,11 @@ constexpr bool is_comma(char c) noexcept {
   return c == ',';
 }
 
+template <typename T>
+concept freeze_callable = requires(T&& v) { freeze(static_cast<T&&>(v)); };
+static_assert(freeze_callable<std::array<FrozenString<3>, 2> const&>);
+static_assert(!freeze_callable<std::array<FrozenString<3>, 2> const&&>);
+
 // セミコロン判定述語
 constexpr bool is_semicolon(char c) noexcept {
   return c == ';';

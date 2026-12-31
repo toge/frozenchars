@@ -2280,6 +2280,9 @@ constexpr auto const& freeze(std::array<FrozenString<N>, Count> const& arr) noex
   return arr;
 }
 
+template <size_t N, size_t Count>
+constexpr auto const& freeze(std::array<FrozenString<N>, Count> const&&) noexcept = delete;
+
 } // namespace frozenchars
 // ---- end frozenchars/freeze.hpp ----
 // ---- begin frozenchars/number_conv.hpp ----
