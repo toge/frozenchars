@@ -644,7 +644,7 @@ constexpr auto format_float_fixed(Buf& buf, size_t pos, double value, int precis
 
   auto const dec = make_exact_decimal(value);
 
-  // long long で正確に表せない値は科学計数法で出力する
+  // 作業バッファ容量を抑えるため、long long 最大値以上は科学計数法で出力する
   if (value >= static_cast<double>(std::numeric_limits<long long>::max())) {
     return written + format_float_scientific_decimal(buf, pos + written, dec, precision);
   }
