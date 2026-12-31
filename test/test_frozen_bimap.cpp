@@ -145,4 +145,6 @@ TEST_CASE("frozen_bimap by_value heterogeneous custom comparison", "[frozen_bima
   STATIC_CHECK(map.by_value(bimap_query{2}) == "b");
   STATIC_CHECK(map.contains_value(bimap_query{1}));
   STATIC_CHECK(!map.contains_value(bimap_query{3}));
+  static_assert(noexcept(map.by_value(bimap_query{1})));
+  static_assert(noexcept(map.contains_value(bimap_query{1})));
 }

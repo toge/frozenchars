@@ -333,6 +333,19 @@ TEST_CASE("frozen_map glaze write_json honors handled delimiters", "[frozen_map]
   REQUIRE(json == R"("outer":{"inner":1})");
 }
 
+TEST_CASE("frozen_map glaze write_json opening-only handled keeps depth", "[frozen_map][glaze]") {
+  using Map = frozen_map<int, "a"_fs>;
+  auto map = make_frozen_map<int, "a"_fs>(std::pair{"a", 1});
+  constexpr auto OPENING_ONLY = glz::opening_handled<glz::opts{.prettify = true}>();
+  glz::context ctx{};
+  ctx.depth = 1;
+  std::array<char, 128> buf{};
+  size_t ix = 0;
+  glz::to<glz::JSON, Map>::op<OPENING_ONLY>(map, ctx, buf, ix);
+  REQUIRE(ctx.error == glz::error_code::none);
+  REQUIRE(ctx.depth == 1);
+}
+
 TEST_CASE("frozen_map glaze write_json honors skip_null_members", "[frozen_map][glaze]") {
   auto map = make_frozen_map<std::optional<int>, "a"_fs, "b"_fs>(std::pair{"a", std::optional<int>{1}}, std::pair{"b", std::optional<int>{}});
 

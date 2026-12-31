@@ -178,7 +178,12 @@ template <size_t N>
   if (s.length == 25) {
     offset = detail::parse_tz_offset(s.data() + 19, 6);
   }
-  return sys_days{date} + time - offset;
+  auto const result = sys_days{date} + time - offset;
+  auto constexpr min_tp = sys_seconds{sys_days{year{0} / January / 1}};
+  auto constexpr max_tp = sys_seconds{sys_days{year{9999} / December / 31}} + days{1};
+  if (result < min_tp || result >= max_tp)
+    return std::unexpected(std::errc::invalid_argument);
+  return result;
 }
 
 /**

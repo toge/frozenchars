@@ -26,8 +26,14 @@ struct nothrow_string_view {
 struct throwing_string_view {
   operator std::string_view() const noexcept(false) { return "x"; }
 };
+struct nonconst_string_view {
+  operator std::string_view() { return "x"; }
+};
+template <typename T>
+concept freeze_callable = requires(T const& v) { freeze(v); };
 static_assert(noexcept(freeze(std::declval<nothrow_string_view const&>())));
 static_assert(!noexcept(freeze(std::declval<throwing_string_view const&>())));
+static_assert(!freeze_callable<nonconst_string_view>);
 } // namespace
 
 // AGENTS.md 規約: "_fs" リテラル戻り値型は FrozenString<文字数+1> (終端 '\0' を含む)
