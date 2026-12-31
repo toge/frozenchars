@@ -296,6 +296,42 @@ TEST_CASE("encoding: try_utf8_to_codepoints", "[encoding]") {
     CHECK(c == 2);
     CHECK(a[0] == U'h');
   }
+  // 空文字列
+  {
+    constexpr auto empty = [] {
+      size_t c = 99;
+      bool ok = false;
+      auto a = try_utf8_to_codepoints(""_fs, c, ok);
+      return ok && c == 0 && a[0] == 0;
+    }();
+    STATIC_CHECK(empty);
+  }
+  // ASCII・2/3/4 バイト混在
+  {
+    constexpr auto mixed = [] {
+      size_t c = 0;
+      bool ok = false;
+      auto a = try_utf8_to_codepoints("Aéあ😀"_fs, c, ok);
+      return ok && c == 4 && a[0] == U'A' && a[1] == U'\u00E9' && a[2] == U'\u3042' && a[3] == U'\U0001F600';
+    }();
+    STATIC_CHECK(mixed);
+  }
+  // 不正バイト混在・オーバーロング・途中で途切れたシーケンスでも
+  // フェイルソフト復号結果と符号点数が utf8_to_codepoints と一致する
+  {
+    constexpr auto same_as_failsoft = [](auto const& str) {
+      size_t c1 = 0;
+      size_t c2 = 0;
+      bool ok = true;
+      auto a = try_utf8_to_codepoints(str, c1, ok);
+      auto b = utf8_to_codepoints(str, c2);
+      return !ok && c1 == c2 && a == b;
+    };
+    STATIC_CHECK(same_as_failsoft("\xFF\x80\xC0\x80"_fs));
+    STATIC_CHECK(same_as_failsoft("\xE3\x81"_fs));
+    STATIC_CHECK(same_as_failsoft("\xC0\x80"_fs));
+    STATIC_CHECK(same_as_failsoft("\xF5\x80\x80\x80"_fs));
+  }
 }
 
 TEST_CASE("encoding: codepoints_to_utf8", "[encoding]") {
