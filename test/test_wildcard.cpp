@@ -685,6 +685,21 @@ TEST_CASE("wildcard: alternatives without star use memoization") {
   STATIC_CHECK(wildcard_match<pattern20>("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaz"_fs));
 }
 
+TEST_CASE("wildcard: nested groups with suffix use memoization") {
+  constexpr auto pattern = "((a*|b*)c|d)e"_fs;
+  STATIC_CHECK(detail::wildcard_needs_memo_v<pattern>);
+  REQUIRE(wildcard_match<pattern>("aaace"_fs));
+  REQUIRE(wildcard_match<pattern>("bbbce"_fs));
+  REQUIRE(wildcard_match<pattern>("de"_fs));
+  REQUIRE_FALSE(wildcard_match<pattern>("aaacf"_fs));
+
+  constexpr auto nested = "(((a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa)(a|aa))c|d)e"_fs;
+  STATIC_CHECK(detail::wildcard_needs_memo_v<nested>);
+  REQUIRE(wildcard_match<nested>("aaaaaaaaaaaaaaaace"_fs));
+  REQUIRE(wildcard_match<nested>("de"_fs));
+  REQUIRE_FALSE(wildcard_match<nested>("aaaaaaaaaaaaaaaacf"_fs));
+}
+
 TEST_CASE("wildcard_find_all: alternatives") {
   auto expected = std::array{"ab", "cd"};
   auto i = 0;
