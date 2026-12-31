@@ -442,7 +442,7 @@ template <FloatingPoint T>
  * @return 変換結果の FrozenString
  */
 template <typename T>
-  requires(std::is_convertible_v<T, std::string_view> && !std::is_pointer_v<std::remove_cvref_t<T>> && !std::is_array_v<std::remove_cvref_t<T>> && !detail::is_frozen_string_v<T> &&
+  requires(std::is_convertible_v<T const&, std::string_view> && !std::is_pointer_v<std::remove_cvref_t<T>> && !std::is_array_v<std::remove_cvref_t<T>> && !detail::is_frozen_string_v<T> &&
            !Integral<std::remove_cvref_t<T>> && !FloatingPoint<std::remove_cvref_t<T>> && !std::same_as<std::remove_cvref_t<T>, Hex> && !std::same_as<std::remove_cvref_t<T>, Precision>)
 [[nodiscard]] auto constexpr freeze(T const& arg) noexcept(std::is_nothrow_convertible_v<T const&, std::string_view>) {
   auto const s = std::string_view{arg};
