@@ -1196,6 +1196,10 @@ template <auto Str>
 
 // ponytail: detail::utf8_codepoints の公開昇格（char32_t, consteval, strict対応）
 
+// utf8_to_codepoints から try_utf8_to_codepoints へ委譲するための前方宣言
+template <size_t N>
+[[nodiscard]] constexpr auto try_utf8_to_codepoints(FrozenString<N> const& str, size_t& count, bool& ok) noexcept -> std::array<char32_t, N>;
+
 /**
  * @brief UTF-8 文字列を Unicode 符号点配列に変換する
  *
@@ -1207,9 +1211,6 @@ template <auto Str>
  * @param str 対象文字列
  * @return std::array<char32_t, N> 符号点配列（未使用要素は U+0000）
  */
-// utf8_to_codepoints から try_utf8_to_codepoints へ委譲するための前方宣言
-template <size_t N>
-[[nodiscard]] constexpr auto try_utf8_to_codepoints(FrozenString<N> const& str, size_t& count, bool& ok) noexcept -> std::array<char32_t, N>;
 
 /**
  * @brief UTF-8 文字列を Unicode 符号点配列に変換する（符号点数も取得する版）
