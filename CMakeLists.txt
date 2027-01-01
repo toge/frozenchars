@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-set(FROZENCHARS_VERSION "0.10.4")
+set(FROZENCHARS_VERSION "0.10.5")
 
 project(frozenchars VERSION ${FROZENCHARS_VERSION} LANGUAGES CXX)
 
