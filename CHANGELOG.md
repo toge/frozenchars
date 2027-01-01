@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- `perf(json): validate_json をゼロアロケーション・非再帰ビットセット検証と文字列 LUT へ刷新する`（#351） — `parse_value` の AST 構築と再帰を廃止し、`is_object` ビットセットと反復ステートマシンで構文・文字列・数値・UTF-8 を検証する専用実装に置き換えた。文字列内 ASCII は `SAFE_JSON_STR_CHAR` LUT で読み飛ばす。clang++ 23 `-O3 -DNDEBUG` のベンチマークで small 281 → 70 ns、medium 4920 → 1695 ns、deep 9535 → 854 ns。
+
 ## [0.10.5] - 2027-01-01
 
 - `perf(string_ops): levenshtein_distance と suggest に Ukkonen バンド DP・cutoff=1 O(1) 経路・Myers ビット並列化を導入する（#294）` — 共通接頭辞・接尾辞トリムを `detail::trim_common_affixes` に共通化し、`detail::levenshtein_distance_impl*` でも実施。`cutoff == 1` はトリム後の長さのみで即時判定する。cutoff 付き DP は `detail::levenshtein_banded_dp` の 1 行 in-place Ukkonen バンド DP（帯幅 `<= cutoff + 1`）に変更し、cutoff が長さ以上なら非カットオフ経路へ委譲する。非カットオフ版は `b_trimmed.size() <= 64` かつ積が 128 以上（cutoff 版は `a_t.size() * (cutoff + 1) >= 256`）のとき `detail::levenshtein_myers_u64` の 64bit ビット並列アルゴリズムを使い、cutoff 付きは残り文字数から cutoff 超過を早期判定する。`detail::levenshtein_distance_impl*` の 2 行ゼロ初期化配列を 1 行バッファに統合し、`<cstdint>` を追加した。

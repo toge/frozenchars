@@ -4,6 +4,7 @@
 #include "frozenchars/detail/utf8.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <limits>
@@ -315,6 +316,143 @@ template <bool ValidateUtf8>
 }
 
 /**
+ * @brief JSON 文字列内でエスケープや制御文字を気にせず読み飛ばせる ASCII 文字テーブル
+ */
+inline constexpr auto SAFE_JSON_STR_CHAR = []() consteval {
+  std::array<std::uint8_t, 256> table{};
+  for (std::size_t i = 0x20; i < 0x80; ++i) {
+    if (i != '"' && i != '\\')
+      table[i] = 1;
+  }
+  return table;
+}();
+
+/**
+ * @brief ダブルクォートで囲まれた JSON 文字列を検証する
+ *
+ * @param s 対象文字列
+ * @param p 開始位置（'"' を指す）。終端クォートの次まで進める
+ * @return bool 妥当な JSON 文字列なら true
+ */
+[[nodiscard]] constexpr auto validate_string(std::string_view const s, size_t& p) noexcept -> bool {
+  if (p >= s.size() || s[p] != '"')
+    return false;
+  ++p;
+  auto const read_hex4 = [&](int& out) noexcept -> bool {
+    if (p + 4 > s.size())
+      return false;
+    out = 0;
+    for (auto i = 0uz; i < 4uz; ++i) {
+      auto const digit = hex_digit_value(s[p + i]);
+      if (digit == 255)
+        return false;
+      out = (out << 4) | digit;
+    }
+    p += 4;
+    return true;
+  };
+  while (p < s.size()) {
+    while (p < s.size() && SAFE_JSON_STR_CHAR[static_cast<unsigned char>(s[p])]) {
+      ++p;
+    }
+    if (p >= s.size())
+      return false;
+    auto const c = static_cast<unsigned char>(s[p]);
+    if (c == '"') {
+      ++p;
+      return true;
+    }
+    if (c < 0x20u)
+      return false;
+    if (c == '\\') {
+      ++p;
+      if (p >= s.size())
+        return false;
+      auto const esc = s[p++];
+      switch (esc) {
+      case '"':
+      case '\\':
+      case '/':
+      case 'b':
+      case 'f':
+      case 'n':
+      case 'r':
+      case 't':
+        break;
+      case 'u': {
+        int code = 0;
+        if (!read_hex4(code))
+          return false;
+        if (code >= 0xD800 && code <= 0xDBFF) {
+          if (p + 1 >= s.size() || s[p] != '\\' || s[p + 1] != 'u')
+            return false;
+          p += 2;
+          int low = 0;
+          if (!read_hex4(low) || low < 0xDC00 || low > 0xDFFF)
+            return false;
+        } else if (code >= 0xDC00 && code <= 0xDFFF) {
+          return false;
+        }
+        break;
+      }
+      default:
+        return false;
+      }
+      continue;
+    }
+    auto const length = frozenchars::detail::utf8_sequence_length(s, p);
+    if (length == 0)
+      return false;
+    p += length;
+  }
+  return false;
+}
+
+/**
+ * @brief JSON 数値を検証する
+ *
+ * @param s 対象文字列
+ * @param p 開始位置。数値の終端まで進める
+ * @return bool RFC 8259 の number Production に従うなら true
+ */
+[[nodiscard]] constexpr auto validate_number(std::string_view const s, size_t& p) noexcept -> bool {
+  if (p < s.size() && s[p] == '-')
+    ++p;
+  // 整数部: 0 単体 または [1-9][0-9]*
+  if (p >= s.size() || s[p] < '0' || s[p] > '9')
+    return false;
+  if (s[p] == '0') {
+    ++p;
+    if (p < s.size() && s[p] >= '0' && s[p] <= '9')
+      return false;
+  } else {
+    while (p < s.size() && s[p] >= '0' && s[p] <= '9')
+      ++p;
+  }
+  // 小数部: '.' [0-9]+
+  if (p < s.size() && s[p] == '.') {
+    ++p;
+    auto const digits = p;
+    while (p < s.size() && s[p] >= '0' && s[p] <= '9')
+      ++p;
+    if (p == digits)
+      return false;
+  }
+  // 指数部: [eE] [+-]? [0-9]+
+  if (p < s.size() && (s[p] == 'e' || s[p] == 'E')) {
+    ++p;
+    if (p < s.size() && (s[p] == '+' || s[p] == '-'))
+      ++p;
+    auto const digits = p;
+    while (p < s.size() && s[p] >= '0' && s[p] <= '9')
+      ++p;
+    if (p == digits)
+      return false;
+  }
+  return true;
+}
+
+/**
  * @brief JSON 文字列が構文的に妥当かを判定する
  *
  * @param s 検証する文字列
@@ -322,11 +460,106 @@ template <bool ValidateUtf8>
  * @note 入れ子深度が frozenchars::json::max_depth を超える場合も false
  */
 [[nodiscard]] constexpr auto validate_json(std::string_view const s) noexcept -> bool {
+  constexpr std::size_t WORDS = (max_depth + 63u) / 64u;
+  std::uint64_t is_object[WORDS]{};
+  auto const n = s.size();
   size_t p = 0;
-  auto v = parse_value(s, p, 1);
-  if (!v) return false;
-  skip_ws(s, p);
-  return p == s.size();
+  size_t depth = 0;
+  enum class expect_mode : std::uint8_t { value, object_key, after_value };
+  auto mode = expect_mode::value;
+  auto const starts_with = [&](std::string_view lit) noexcept -> bool {
+    if (lit.size() > n - p)
+      return false;
+    for (size_t i = 0; i < lit.size(); ++i) {
+      if (s[p + i] != lit[i])
+        return false;
+    }
+    return true;
+  };
+
+  while (true) {
+    if (mode == expect_mode::value) {
+      skip_ws(s, p);
+      if (p >= n)
+        return false;
+      auto const c = s[p];
+      if (c == '{' || c == '[') {
+        auto const is_obj = c == '{';
+        auto const bit = std::uint64_t{1} << (depth & 63u);
+        if (is_obj) {
+          is_object[depth >> 6] |= bit;
+        } else {
+          is_object[depth >> 6] &= ~bit;
+        }
+        ++depth;
+        ++p;
+        skip_ws(s, p);
+        auto const close = is_obj ? '}' : ']';
+        if (p < n && s[p] == close) {
+          ++p;
+          --depth;
+          mode = expect_mode::after_value;
+        } else {
+          if (depth >= max_depth)
+            return false;
+          mode = is_obj ? expect_mode::object_key : expect_mode::value;
+        }
+        continue;
+      }
+      if (c == '"') {
+        if (!validate_string(s, p))
+          return false;
+      } else if (c == 't') {
+        if (!starts_with("true"))
+          return false;
+        p += 4;
+      } else if (c == 'f') {
+        if (!starts_with("false"))
+          return false;
+        p += 5;
+      } else if (c == 'n') {
+        if (!starts_with("null"))
+          return false;
+        p += 4;
+      } else if (c == '-' || (c >= '0' && c <= '9')) {
+        if (!validate_number(s, p))
+          return false;
+      } else {
+        return false;
+      }
+      mode = expect_mode::after_value;
+      continue;
+    }
+    if (mode == expect_mode::object_key) {
+      skip_ws(s, p);
+      if (!validate_string(s, p))
+        return false;
+      skip_ws(s, p);
+      if (p >= n || s[p] != ':')
+        return false;
+      ++p;
+      mode = expect_mode::value;
+      continue;
+    }
+    // mode == expect_mode::after_value
+    skip_ws(s, p);
+    if (depth == 0)
+      return p == n;
+    if (p >= n)
+      return false;
+    auto const idx = depth - 1;
+    auto const is_obj = (is_object[idx >> 6] & (std::uint64_t{1} << (idx & 63u))) != 0;
+    if (s[p] == ',') {
+      ++p;
+      mode = is_obj ? expect_mode::object_key : expect_mode::value;
+    } else if (s[p] == (is_obj ? '}' : ']')) {
+      ++p;
+      --depth;
+      mode = expect_mode::after_value;
+    } else {
+      return false;
+    }
+  }
 }
 
 } // namespace frozenchars::json::detail
