@@ -77,6 +77,17 @@ TEST_CASE("FrozenString comparison operators") {
   REQUIRE("abc"_fs != "abd"_fs);
   REQUIRE("abc"_fs < "abd"_fs);
 
+  // N > 32: 有効長のみを比較し、未使用バッファ領域の値に依存しない（全バッファ比較への回帰検証）
+  constexpr auto make_padded = [] {
+    FrozenString<64> fs = "abc"_fs;
+    fs.buffer[10] = 'x';
+    return fs;
+  }();
+  STATIC_CHECK(make_padded == FrozenString<64>{"abc"_fs});
+  STATIC_CHECK(FrozenString<64>{"abc"_fs} == FrozenString<64>{"abc"_fs});
+  STATIC_CHECK(FrozenString<64>{"abc"_fs} != FrozenString<64>{"abd"_fs});
+  STATIC_CHECK(FrozenString<64>{"abc"_fs} != FrozenString<64>{"ab"_fs});
+
   // FrozenString vs string_view
   static_assert("abc"_fs == std::string_view{"abc"});
   static_assert("abc"_fs != std::string_view{"xyz"});

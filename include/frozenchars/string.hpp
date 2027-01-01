@@ -172,11 +172,19 @@ struct FrozenString {
   /**
    * @brief 同一サイズの FrozenString との比較演算子 (hidden friends)
    *
-   * buffer 全体と length を比較。未使用バッファ領域は常にゼロ初期化されるため
-   * 内容比較と等価でありかつ NTTP 構造等価性・構造順序と完全に一致する。
+   * length を先に比較し、N <= 32 では固定長配列を、N > 32 では有効長のみを比較する。
+   * @pre N <= 32 の場合、buffer の length 以降は '\0' で初期化されていること
+   *      （正規構築時は常に満たされる。N > 32 では未使用領域の値に依存しない）
    */
   [[nodiscard]] friend constexpr auto operator==(FrozenString const& lhs, FrozenString const& rhs) noexcept -> bool {
-    return lhs.buffer == rhs.buffer && lhs.length == rhs.length;
+    if (lhs.length != rhs.length) {
+      return false;
+    }
+    if constexpr (N <= 32) {
+      return lhs.buffer == rhs.buffer;
+    } else {
+      return std::char_traits<char>::compare(lhs.buffer.data(), rhs.buffer.data(), lhs.length) == 0;
+    }
   }
 
   /**
