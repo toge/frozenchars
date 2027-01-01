@@ -131,6 +131,20 @@ TEST_CASE("parse_date_macro - known formats") {
   STATIC_CHECK(parse_date_macro<"Sep 14 2026"_fs>() == year{2026}/9/14);
   // "Dec 31 2024"
   STATIC_CHECK(parse_date_macro<"Dec 31 2024"_fs>() == year{2024}/12/31);
+  // 全12か月を大文字小文字混在で解釈できる
+  STATIC_CHECK(*parse_date_macro("Jan 15 2024"_fs) == year{2024} / 1 / 15);
+  STATIC_CHECK(*parse_date_macro("Feb 15 2024"_fs) == year{2024} / 2 / 15);
+  STATIC_CHECK(*parse_date_macro("Mar 15 2024"_fs) == year{2024} / 3 / 15);
+  STATIC_CHECK(*parse_date_macro("Apr 15 2024"_fs) == year{2024} / 4 / 15);
+  STATIC_CHECK(*parse_date_macro("May 15 2024"_fs) == year{2024} / 5 / 15);
+  STATIC_CHECK(*parse_date_macro("Jun 15 2024"_fs) == year{2024} / 6 / 15);
+  STATIC_CHECK(*parse_date_macro("Jul 15 2024"_fs) == year{2024} / 7 / 15);
+  STATIC_CHECK(*parse_date_macro("Aug 15 2024"_fs) == year{2024} / 8 / 15);
+  STATIC_CHECK(*parse_date_macro("Sep 15 2024"_fs) == year{2024} / 9 / 15);
+  STATIC_CHECK(*parse_date_macro("Oct 15 2024"_fs) == year{2024} / 10 / 15);
+  STATIC_CHECK(*parse_date_macro("Nov 15 2024"_fs) == year{2024} / 11 / 15);
+  STATIC_CHECK(*parse_date_macro("dEc 15 2024"_fs) == year{2024} / 12 / 15);
+  REQUIRE(parse_date_macro("Foo 15 2024"_fs).error() == std::errc::invalid_argument);
 }
 
 TEST_CASE("parse_date_macro - runtime constexpr") {
