@@ -1,5 +1,8 @@
 #include "catch2/catch_all.hpp"
 
+#include <string>
+#include <string_view>
+
 #include "frozenchars/ops.hpp"
 
 /** @brief 16進数エンコード/デコード、HTML エンコード/デコード、UTF-8 長さ計算のテスト。 */
@@ -157,6 +160,21 @@ TEST_CASE("encoding: is_valid_utf8", "[encoding]") {
   STATIC_CHECK(is_valid_utf8<"hello"_fs>());
   STATIC_CHECK(!is_valid_utf8<"\xFF"_fs>());
   STATIC_CHECK(!is_valid_utf8<"\xC0\x80"_fs>());
+}
+
+TEST_CASE("encoding: is_valid_utf8 runtime ASCII fast path boundaries", "[encoding][utf8]") {
+  auto const check = [](std::string_view sv, bool expected) { REQUIRE(frozenchars::detail::is_valid_utf8_string(sv) == expected); };
+  check(std::string(7, 'a'), true);
+  check(std::string(8, 'a'), true);
+  check(std::string(255, 'a'), true);
+  check(std::string(4096, 'a'), true);
+  auto invalid_tail = std::string(4096, 'a');
+  invalid_tail.push_back('\xFF');
+  check(invalid_tail, false);
+  std::string mixed = std::string(15, 'a') + "\xE3\x81\x82" + std::string(17, 'b') + "\xF0\x9F\x98\x80";
+  check(mixed, true);
+  std::string truncated = std::string(16, 'a') + "\xE3\x81";
+  check(truncated, false);
 }
 
 TEST_CASE("encoding: RFC 3629 validation and fail-soft decoding", "[encoding][utf8]") {
