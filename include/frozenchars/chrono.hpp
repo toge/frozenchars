@@ -247,21 +247,19 @@ template <size_t N>
     return std::unexpected(std::errc::invalid_argument);
   auto const mon = detail::month_name_to_number(s.data(), 3);
   if (mon < 1 || mon > 12) return std::unexpected(std::errc::invalid_argument);
+  auto day_val = 0u;
   if (s.buffer[4] == ' ') {
-    if (!detail::is_digits(s.data() + 5, 1))
+    if (!detail::decode_digits_checked<1>(s.data() + 5, day_val))
       return std::unexpected(std::errc::invalid_argument);
-  } else if (!detail::is_digits(s.data() + 4, 2)) {
+  } else if (!detail::decode_digits_checked<2>(s.data() + 4, day_val)) {
     return std::unexpected(std::errc::invalid_argument);
   }
-  auto const day_val = (s.buffer[4] == ' ')
-    ? static_cast<unsigned>(s.buffer[5] - '0')
-    : detail::decode_two_digits(s.buffer[4], s.buffer[5]);
   if (day_val < 1 || day_val > 31) return std::unexpected(std::errc::invalid_argument);
-  if (!detail::is_digits(s.data() + 7, 4))
+  auto year_val = 0u;
+  if (!detail::decode_digits_checked<4>(s.data() + 7, year_val))
     return std::unexpected(std::errc::invalid_argument);
-  auto const year_val = detail::decode_four_digits(s.buffer[7], s.buffer[8], s.buffer[9], s.buffer[10]);
   if (year_val < 1970) return std::unexpected(std::errc::invalid_argument);
-  auto const date = detail::parse_ymd_macro(s.data(), 11);
+  auto const date = std::chrono::year{static_cast<int>(year_val)} / std::chrono::month{mon} / std::chrono::day{day_val};
   if (!date.ok())
     return std::unexpected(std::errc::invalid_argument);
   return date;
@@ -304,20 +302,12 @@ template <size_t N>
   FROZENCHARS_PRECONDITION(ymd.ok(), "format_iso_date: ymd must be a valid calendar date");
   auto const m = static_cast<unsigned>(ymd.month());
   auto const d = static_cast<unsigned>(ymd.day());
-  auto const yb = detail::to_four_digits(static_cast<unsigned>(y));
-  auto const mb = detail::to_two_digits(m);
-  auto const db = detail::to_two_digits(d);
   auto result = FrozenString<11>{};
-  result.buffer[0] = yb[0];
-  result.buffer[1] = yb[1];
-  result.buffer[2] = yb[2];
-  result.buffer[3] = yb[3];
+  detail::write_four_digits(result.buffer.data(), static_cast<unsigned>(y));
   result.buffer[4] = '-';
-  result.buffer[5] = mb[0];
-  result.buffer[6] = mb[1];
+  detail::write_two_digits(result.buffer.data() + 5, m);
   result.buffer[7] = '-';
-  result.buffer[8] = db[0];
-  result.buffer[9] = db[1];
+  detail::write_two_digits(result.buffer.data() + 8, d);
   result.length = 10;
   return result;
 }
@@ -340,39 +330,26 @@ template <bool WithZ>
   FROZENCHARS_PRECONDITION(tp >= min_tp && tp < max_tp, "format_iso_datetime: year must be in 0..9999");
   auto const dd = floor<days>(tp);
   auto const ymd = year_month_day{dd};
-  auto const tod = hh_mm_ss{tp - dd};
+  auto const rem = static_cast<unsigned>((tp - dd).count());
   auto const y = static_cast<int>(ymd.year());
   auto const m = static_cast<unsigned>(ymd.month());
   auto const d = static_cast<unsigned>(ymd.day());
-  auto const h = static_cast<unsigned>(tod.hours().count());
-  auto const mi = static_cast<unsigned>(tod.minutes().count());
-  auto const s = static_cast<unsigned>(tod.seconds().count());
-  auto const yb = detail::to_four_digits(static_cast<unsigned>(y));
-  auto const mb = detail::to_two_digits(m);
-  auto const db = detail::to_two_digits(d);
-  auto const hb = detail::to_two_digits(h);
-  auto const mib = detail::to_two_digits(mi);
-  auto const sb = detail::to_two_digits(s);
+  auto const mins = rem / 60u;
+  auto const s = rem - mins * 60u;
+  auto const h = mins / 60u;
+  auto const mi = mins - h * 60u;
   auto result = FrozenString<21>{};
-  result.buffer[0] = yb[0];
-  result.buffer[1] = yb[1];
-  result.buffer[2] = yb[2];
-  result.buffer[3] = yb[3];
+  detail::write_four_digits(result.buffer.data(), static_cast<unsigned>(y));
   result.buffer[4] = '-';
-  result.buffer[5] = mb[0];
-  result.buffer[6] = mb[1];
+  detail::write_two_digits(result.buffer.data() + 5, m);
   result.buffer[7] = '-';
-  result.buffer[8] = db[0];
-  result.buffer[9] = db[1];
+  detail::write_two_digits(result.buffer.data() + 8, d);
   result.buffer[10] = 'T';
-  result.buffer[11] = hb[0];
-  result.buffer[12] = hb[1];
+  detail::write_two_digits(result.buffer.data() + 11, h);
   result.buffer[13] = ':';
-  result.buffer[14] = mib[0];
-  result.buffer[15] = mib[1];
+  detail::write_two_digits(result.buffer.data() + 14, mi);
   result.buffer[16] = ':';
-  result.buffer[17] = sb[0];
-  result.buffer[18] = sb[1];
+  detail::write_two_digits(result.buffer.data() + 17, s);
   if constexpr (WithZ) {
     result.buffer[19] = 'Z';
     result.length = 20;

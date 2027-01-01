@@ -22004,9 +22004,9 @@ template <FrozenString Fmt, size_t Capacity = 4096, typename... Args>
 
 // ---- begin frozenchars/detail/chrono_impl.hpp ----
 
-#include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 
 namespace frozenchars::detail {
 
@@ -22045,24 +22045,65 @@ namespace frozenchars::detail {
   if (len < 3) {
     return 0;
   }
-  // 大文字小文字を無視するため先頭3文字を 0x20 で小文字化して比較する
+  // 大文字小文字を無視するため先頭3文字を 0x20 で小文字化して 24bit に詰める
+  auto const c0 = static_cast<std::uint32_t>(static_cast<unsigned char>(s[0])) | 0x20u;
+  auto const c1 = static_cast<std::uint32_t>(static_cast<unsigned char>(s[1])) | 0x20u;
+  auto const c2 = static_cast<std::uint32_t>(static_cast<unsigned char>(s[2])) | 0x20u;
+  auto constexpr pack = [](char a, char b, char c) constexpr noexcept -> std::uint32_t {
+    return (static_cast<std::uint32_t>(static_cast<unsigned char>(a)) << 16) | (static_cast<std::uint32_t>(static_cast<unsigned char>(b)) << 8) |
+           static_cast<std::uint32_t>(static_cast<unsigned char>(c));
+  };
+  switch ((c0 << 16) | (c1 << 8) | c2) {
+  case pack('j', 'a', 'n'):
+    return 1;
+  case pack('f', 'e', 'b'):
+    return 2;
+  case pack('m', 'a', 'r'):
+    return 3;
+  case pack('a', 'p', 'r'):
+    return 4;
+  case pack('m', 'a', 'y'):
+    return 5;
+  case pack('j', 'u', 'n'):
+    return 6;
+  case pack('j', 'u', 'l'):
+    return 7;
+  case pack('a', 'u', 'g'):
+    return 8;
+  case pack('s', 'e', 'p'):
+    return 9;
+  case pack('o', 'c', 't'):
+    return 10;
+  case pack('n', 'o', 'v'):
+    return 11;
+  case pack('d', 'e', 'c'):
+    return 12;
+  default:
+    return 0;
+  }
+}
 
-  auto const c0 = static_cast<unsigned>(static_cast<unsigned char>(s[0])) | 0x20u;
-  auto const c1 = static_cast<unsigned>(static_cast<unsigned char>(s[1])) | 0x20u;
-  auto const c2 = static_cast<unsigned>(static_cast<unsigned char>(s[2])) | 0x20u;
-  if (c0 == 'j' && c1 == 'a' && c2 == 'n') return 1;
-  if (c0 == 'f' && c1 == 'e' && c2 == 'b') return 2;
-  if (c0 == 'm' && c1 == 'a' && c2 == 'r') return 3;
-  if (c0 == 'a' && c1 == 'p' && c2 == 'r') return 4;
-  if (c0 == 'm' && c1 == 'a' && c2 == 'y') return 5;
-  if (c0 == 'j' && c1 == 'u' && c2 == 'n') return 6;
-  if (c0 == 'j' && c1 == 'u' && c2 == 'l') return 7;
-  if (c0 == 'a' && c1 == 'u' && c2 == 'g') return 8;
-  if (c0 == 's' && c1 == 'e' && c2 == 'p') return 9;
-  if (c0 == 'o' && c1 == 'c' && c2 == 't') return 10;
-  if (c0 == 'n' && c1 == 'o' && c2 == 'v') return 11;
-  if (c0 == 'd' && c1 == 'e' && c2 == 'c') return 12;
-  return 0;
+/**
+ * @brief 数字文字列を検証しつつ符号なし整数へデコードする
+ *
+ * @tparam Len 検査する文字数（1..9）
+ * @param s 対象文字列の先頭ポインタ
+ * @param out デコード結果の格納先。成功時のみ書き換える
+ * @return bool すべて '0'..'9' なら true
+ */
+template <std::size_t Len>
+[[nodiscard]] constexpr auto decode_digits_checked(char const* s, unsigned& out) noexcept -> bool {
+  static_assert(Len >= 1 && Len <= 9, "decode_digits_checked: Len must be in 1..9");
+  unsigned value = 0;
+  for (std::size_t i = 0; i < Len; ++i) {
+    auto const c = s[i];
+    if (c < '0' || c > '9') {
+      return false;
+    }
+    value = value * 10u + static_cast<unsigned>(c - '0');
+  }
+  out = value;
+  return true;
 }
 
 /**
@@ -22162,26 +22203,44 @@ namespace frozenchars::detail {
 }
 
 /**
- * @brief 符号なし整数を2桁の数字文字配列に変換する
- *
- * @param v 変換する値（0..99を想定）
- * @return std::array<char, 2> 上位桁・下位桁の順に格納した数字文字配列
+ * @brief 0..99 の ASCII 2桁文字列を並べた参照テーブル
  */
-[[nodiscard]] constexpr auto to_two_digits(unsigned v) noexcept -> std::array<char, 2> {
-  return {static_cast<char>('0' + v / 10), static_cast<char>('0' + v % 10)};
+inline constexpr char DIGIT_PAIRS[201] = "00010203040506070809"
+                                         "10111213141516171819"
+                                         "20212223242526272829"
+                                         "30313233343536373839"
+                                         "40414243444546474849"
+                                         "50515253545556575859"
+                                         "60616263646566676869"
+                                         "70717273747576777879"
+                                         "80818283848586878889"
+                                         "90919293949596979899";
+
+/**
+ * @brief 符号なし整数を2桁の数字文字として書き込む
+ *
+ * @param dst 書き込み先（2バイト以上必要）
+ * @param v 変換する値
+ * @pre v < 100
+ */
+constexpr void write_two_digits(char* dst, unsigned v) noexcept {
+  auto const idx = v * 2u;
+  dst[0] = DIGIT_PAIRS[idx];
+  dst[1] = DIGIT_PAIRS[idx + 1u];
 }
 
 /**
- * @brief 符号なし整数を4桁の数字文字配列に変換する
+ * @brief 符号なし整数を4桁の数字文字として書き込む
  *
- * @param v 変換する値（0..9999を想定）
- * @return std::array<char, 4> 千の位から一の位の順に格納した数字文字配列
+ * @param dst 書き込み先（4バイト以上必要）
+ * @param v 変換する値
+ * @pre v < 10000
  */
-[[nodiscard]] constexpr auto to_four_digits(unsigned v) noexcept -> std::array<char, 4> {
-  return {static_cast<char>('0' + v / 1000),
-          static_cast<char>('0' + (v / 100) % 10),
-          static_cast<char>('0' + (v / 10) % 10),
-          static_cast<char>('0' + v % 10)};
+constexpr void write_four_digits(char* dst, unsigned v) noexcept {
+  auto const hi = v / 100u;
+  auto const lo = v - hi * 100u;
+  write_two_digits(dst, hi);
+  write_two_digits(dst + 2, lo);
 }
 
 } // namespace frozenchars::detail
@@ -22427,21 +22486,19 @@ template <size_t N>
     return std::unexpected(std::errc::invalid_argument);
   auto const mon = detail::month_name_to_number(s.data(), 3);
   if (mon < 1 || mon > 12) return std::unexpected(std::errc::invalid_argument);
+  auto day_val = 0u;
   if (s.buffer[4] == ' ') {
-    if (!detail::is_digits(s.data() + 5, 1))
+    if (!detail::decode_digits_checked<1>(s.data() + 5, day_val))
       return std::unexpected(std::errc::invalid_argument);
-  } else if (!detail::is_digits(s.data() + 4, 2)) {
+  } else if (!detail::decode_digits_checked<2>(s.data() + 4, day_val)) {
     return std::unexpected(std::errc::invalid_argument);
   }
-  auto const day_val = (s.buffer[4] == ' ')
-    ? static_cast<unsigned>(s.buffer[5] - '0')
-    : detail::decode_two_digits(s.buffer[4], s.buffer[5]);
   if (day_val < 1 || day_val > 31) return std::unexpected(std::errc::invalid_argument);
-  if (!detail::is_digits(s.data() + 7, 4))
+  auto year_val = 0u;
+  if (!detail::decode_digits_checked<4>(s.data() + 7, year_val))
     return std::unexpected(std::errc::invalid_argument);
-  auto const year_val = detail::decode_four_digits(s.buffer[7], s.buffer[8], s.buffer[9], s.buffer[10]);
   if (year_val < 1970) return std::unexpected(std::errc::invalid_argument);
-  auto const date = detail::parse_ymd_macro(s.data(), 11);
+  auto const date = std::chrono::year{static_cast<int>(year_val)} / std::chrono::month{mon} / std::chrono::day{day_val};
   if (!date.ok())
     return std::unexpected(std::errc::invalid_argument);
   return date;
@@ -22484,20 +22541,12 @@ template <size_t N>
   FROZENCHARS_PRECONDITION(ymd.ok(), "format_iso_date: ymd must be a valid calendar date");
   auto const m = static_cast<unsigned>(ymd.month());
   auto const d = static_cast<unsigned>(ymd.day());
-  auto const yb = detail::to_four_digits(static_cast<unsigned>(y));
-  auto const mb = detail::to_two_digits(m);
-  auto const db = detail::to_two_digits(d);
   auto result = FrozenString<11>{};
-  result.buffer[0] = yb[0];
-  result.buffer[1] = yb[1];
-  result.buffer[2] = yb[2];
-  result.buffer[3] = yb[3];
+  detail::write_four_digits(result.buffer.data(), static_cast<unsigned>(y));
   result.buffer[4] = '-';
-  result.buffer[5] = mb[0];
-  result.buffer[6] = mb[1];
+  detail::write_two_digits(result.buffer.data() + 5, m);
   result.buffer[7] = '-';
-  result.buffer[8] = db[0];
-  result.buffer[9] = db[1];
+  detail::write_two_digits(result.buffer.data() + 8, d);
   result.length = 10;
   return result;
 }
@@ -22520,39 +22569,26 @@ template <bool WithZ>
   FROZENCHARS_PRECONDITION(tp >= min_tp && tp < max_tp, "format_iso_datetime: year must be in 0..9999");
   auto const dd = floor<days>(tp);
   auto const ymd = year_month_day{dd};
-  auto const tod = hh_mm_ss{tp - dd};
+  auto const rem = static_cast<unsigned>((tp - dd).count());
   auto const y = static_cast<int>(ymd.year());
   auto const m = static_cast<unsigned>(ymd.month());
   auto const d = static_cast<unsigned>(ymd.day());
-  auto const h = static_cast<unsigned>(tod.hours().count());
-  auto const mi = static_cast<unsigned>(tod.minutes().count());
-  auto const s = static_cast<unsigned>(tod.seconds().count());
-  auto const yb = detail::to_four_digits(static_cast<unsigned>(y));
-  auto const mb = detail::to_two_digits(m);
-  auto const db = detail::to_two_digits(d);
-  auto const hb = detail::to_two_digits(h);
-  auto const mib = detail::to_two_digits(mi);
-  auto const sb = detail::to_two_digits(s);
+  auto const mins = rem / 60u;
+  auto const s = rem - mins * 60u;
+  auto const h = mins / 60u;
+  auto const mi = mins - h * 60u;
   auto result = FrozenString<21>{};
-  result.buffer[0] = yb[0];
-  result.buffer[1] = yb[1];
-  result.buffer[2] = yb[2];
-  result.buffer[3] = yb[3];
+  detail::write_four_digits(result.buffer.data(), static_cast<unsigned>(y));
   result.buffer[4] = '-';
-  result.buffer[5] = mb[0];
-  result.buffer[6] = mb[1];
+  detail::write_two_digits(result.buffer.data() + 5, m);
   result.buffer[7] = '-';
-  result.buffer[8] = db[0];
-  result.buffer[9] = db[1];
+  detail::write_two_digits(result.buffer.data() + 8, d);
   result.buffer[10] = 'T';
-  result.buffer[11] = hb[0];
-  result.buffer[12] = hb[1];
+  detail::write_two_digits(result.buffer.data() + 11, h);
   result.buffer[13] = ':';
-  result.buffer[14] = mib[0];
-  result.buffer[15] = mib[1];
+  detail::write_two_digits(result.buffer.data() + 14, mi);
   result.buffer[16] = ':';
-  result.buffer[17] = sb[0];
-  result.buffer[18] = sb[1];
+  detail::write_two_digits(result.buffer.data() + 17, s);
   if constexpr (WithZ) {
     result.buffer[19] = 'Z';
     result.length = 20;
