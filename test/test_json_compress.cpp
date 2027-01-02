@@ -161,6 +161,10 @@ TEST_CASE("validate_json enforces the nesting depth limit", "[json][compress]") 
   auto const mixed = std::string(frozenchars::json::max_depth / 2, '[') + std::string(frozenchars::json::max_depth / 2, '{') +
                      std::string(frozenchars::json::max_depth / 2, '}') + std::string(frozenchars::json::max_depth / 2, ']');
   REQUIRE_FALSE(frozenchars::json::validate_json(mixed));
+  // 空コンテナは max_depth 段まで受理するが、max_depth 段目の非空コンテナ内の値は拒否する
+  auto const nonempty_at = [](std::size_t depth) { return std::string(depth, '[') + "0" + std::string(depth, ']'); };
+  REQUIRE(frozenchars::json::validate_json(nonempty_at(frozenchars::json::max_depth - 1)));
+  REQUIRE_FALSE(frozenchars::json::validate_json(nonempty_at(frozenchars::json::max_depth)));
 }
 
 TEST_CASE("validate_json survives deeply nested untrusted input", "[json][compress]") {
