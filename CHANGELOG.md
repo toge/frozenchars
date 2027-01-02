@@ -6,6 +6,7 @@
 
 ## [Unreleased]
 
+- `perf(utf8): detail::is_valid_utf8_string に実行時 8 バイト SWAR ASCII 高速パスを導入する`（#350） — ASCII 連続区間を 8 バイト一括で検査し、マルチバイト検証は境界チェックと継続バイト・オーバーロング・サロゲート検査を直接展開するようにした。clang++ 23 `-O3 -DNDEBUG` のベンチマークで ascii_4KB 1105 → 145 ns、mixed_1KB 244 → 91 ns。
 - `perf(json): validate_json をゼロアロケーション・非再帰ビットセット検証と文字列 LUT へ刷新する`（#351） — `parse_value` の AST 構築と再帰を廃止し、`is_object` ビットセットと反復ステートマシンで構文・文字列・数値・UTF-8 を検証する専用実装に置き換えた。文字列内 ASCII は `SAFE_JSON_STR_CHAR` LUT で読み飛ばす。clang++ 23 `-O3 -DNDEBUG` のベンチマークで small 281 → 70 ns、medium 4920 → 1695 ns、deep 9535 → 854 ns。
 
 ## [0.10.5] - 2027-01-01
